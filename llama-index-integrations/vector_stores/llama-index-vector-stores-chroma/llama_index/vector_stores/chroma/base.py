@@ -254,6 +254,17 @@ class ChromaVectorStore(BasePydanticVectorStore):
     def class_name(cls) -> str:
         return "ChromaVectorStore"
 
+    def _get_max_batch_size(self) -> int:
+        """Return the client's max batch size, capped at MAX_CHUNK_SIZE."""
+        try:
+            client_max = self._collection._client.get_max_batch_size()
+        except Exception as e:
+            logger.debug("Could not read the client's max batch size: %s", e)
+            return MAX_CHUNK_SIZE
+        if isinstance(client_max, int) and client_max > 0:
+            return min(client_max, MAX_CHUNK_SIZE)
+        return MAX_CHUNK_SIZE
+
     def get_nodes(
         self,
         node_ids: Optional[List[str]],
@@ -292,7 +303,7 @@ class ChromaVectorStore(BasePydanticVectorStore):
         if not self._collection:
             raise ValueError("Collection not initialized")
 
-        max_chunk_size = MAX_CHUNK_SIZE
+        max_chunk_size = self._get_max_batch_size()
         node_chunks = chunk_list(nodes, max_chunk_size)
 
         all_ids = []
