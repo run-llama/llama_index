@@ -119,6 +119,50 @@ def test_repeated_words_respect_chunk_overlap(
     ] == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "overlap", "expected"),
+    [
+        # Each sentence is longer than the overlap, so nothing is carried over.
+        (
+            "Go now. Go now. Go now.",
+            1,
+            [("Go now. Go now.", 0, 15), ("Go now.", 16, 23)],
+        ),
+        (
+            "Go now. Go now. Go now. Go now.",
+            0,
+            [("Go now. Go now.", 0, 15), ("Go now. Go now.", 16, 31)],
+        ),
+    ],
+)
+def test_repeated_sentences_start_after_previous_chunk(
+    text: str, overlap: int, expected: list[tuple[str, int, int]]
+) -> None:
+    doc = Document(text=text)
+    splitter = SentenceSplitter(chunk_size=8, chunk_overlap=overlap)
+    nodes = splitter.get_nodes_from_documents([doc])
+
+    _validate_nodes(nodes, doc)
+    assert [
+        (n.get_content(), n.start_char_idx, n.end_char_idx) for n in nodes
+    ] == expected
+
+
+def test_repeated_sentences_keep_carried_overlap() -> None:
+    # The second chunk carries "Go now." over from the first chunk, but its
+    # first match (4, 19) lies entirely inside the first chunk.
+    doc = Document(text="Go. Go now. Go now. Go now. Now go now.")
+    splitter = SentenceSplitter(chunk_size=11, chunk_overlap=4)
+    nodes = splitter.get_nodes_from_documents([doc])
+
+    _validate_nodes(nodes, doc)
+    assert [(n.get_content(), n.start_char_idx, n.end_char_idx) for n in nodes] == [
+        ("Go. Go now. Go now.", 0, 19),
+        ("Go now. Go now.", 12, 27),
+        ("Go now. Now go now.", 20, 39),
+    ]
+
+
 def test_zero_token_punctuation_overlap_preserves_offsets() -> None:
     splitter = TokenTextSplitter(
         tokenizer=lambda s: list(s.replace(".", "").replace(" ", "")),

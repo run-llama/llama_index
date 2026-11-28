@@ -88,9 +88,8 @@ class NodeParser(TransformComponent, ABC):
         # Nodes are assumed to be in document order from _parse_nodes
         doc_search_positions: Dict[str, int] = {}
         consumed_ends: Dict[str, int] = {}
-        non_overlapping = (
-            isinstance(self, TextSplitter) and getattr(self, "chunk_overlap", None) == 0
-        )
+        is_text_splitter = isinstance(self, TextSplitter)
+        non_overlapping = is_text_splitter and getattr(self, "chunk_overlap", None) == 0
 
         for i, node in enumerate(nodes):
             parent_doc = parent_doc_map.get(node.ref_doc_id or "", None)
@@ -113,10 +112,16 @@ class NodeParser(TransformComponent, ABC):
                 text = parent_doc.text
                 start_char_idx = text.find(node_content, search_start)
                 previous_end = consumed_ends.get(parent_doc.id_, 0)
-                if 0 <= start_char_idx < previous_end:
-                    # Prefer the next occurrence at the unconsumed boundary.
+                # Each chunk adds text past the preceding chunk. Without overlap,
+                # it also starts at or after the preceding chunk's end.
+                if non_overlapping:
+                    resume = previous_end
+                else:
+                    resume = previous_end - len(node_content) + 1
+                if 0 <= start_char_idx < resume:
+                    # Prefer the next occurrence that adds unconsumed text.
                     # Splitters may strip whitespace between consecutive chunks.
-                    next_start = text.find(node_content, previous_end)
+                    next_start = text.find(node_content, resume)
                     if next_start >= 0 and not text[previous_end:next_start].strip():
                         start_char_idx = next_start
 
@@ -125,7 +130,7 @@ class NodeParser(TransformComponent, ABC):
                     node.start_char_idx = start_char_idx
                     node.end_char_idx = start_char_idx + len(node_content)
                     doc_search_positions[doc_id] = start_char_idx + 1
-                    if non_overlapping:
+                    if is_text_splitter:
                         consumed_ends[parent_doc.id_] = node.end_char_idx
 
                 # update metadata
