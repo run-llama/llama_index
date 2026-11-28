@@ -12,6 +12,7 @@ Data loaders (readers) live in the [`readers` directory](https://github.com/run-
 
 Agent tools and tool specs live in the [`tools` directory](https://github.com/run-llama/llama_index/tree/main/llama-index-integrations/tools) of the LlamaIndex repo. See the [tools guide](/python/framework/module_guides/deploying/agents/tools) for how to use them.
 
+- [HelmSwap](https://github.com/gambrelcolby63/llama-index-tools-helmswap) (`llama-index-tools-helmswap`): get a swap quote and build an unsigned swap transaction for the user's own wallet to sign, on Solana, Base, Ethereum, BNB Chain, Robinhood Chain, Ink, HyperEVM, Elysium and Arc
 - [MCP Toolbox](/python/examples/tools/mcp_toolbox)
 
 ## LlamaPacks -- Code Templates
