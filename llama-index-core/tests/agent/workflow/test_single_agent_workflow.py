@@ -560,3 +560,71 @@ async def test_run_id_default(function_agent: FunctionAgent) -> None:
     assert handler.run_id is not None
     assert isinstance(handler.run_id, str)
     handler.cancel()
+
+
+def _looping_then_final_generator(
+    final: List[bool], llm_inputs: List[List[ChatMessage]], react: bool
+):
+    """Keep calling a tool until final[0] is set, then answer."""
+
+    def generator(messages: List[ChatMessage], **kwargs) -> ChatMessage:
+        llm_inputs.append(list(messages))
+        if final[0]:
+            content = "Thought: done.\nAnswer: final" if react else "final"
+            return ChatMessage(role=MessageRole.ASSISTANT, content=content)
+        if react:
+            return ChatMessage(
+                role=MessageRole.ASSISTANT,
+                content="Thought: I need a tool.\nAction: search\nAction Input: {}",
+            )
+        return ChatMessage(
+            role=MessageRole.ASSISTANT,
+            content="calling search",
+            additional_kwargs={
+                "tool_calls": [
+                    ToolSelection(tool_id="call", tool_name="search", tool_kwargs={})
+                ]
+            },
+        )
+
+    return generator
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_cls", [FunctionAgent, ReActAgent])
+async def test_failed_run_does_not_leak_into_next_run(agent_cls) -> None:
+    """A run that fails mid-loop must not leave its messages for the next run."""
+    from llama_index.core.workflow import Context
+
+    def search() -> str:
+        """Search for something."""
+        return "search result"
+
+    final = [False]
+    llm_inputs: List[List[ChatMessage]] = []
+    llm = MockFunctionCallingLLM(
+        response_generator=_looping_then_final_generator(
+            final, llm_inputs, react=agent_cls is ReActAgent
+        )
+    )
+    agent = agent_cls(tools=[search], llm=llm, streaming=False)
+    ctx = Context(agent)
+
+    with pytest.raises(WorkflowRuntimeError, match="Max iterations of 3 reached"):
+        await agent.run(user_msg="first question", ctx=ctx, max_iterations=3)
+
+    final[0] = True
+    response = await agent.run(user_msg="second question", ctx=ctx)
+    assert "final" in str(response.response.content)
+
+    # The LLM sees the conversation ending with the new question, and nothing
+    # from the steps of the failed run
+    last_input = llm_inputs[-1]
+    assert last_input[-1].role == MessageRole.USER
+    assert "second question" in last_input[-1].content
+    assert not any("search result" in (m.content or "") for m in last_input)
+
+    memory = await ctx.store.get("memory")
+    contents = [m.content or "" for m in await memory.aget()]
+    assert contents[:2] == ["first question", "second question"]
+    assert not any("search" in c for c in contents)

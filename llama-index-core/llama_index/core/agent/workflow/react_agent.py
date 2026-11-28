@@ -290,6 +290,10 @@ class ReActAgent(BaseWorkflowAgent):
 
         await ctx.store.set(self.reasoning_key, current_reasoning)
 
+    async def reset_scratchpad(self, ctx: Context) -> None:
+        """Clear the in-progress reasoning in the context."""
+        await ctx.store.set(self.reasoning_key, [])
+
     async def finalize(
         self, ctx: Context, output: AgentOutput, memory: BaseMemory
     ) -> AgentOutput:
