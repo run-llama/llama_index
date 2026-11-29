@@ -125,14 +125,21 @@ class MinioReader(BaseReader):
                     if is_dir or is_bad_ext:
                         continue
 
-                    object_digest = hashlib.sha256(
-                        obj.object_name.encode("utf-8")
-                    ).hexdigest()
-                    filepath = str(Path(temp_dir) / f"{object_digest}{suffix}")
+                    # Stage each object in a directory named after a digest of its
+                    # full key, so objects sharing a basename under different
+                    # prefixes don't overwrite each other, while the file keeps its
+                    # original name for metadata and hidden-file filtering.
+                    object_dir = (
+                        Path(temp_dir)
+                        / hashlib.sha256(obj.object_name.encode("utf-8")).hexdigest()
+                    )
+                    object_dir.mkdir(exist_ok=True)
+                    filepath = str(object_dir / obj.object_name.split("/")[-1])
                     minio_client.fget_object(self.bucket, obj.object_name, filepath)
 
             loader = SimpleDirectoryReader(
                 temp_dir,
+                recursive=True,
                 file_extractor=self.file_extractor,
                 required_exts=self.required_exts,
                 filename_as_id=self.filename_as_id,

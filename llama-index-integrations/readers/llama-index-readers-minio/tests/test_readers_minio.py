@@ -1,4 +1,3 @@
-import hashlib
 from pathlib import Path
 
 from llama_index.core.readers.base import BaseReader
@@ -27,6 +26,7 @@ def test_minio_reader_preserves_same_named_objects(monkeypatch):
     object_contents = {
         "contracts/2025/report.txt": "2025 report",
         "contracts/2026/report.txt": "2026 report",
+        "config/.env": "SECRET=1",
     }
     downloaded_paths = []
 
@@ -52,9 +52,11 @@ def test_minio_reader_preserves_same_named_objects(monkeypatch):
         minio_endpoint="example.invalid",
     ).load_data()
 
-    assert len(documents) == 2
-    assert {document.text for document in documents} == set(object_contents.values())
-    assert {path.name for path in downloaded_paths} == {
-        f"{hashlib.sha256(object_name.encode('utf-8')).hexdigest()}.txt"
-        for object_name in object_contents
-    }
+    # Both same-named objects are kept, each staged separately under its own name,
+    # and the hidden object is still skipped as before.
+    assert sorted(document.text for document in documents) == [
+        "2025 report",
+        "2026 report",
+    ]
+    assert {document.metadata["file_name"] for document in documents} == {"report.txt"}
+    assert len({path.parent for path in downloaded_paths}) == len(object_contents)
