@@ -1,5 +1,7 @@
 # LlamaIndex Graph Stores Integration: ApertureDB
 
+This integration requires ApertureDB server 1.0 or later and the ApertureDB Python SDK 1.0.3 or later.
+
 [ApertureDB](https://www.aperturedata.io/) is a Multimodal Database.
 The storage is modelled as a graph.
 

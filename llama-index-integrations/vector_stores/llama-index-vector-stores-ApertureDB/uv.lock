@@ -11,6 +11,10 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 
+[options]
+exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
+exclude-newer-span = "P3D"
+
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -149,7 +153,7 @@ wheels = [
 
 [[package]]
 name = "aperturedb"
-version = "0.4.60"
+version = "1.0.3.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -169,17 +173,16 @@ dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "numpy", version = "2.5.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "opencv-python-headless" },
+    { name = "packaging" },
     { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pandas", version = "3.0.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "protobuf" },
     { name = "pydantic" },
     { name = "python-dotenv" },
     { name = "requests" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/ac/266acfb17917d2e25704d2a0bad369fb015dc353fc3cef3ca22840d6bef6/aperturedb-0.4.60.tar.gz", hash = "sha256:1c8386b0e15cfab820c098f0e8efdfecb6f76c224ff20f65e5f72a264ff1139b", size = 153297, upload-time = "2026-06-15T22:27:06.003Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d9/15/a53e9ec5707abff42b9ce7f08cb23106fe76ee3c6301a687fc9b3a0df469/aperturedb-0.4.60-py3-none-any.whl", hash = "sha256:160612b7378c380d8459c34d6d820b2b23b852a8f66251733bccb51f88365c8c", size = 158623, upload-time = "2026-06-15T22:27:04.539Z" },
+    { url = "https://files.pythonhosted.org/packages/35/c4/a6a2997ef197d3d553d49de3e457f562731af63010550f6b4f7acd50884a/aperturedb-1.0.3.1-py3-none-any.whl", hash = "sha256:be61031c6a3735fe3c98dbc06e2c92b36b5349be1a8b9ddc0c429e3be00e9639", size = 622432, upload-time = "2026-11-24T17:24:35.466Z" },
 ]
 
 [[package]]
@@ -2235,7 +2238,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-vector-stores-aperturedb"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "aperturedb" },
@@ -2268,7 +2271,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aperturedb", specifier = ">=0.4.45" },
+    { name = "aperturedb", specifier = ">=1.0.3" },
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
 ]
 provides-extras = ["fastembed"]

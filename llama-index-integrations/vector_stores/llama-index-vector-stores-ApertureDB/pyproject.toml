@@ -28,14 +28,14 @@ dev = [
 
 [project]
 name = "llama-index-vector-stores-ApertureDB"
-version = "0.2.0"
+version = "0.3.0"
 description = "llama-index vector_stores ApertureDB integration"
 authors = [{name = "ApertureData", email = "team@aperturedata.io"}]
 requires-python = ">=3.10,<3.13"
 readme = "README.md"
 license = "MIT"
 dependencies = [
-    "aperturedb>=0.4.45",
+    "aperturedb>=1.0.3",
     "llama-index-core>=0.13.0,<0.15",
 ]
 
