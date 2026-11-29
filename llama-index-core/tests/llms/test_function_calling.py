@@ -98,6 +98,40 @@ class MockFunctionCallingLLMWithoutToolRequired(MockFunctionCallingLLM):
         return {"messages": []}
 
 
+class MockAppendingFunctionCallingLLM(MockFunctionCallingLLM):
+    """Builds the request the way most integrations do: appends to chat_history."""
+
+    def __init__(self, tool_selection: List[ToolSelection]):
+        super().__init__(tool_selection)
+        self._sent_messages: List[Sequence[ChatMessage]] = []
+
+    def chat(self, messages: Sequence[ChatMessage], **kwargs: Any) -> ChatResponse:
+        self._sent_messages.append(messages)
+        return super().chat(messages, **kwargs)
+
+    async def achat(
+        self, messages: Sequence[ChatMessage], **kwargs: Any
+    ) -> ChatResponse:
+        return self.chat(messages, **kwargs)
+
+    def _prepare_chat_with_tools(
+        self,
+        tools: Sequence["BaseTool"],
+        user_msg: Optional[Union[str, ChatMessage]] = None,
+        chat_history: Optional[List[ChatMessage]] = None,
+        verbose: bool = False,
+        allow_parallel_tool_calls: bool = False,
+        tool_required: bool = False,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        messages = chat_history or []
+        if isinstance(user_msg, str):
+            user_msg = ChatMessage(role="user", content=user_msg)
+        if user_msg:
+            messages.append(user_msg)
+        return {"messages": messages}
+
+
 class Person(BaseModel):
     name: str = Field(description="Person name")
 
@@ -187,3 +221,69 @@ def test_tool_required_compatibility_with_support(
         args, kwargs = mock_prepare.call_args
         assert "tool_required" in kwargs
         assert kwargs["tool_required"] is True
+
+
+def _history() -> List[ChatMessage]:
+    return [
+        ChatMessage(role="user", content="hi"),
+        ChatMessage(role="assistant", content="hello"),
+    ]
+
+
+def test_chat_with_tools_does_not_mutate_chat_history(
+    person_tool: FunctionTool,
+) -> None:
+    llm = MockAppendingFunctionCallingLLM([])
+    history = _history()
+
+    llm.chat_with_tools(
+        tools=[person_tool], user_msg="who is there?", chat_history=history
+    )
+
+    assert [m.content for m in history] == ["hi", "hello"]
+    assert [m.content for m in llm._sent_messages[0]] == [
+        "hi",
+        "hello",
+        "who is there?",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_achat_with_tools_does_not_mutate_chat_history(
+    person_tool: FunctionTool,
+) -> None:
+    llm = MockAppendingFunctionCallingLLM([])
+    history = _history()
+
+    await llm.achat_with_tools(
+        tools=[person_tool], user_msg="who is there?", chat_history=history
+    )
+
+    assert [m.content for m in history] == ["hi", "hello"]
+    assert [m.content for m in llm._sent_messages[0]] == [
+        "hi",
+        "hello",
+        "who is there?",
+    ]
+
+
+def test_predict_and_call_does_not_mutate_chat_history(
+    person_tool: FunctionTool, person_tool_selection: ToolSelection
+) -> None:
+    llm = MockAppendingFunctionCallingLLM([person_tool_selection])
+    history = _history()
+
+    llm.predict_and_call(
+        tools=[person_tool], user_msg="who is there?", chat_history=history
+    )
+    llm.predict_and_call(
+        tools=[person_tool], user_msg="who is there?", chat_history=history
+    )
+
+    assert [m.content for m in history] == ["hi", "hello"]
+    # the second call must not see the first call's user message
+    assert [m.content for m in llm._sent_messages[1]] == [
+        "hi",
+        "hello",
+        "who is there?",
+    ]

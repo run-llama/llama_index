@@ -145,6 +145,11 @@ class FunctionCallingLLM(LLM):
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Prepare the arguments needed to let the LLM chat with tools."""
+        # Many integrations build the request messages with `chat_history or []` and
+        # then append `user_msg` to it, so pass a copy to keep the caller's list intact.
+        if chat_history is not None:
+            chat_history = list(chat_history)
+
         # for compatibility with older llm integrations code, check whether the tool_required argument is supported yet
         if not _supports_tool_required(self.__class__, tool_required):
             return self._prepare_chat_with_tools(
