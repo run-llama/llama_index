@@ -216,6 +216,14 @@ class SimpleVectorStore(BasePydanticVectorStore):
         filters: Optional[MetadataFilters] = None,
         **delete_kwargs: Any,
     ) -> None:
+        if node_ids is None and (
+            filters is None or not filters.filters
+        ):
+            raise ValueError(
+                "delete_nodes requires at least one of node_ids or "
+                "non-empty filters to avoid accidentally deleting all nodes."
+            )
+
         filter_fn = build_metadata_filter_fn(
             lambda node_id: self.data.metadata_dict[node_id], filters
         )
