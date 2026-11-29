@@ -6,6 +6,10 @@ from llama_index.core.base.llms.types import ContentBlock, TextBlock
 from llama_index.core.utils import resolve_binary
 
 
+# "{{" and "}}" escapes, or a "{key}" placeholder (key captured in group 1).
+_TOKEN_PATTERN = re.compile(r"\{\{|\}\}|\{([^{}]+)\}")
+
+
 class SafeFormatter:
     """Safe string formatter that does not raise KeyError if key is missing."""
 
@@ -13,12 +17,35 @@ class SafeFormatter:
         self.format_dict = format_dict or {}
 
     def format(self, format_string: str) -> str:
-        return re.sub(r"\{([^{}]+)\}", self._replace_match, format_string)
+        # Single left-to-right pass so substituted values are never re-scanned.
+        # "{{" / "}}" are `str.format` escapes and collapse to "{" / "}".
+        # A "}}" only collapses when a "{{" is open: unescaped nested JSON such as
+        # '{"a": {"b": {"c": 1}}}' must keep its closing braces.
+        open_escapes = 0
+
+        def replace(match: re.Match) -> str:
+            nonlocal open_escapes
+            token = match.group(0)
+            if token == "{{":
+                open_escapes += 1
+                return "{"
+            if token == "}}":
+                if open_escapes:
+                    open_escapes -= 1
+                    return "}"
+                return token
+            return self._replace_match(match)
+
+        return _TOKEN_PATTERN.sub(replace, format_string)
 
     def parse(self, format_string: str) -> List[str]:
-        return re.findall(
-            r"\{([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*)\}", format_string
-        )
+        # Tokenize like `format` so escaped "{{x}}" is not reported as a variable.
+        variable = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*")
+        return [
+            match.group(1)
+            for match in _TOKEN_PATTERN.finditer(format_string)
+            if match.group(1) is not None and variable.fullmatch(match.group(1))
+        ]
 
     def _replace_match(self, match: re.Match) -> str:
         key = match.group(1)
