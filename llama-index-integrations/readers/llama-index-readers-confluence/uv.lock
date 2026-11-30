@@ -1914,7 +1914,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-readers-confluence"
-version = "0.9.0"
+version = "0.9.1"
 source = { editable = "." }
 dependencies = [
     { name = "atlassian-python-api" },
