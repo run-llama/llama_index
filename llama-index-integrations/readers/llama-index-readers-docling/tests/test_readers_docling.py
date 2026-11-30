@@ -138,3 +138,59 @@ def test_lazy_load_data_with_json_export(monkeypatch):
     act_data = {"root": [li_doc.model_dump() for li_doc in act_li_docs]}
     assert len(act_data["root"]) == 1
     assert act_data["root"][0]["id_"] == "https://example.com/foo.pdf"
+
+
+def test_lazy_load_data_reads_through_fs(monkeypatch):
+    from docling.datamodel.base_models import DocumentStream
+    from fsspec.implementations.memory import MemoryFileSystem
+
+    fs = MemoryFileSystem()
+    fs.pipe("/docling-fs-test/foo.pdf", b"%PDF-1.4 test bytes")
+
+    mock_response = MagicMock()
+    mock_response.document = DLDocument.model_validate_json(in_json_str)
+    sources = []
+
+    monkeypatch.setattr(
+        "docling.document_converter.DocumentConverter.__init__",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "docling.document_converter.DocumentConverter.convert",
+        lambda self, source, **kwargs: sources.append(source) or mock_response,
+    )
+
+    try:
+        reader = DoclingReader(id_func=_deterministic_id_func)
+        docs = reader.load_data(file_path="/docling-fs-test/foo.pdf", fs=fs)
+    finally:
+        fs.rm("/docling-fs-test", recursive=True)
+
+    assert len(docs) == 1
+    assert docs[0].id_ == "/docling-fs-test/foo.pdf"
+    (source,) = sources
+    assert isinstance(source, DocumentStream)
+    assert source.name == "foo.pdf"
+    assert source.stream.read() == b"%PDF-1.4 test bytes"
+
+
+def test_simple_directory_reader_with_remote_fs():
+    from fsspec.implementations.memory import MemoryFileSystem
+    from llama_index.core import SimpleDirectoryReader
+
+    fs = MemoryFileSystem()
+    fs.pipe("/docling-sdr-test/notes.md", b"# Title\n\nHello from a remote file.\n")
+
+    try:
+        docs = SimpleDirectoryReader(
+            input_dir="/docling-sdr-test",
+            fs=fs,
+            file_extractor={".md": DoclingReader()},
+            raise_on_error=True,
+        ).load_data()
+    finally:
+        fs.rm("/docling-sdr-test", recursive=True)
+
+    assert len(docs) == 1
+    assert "Hello from a remote file." in docs[0].text
+    assert docs[0].metadata["file_name"] == "notes.md"
