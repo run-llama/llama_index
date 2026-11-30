@@ -246,18 +246,18 @@ async def test_retrieval_context_window(
 
 
 @pytest.mark.asyncio
-async def test_single_message_context_without_text(
-    mock_vector_store: MockVectorStore, mock_embedding: MockEmbedding
+@pytest.mark.parametrize("window_size", [1, 2])
+async def test_context_window_without_text(
+    mock_vector_store: MockVectorStore, mock_embedding: MockEmbedding, window_size: int
 ):
-    """Do not use older text when the latest message has no text."""
+    """Skip retrieval when the selected messages have no text."""
     memory_block = VectorMemoryBlock(
         vector_store=mock_vector_store,
         embed_model=mock_embedding,
-        retrieval_context_window=1,
+        retrieval_context_window=window_size,
     )
-    query_messages = [
-        ChatMessage(role="user", content="An earlier topic."),
-        ChatMessage(role="user", content=None, blocks=[]),
+    query_messages = [ChatMessage(role="user", content="An earlier topic.")] + [
+        ChatMessage(role="user", blocks=[]) for _ in range(window_size)
     ]
 
     with (

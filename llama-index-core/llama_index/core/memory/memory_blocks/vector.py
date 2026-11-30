@@ -117,7 +117,7 @@ class VectorMemoryBlock(BaseMemoryBlock[str]):
             context = messages
 
         query_text = self._get_text_from_messages(context)
-        if not query_text:
+        if not query_text.strip():
             return ""
 
         # Handle filtering by session_id
