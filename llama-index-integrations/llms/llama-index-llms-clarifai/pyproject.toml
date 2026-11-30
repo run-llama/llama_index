@@ -63,3 +63,12 @@ disallow_untyped_defs = true
 exclude = ["_static", "build", "examples", "notebooks", "venv"]
 ignore_missing_imports = true
 python_version = "3.8"
+
+[tool.uv]
+# 3-day supply-chain hold, as in the root pyproject (this table stops uv inheriting it).
+# Not inheriting the root also drops its pypi.nvidia.com index: its tritonclient files
+# have no upload date, so exclude-newer filtered out every version. PyPI has them.
+exclude-newer = "3 days"
+default-groups = [
+    "dev",
+]
