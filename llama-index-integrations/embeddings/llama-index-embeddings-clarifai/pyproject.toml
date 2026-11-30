@@ -69,6 +69,9 @@ python_version = "3.8"
 # No pypi.nvidia.com index (the root adds it): its files carry no upload date, so the
 # hold filters out every tritonclient there. PyPI has tritonclient with upload dates.
 exclude-newer = "3 days"
+# Lock-only constraint. clarifai 10.11.x hard-pins fsspec==2024.6.1, inside
+# GHSA-27vj-qcqg-25rc (fixed in 2026.6.0); keep the lock on a clarifai without that pin.
+constraint-dependencies = ["fsspec>=2026.6.0"]
 default-groups = [
     "dev",
 ]
