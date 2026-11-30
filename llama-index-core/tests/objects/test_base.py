@@ -1,5 +1,9 @@
 """Test object index."""
 
+from pathlib import Path
+
+import pytest
+
 from llama_index.core.indices.list.base import SummaryIndex
 from llama_index.core.objects.base import ObjectIndex
 from llama_index.core.objects.base_node_mapping import SimpleObjectNodeMapping
@@ -98,3 +102,42 @@ def test_object_index_with_tools() -> None:
         [tool1, tool2], object_mapping, index_cls=SummaryIndex
     )
     assert obj_retriever.as_retriever().retrieve("test") == [tool1, tool2]
+
+
+@pytest.mark.parametrize(
+    "filename", ["object_node_mapping.pickle", "custom-mapping.pickle"]
+)
+def test_object_index_mapping_filename_roundtrip(tmp_path: Path, filename: str) -> None:
+    objects = ["first", "second"]
+    mapping = SimpleObjectNodeMapping.from_objects(objects)
+    index = ObjectIndex.from_objects(
+        objects,
+        mapping,
+        index_cls=SummaryIndex,
+    )
+    index.persist(str(tmp_path), obj_node_mapping_fname=filename)
+
+    restored = ObjectIndex.from_persist_dir(
+        str(tmp_path), obj_node_mapping_fname=filename
+    )
+
+    assert restored.index.index_id == index.index.index_id
+    assert restored.as_retriever().retrieve("test") == objects
+
+
+def test_object_index_explicit_mapping_does_not_load_file(tmp_path: Path) -> None:
+    objects = ["first", "second"]
+    mapping = SimpleObjectNodeMapping.from_objects(objects)
+    index = ObjectIndex.from_objects(
+        objects,
+        mapping,
+        index_cls=SummaryIndex,
+    )
+    index.persist(str(tmp_path), obj_node_mapping_fname="custom-mapping.pickle")
+
+    restored = ObjectIndex.from_persist_dir(
+        str(tmp_path), mapping, obj_node_mapping_fname="missing-mapping.pickle"
+    )
+
+    assert restored.object_node_mapping is mapping
+    assert restored.as_retriever().retrieve("test") == objects
