@@ -107,7 +107,7 @@ class JSONReader(BaseReader):
 
             documents = []
             for data in load_data:
-                if self.levels_back is None and self.clean_json is True:
+                if self.levels_back is None and self.clean_json is not False:
                     # If levels_back isn't set and clean json is set,
                     # remove lines containing only formatting, we just format and make each
                     # line an embedding
