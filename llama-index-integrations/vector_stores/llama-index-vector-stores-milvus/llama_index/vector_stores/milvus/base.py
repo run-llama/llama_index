@@ -5,6 +5,7 @@ An index that is built within Milvus.
 
 """
 
+import json
 import logging
 from typing import Any, Dict, List, Optional, Union, Tuple
 from copy import deepcopy
@@ -952,11 +953,15 @@ class MilvusVectorStore(BasePydanticVectorStore):
             )
         # Parse any docs we are filtering on
         if query.doc_ids is not None and len(query.doc_ids) != 0:
-            expr_list = ['"' + entry + '"' for entry in query.doc_ids]
+            expr_list = [
+                json.dumps(entry, ensure_ascii=False) for entry in query.doc_ids
+            ]
             expr.append(f"{self.doc_id_field} in [{','.join(expr_list)}]")
         # Parse any nodes we are filtering on
         if query.node_ids is not None and len(query.node_ids) != 0:
-            expr_list = ['"' + entry + '"' for entry in query.node_ids]
+            expr_list = [
+                json.dumps(entry, ensure_ascii=False) for entry in query.node_ids
+            ]
             expr.append(f"{MILVUS_ID_FIELD} in [{','.join(expr_list)}]")
         # Limit output fields
         outputs_limited = False
