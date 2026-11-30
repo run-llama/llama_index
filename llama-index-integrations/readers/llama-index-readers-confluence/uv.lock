@@ -2059,7 +2059,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=10.2.0" },
     { name = "pytesseract", specifier = ">=0.3.10,<0.4" },
     { name = "retrying", specifier = ">=1.3.4,<2" },
-    { name = "svglib", specifier = ">=2.3,<2.4" },
+    { name = "svglib", specifier = ">=2.3,<2.6" },
     { name = "xlrd", specifier = ">=2.0.1,<3" },
 ]
 
@@ -4301,7 +4301,7 @@ wheels = [
 
 [[package]]
 name = "svglib"
-version = "2.3.3"
+version = "2.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cssselect2" },
@@ -4310,9 +4310,9 @@ dependencies = [
     { name = "reportlab" },
     { name = "tinycss2" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a7/7b/5cbe610ecd8a4c0659beafccc9a98a639bcc2dfd330c828dcab0217f58e6/svglib-2.3.3.tar.gz", hash = "sha256:1aef52f3dc651416119b55716e673995d2c9f90c86a07df0b2bcf6de26c7e0ff", size = 1383367, upload-time = "2026-11-04T09:50:27.555Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f5/7e/5ed26f713ec34bf59b19fefe9bfef9cd5038fe2d1c7fd97157c2f0f5a9b1/svglib-2.5.0.tar.gz", hash = "sha256:d7c908f6c942ba0b60f494939a80a6f5db35d28f73dffcfbc4ecabc58a2c6394", size = 1416450, upload-time = "2026-11-27T08:19:54.462Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/c7/8ec2bb055cd0f6419bcbf8ba3521931927283afd41c4c09e512a1a59a0d1/svglib-2.3.3-py3-none-any.whl", hash = "sha256:329f75c7805a7a5585a381f2ae130cb7ca3e512d545b16471b51ac205c9223df", size = 51574, upload-time = "2026-11-04T09:50:25.945Z" },
+    { url = "https://files.pythonhosted.org/packages/00/2d/8129b09b8f5790bc1f01696a8d34ebb5b2abfb47c2d37edd704aff4563ae/svglib-2.5.0-py3-none-any.whl", hash = "sha256:778a111c63100504c0b10381efdd999bf140cf96585c51714d407813ae1d54c5", size = 63624, upload-time = "2026-11-27T08:19:53.265Z" },
 ]
 
 [[package]]
