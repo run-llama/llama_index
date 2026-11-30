@@ -15,6 +15,7 @@ from sqlalchemy import (
     update,
     text,
 )
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -81,8 +82,9 @@ class SQLAlchemyChatStore(AsyncDBChatStore):
     @staticmethod
     def _is_in_memory_uri(uri: Optional[str]) -> bool:
         """Check if the URI points to an in-memory SQLite database."""
-        # Handles both :memory: and empty path which also means in-memory for sqlite
-        return uri == "sqlite+aiosqlite:///:memory:" or uri == "sqlite+aiosqlite://"
+        if not uri or not uri.startswith("sqlite+aiosqlite://"):
+            return False
+        return make_url(uri).database in (None, "", ":memory:")
 
     def _is_sqlite_database(self) -> bool:
         """Check if the database is SQLite (which doesn't support schemas)."""
