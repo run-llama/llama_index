@@ -150,12 +150,20 @@ async def run_jobs(
             List of jobs to run.
         show_progress (bool):
             Whether to show progress bar.
+        workers (int):
+            Maximum number of concurrent jobs. Must be greater than 0.
+
+    Raises:
+        ValueError: If workers is not greater than 0.
 
     Returns:
         List[Any]:
             List of results.
 
     """
+    if workers <= 0:
+        raise ValueError("workers must be greater than 0")
+
     semaphore = asyncio.Semaphore(workers)
 
     @dispatcher.span
