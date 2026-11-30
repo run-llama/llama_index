@@ -73,7 +73,7 @@ class JSONReader(BaseReader):
         clean_json (Optional[bool]): If True, lines containing only JSON structure are removed.
         This removes lines that are not as useful. If False, no lines are removed and the document maintains a valid JSON object structure.
         If levels_back is set the json is not cleaned and this option is ignored.
-        Defaults to True.
+        Defaults to True. None also uses the default.
 
     """
 
@@ -91,7 +91,7 @@ class JSONReader(BaseReader):
         self.collapse_length = collapse_length
         self.ensure_ascii = ensure_ascii
         self.is_jsonl = is_jsonl
-        self.clean_json = clean_json
+        self.clean_json = True if clean_json is None else clean_json
 
     def load_data(
         self, input_file: str, extra_info: Optional[Dict] = {}
