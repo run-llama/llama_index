@@ -1,5 +1,6 @@
 import json
 import pytest
+from pydantic_core import PydanticSerializationError
 
 from llama_index.core.base.llms.types import ChatMessage
 from llama_index.core.storage.chat_store.sql import (
@@ -93,6 +94,23 @@ async def test_set_messages(chat_store: SQLAlchemyChatStore):
     messages = await chat_store.get_messages("replace_user")
     assert len(messages) == 2
     assert [m.content for m in messages] == ["replaced1", "replaced2"]
+
+
+@pytest.mark.asyncio
+async def test_set_messages_preserves_history_on_failure(
+    chat_store: SQLAlchemyChatStore,
+):
+    original = ChatMessage(role="user", content="saved history")
+    await chat_store.add_message("session", original)
+
+    replacements = [
+        ChatMessage(role="user", content="replacement"),
+        ChatMessage(role="assistant", additional_kwargs={"value": object()}),
+    ]
+    with pytest.raises(PydanticSerializationError):
+        await chat_store.set_messages("session", replacements)
+
+    assert await chat_store.get_messages("session") == [original]
 
 
 @pytest.mark.asyncio
