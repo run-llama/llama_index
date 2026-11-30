@@ -1,3 +1,4 @@
+from hashlib import sha256
 from pathlib import Path
 
 from llama_index.core.bridge.pydantic import AnyUrl
@@ -53,3 +54,13 @@ def test_hash():
         == "04414a5f03ad7fa055229b4d3690d47427cb0b65bc7eb8f770d1ecbd54ab4909"
     )
     assert MediaResource().hash == ""
+
+
+def test_hash_path_is_os_independent():
+    # The hash must not depend on the OS path separator, otherwise the same
+    # document gets a different hash on Windows than on Linux/macOS.
+    expected = sha256(
+        sha256("foo/bar/baz".encode("utf-8")).hexdigest().encode("utf-8")
+    ).hexdigest()
+    assert MediaResource(path=Path("foo/bar/baz")).hash == expected
+    assert MediaResource(path=Path("foo") / "bar" / "baz").hash == expected
