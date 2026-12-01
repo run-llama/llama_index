@@ -218,7 +218,8 @@ class VectorIndexAutoRetriever(BaseAutoRetriever):
         # if query_spec.top_k is specified, then use it
         # as long as below max_top_k and similarity_top_k
         if spec.top_k is not None:
-            similarity_top_k = min(spec.top_k, self._max_top_k, similarity_top_k)
+            similarity_top_k = min(spec.top_k, similarity_top_k)
+        similarity_top_k = min(similarity_top_k, self._max_top_k)
 
         _logger.info(f"Using top_k: {similarity_top_k}")
 
