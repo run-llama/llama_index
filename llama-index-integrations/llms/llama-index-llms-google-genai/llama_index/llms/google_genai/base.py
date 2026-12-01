@@ -803,17 +803,20 @@ class GoogleGenAI(FunctionCallingLLM):
             generation_config["response_schema"] = output_cls
 
             messages = prompt.format_messages(**prompt_args)
-            contents_and_names = [
-                asyncio.run(
-                    chat_message_to_gemini(message, self.file_mode, self._client)
-                )
-                for message in messages
-            ]
-            contents = [it[0] for it in contents_and_names]
-            file_api_names = [name for it in contents_and_names for name in it[1]]
 
             def gen() -> Generator[Union[Model, FlexibleModel], None, None]:
+                file_api_names: List[str] = []
                 try:
+                    contents = []
+                    for message in messages:
+                        content, names = asyncio.run(
+                            chat_message_to_gemini(
+                                message, self.file_mode, self._client
+                            )
+                        )
+                        contents.append(content)
+                        file_api_names.extend(names)
+
                     flexible_model = create_flexible_model(output_cls)
                     response_gen = self._client.models.generate_content_stream(
                         model=self.model,
@@ -837,7 +840,7 @@ class GoogleGenAI(FunctionCallingLLM):
                             if streaming_model:
                                 yield streaming_model
                 finally:
-                    if self.file_mode in ("fileapi", "hybrid"):
+                    if self.file_mode in ("fileapi", "hybrid") and file_api_names:
                         delete_uploaded_files(file_api_names, self._client)
 
             return gen()
@@ -868,17 +871,18 @@ class GoogleGenAI(FunctionCallingLLM):
             generation_config["response_schema"] = output_cls
 
             messages = prompt.format_messages(**prompt_args)
-            contents_and_names = await asyncio.gather(
-                *[
-                    chat_message_to_gemini(message, self.file_mode, self._client)
-                    for message in messages
-                ]
-            )
-            contents = [it[0] for it in contents_and_names]
-            file_api_names = [name for it in contents_and_names for name in it[1]]
 
             async def gen() -> AsyncGenerator[Union[Model, FlexibleModel], None]:
+                file_api_names: List[str] = []
                 try:
+                    contents = []
+                    for message in messages:
+                        content, names = await chat_message_to_gemini(
+                            message, self.file_mode, self._client
+                        )
+                        contents.append(content)
+                        file_api_names.extend(names)
+
                     flexible_model = create_flexible_model(output_cls)
                     response_gen = (
                         await self._client.aio.models.generate_content_stream(
@@ -904,7 +908,7 @@ class GoogleGenAI(FunctionCallingLLM):
                             if streaming_model:
                                 yield streaming_model
                 finally:
-                    if self.file_mode in ("fileapi", "hybrid"):
+                    if self.file_mode in ("fileapi", "hybrid") and file_api_names:
                         await adelete_uploaded_files(file_api_names, self._client)
 
             return gen()

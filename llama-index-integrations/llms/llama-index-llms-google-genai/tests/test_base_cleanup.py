@@ -200,7 +200,9 @@ class StructuredAnswer(BaseModel):
 
 @pytest.fixture()
 def structured_client(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    uploads: list[str] = []
     client = SimpleNamespace(
+        uploads=uploads,
         models=MagicMock(),
         files=SimpleNamespace(delete=MagicMock()),
         aio=SimpleNamespace(
@@ -212,7 +214,10 @@ def structured_client(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def convert(
         message: Any, file_mode: str, sdk_client: Any
     ) -> tuple[None, list[str]]:
-        return None, [] if file_mode == "inline" else ["files/test-upload"]
+        if file_mode == "inline":
+            return None, []
+        uploads.append("files/test-upload")
+        return None, ["files/test-upload"]
 
     monkeypatch.setattr(base_mod, "chat_message_to_gemini", convert)
     return client
@@ -273,7 +278,8 @@ async def test_structured_predict_cleans_uploaded_files(
 @pytest.mark.parametrize("use_async", [False, True])
 @pytest.mark.parametrize("file_mode", ["fileapi", "hybrid", "inline"])
 @pytest.mark.parametrize(
-    "outcome", ["complete", "request_error", "iteration_error", "close"]
+    "outcome",
+    ["complete", "request_error", "iteration_error", "close", "close_unstarted"],
 )
 async def test_stream_structured_predict_cleans_uploaded_files(
     structured_client: SimpleNamespace,
@@ -306,7 +312,9 @@ async def test_stream_structured_predict_cleans_uploaded_files(
 
     if use_async:
         stream = await llm.astream_structured_predict(StructuredAnswer, prompt)
-        if outcome == "request_error":
+        if outcome == "close_unstarted":
+            await stream.aclose()
+        elif outcome == "request_error":
             with pytest.raises(ValueError, match="provider failed"):
                 await anext(stream)
         else:
@@ -320,21 +328,34 @@ async def test_stream_structured_predict_cleans_uploaded_files(
                 with pytest.raises(StopAsyncIteration):
                     await anext(stream)
     else:
-        stream = await asyncio.to_thread(
-            llm.stream_structured_predict, StructuredAnswer, prompt
-        )
-        if outcome == "request_error":
-            with pytest.raises(ValueError, match="provider failed"):
-                next(stream)
-        else:
-            assert next(stream).value == "ok"
-            if outcome == "iteration_error":
+
+        def _run_sync() -> None:
+            stream = llm.stream_structured_predict(StructuredAnswer, prompt)
+            if outcome == "close_unstarted":
+                stream.close()
+            elif outcome == "request_error":
                 with pytest.raises(ValueError, match="provider failed"):
                     next(stream)
-            elif outcome == "close":
-                stream.close()
             else:
-                with pytest.raises(StopIteration):
-                    next(stream)
+                assert next(stream).value == "ok"
+                if outcome == "iteration_error":
+                    with pytest.raises(ValueError, match="provider failed"):
+                        next(stream)
+                elif outcome == "close":
+                    stream.close()
+                else:
+                    with pytest.raises(StopIteration):
+                        next(stream)
 
-    assert_structured_cleanup(structured_client, use_async, file_mode)
+        await asyncio.to_thread(_run_sync)
+
+    if outcome == "close_unstarted":
+        assert structured_client.uploads == []
+        structured_client.files.delete.assert_not_called()
+        structured_client.aio.files.delete.assert_not_awaited()
+        structured_client.models.generate_content_stream.assert_not_called()
+        structured_client.aio.models.generate_content_stream.assert_not_awaited()
+    else:
+        expected_uploads = [] if file_mode == "inline" else ["files/test-upload"]
+        assert structured_client.uploads == expected_uploads
+        assert_structured_cleanup(structured_client, use_async, file_mode)
