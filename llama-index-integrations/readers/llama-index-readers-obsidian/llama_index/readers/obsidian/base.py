@@ -113,8 +113,14 @@ class ObsidianReader(BaseReader):
                             doc.metadata["wikilinks"] = wikilinks
                             # For each wikilink found in this document, record a backlink from this note.
                             for link in wikilinks:
-                                # Each link is expected to match a note name (without .md)
-                                backlinks_map.setdefault(link, []).append(note_name)
+                                # [[Note#Heading]] and [[folder/Note]] both
+                                # point at the note named "Note".
+                                target = self._link_target_note_name(link)
+                                if not target:
+                                    continue
+                                linking_notes = backlinks_map.setdefault(target, [])
+                                if note_name not in linking_notes:
+                                    linking_notes.append(note_name)
 
                             # Optionally, extract tasks from the text.
                             if self.extract_tasks:
@@ -161,6 +167,22 @@ class ObsidianReader(BaseReader):
             target = match.split("|")[0].strip()
             links.append(target)
         return list(set(links))
+
+    @staticmethod
+    def _link_target_note_name(link: str) -> str:
+        """
+        Returns the name of the note a wikilink target points to.
+
+        Obsidian links can point at a heading or block of a note
+        ([[Note#Heading]], [[Note#^block-id]]), use a path inside the vault
+        ([[folder/Note]]) or include the extension ([[Note.md]]). All of
+        these link to the note named "Note". A link to a heading of the
+        current note ([[#Heading]]) returns an empty string.
+        """
+        target = link.split("#", 1)[0].rsplit("/", 1)[-1].strip()
+        if target.lower().endswith(".md"):
+            target = target[:-3]
+        return target
 
     def _extract_tasks(self, text: str) -> Tuple[List[str], str]:
         """
