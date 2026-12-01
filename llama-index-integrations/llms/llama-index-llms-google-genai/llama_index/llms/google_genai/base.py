@@ -775,7 +775,7 @@ class GoogleGenAI(FunctionCallingLLM):
                 return output_cls.model_validate_json(response.text)
 
         else:
-            return super().structured_predict(
+            return await super().astructured_predict(
                 output_cls, prompt, llm_kwargs=llm_kwargs, **prompt_args
             )
 
