@@ -54,7 +54,12 @@ class BasePGRetriever(BaseRetriever):
     ) -> List[NodeWithScore]:
         results = []
         for i, triplet in enumerate(triplets):
-            source_id = triplet[0].properties.get(TRIPLET_SOURCE_KEY, None)
+            # The relation knows which document stated this fact; the subject
+            # entity is shared across documents and only names where the entity
+            # itself came from.
+            source_id = triplet[1].properties.get(TRIPLET_SOURCE_KEY, None)
+            if source_id is None:
+                source_id = triplet[0].properties.get(TRIPLET_SOURCE_KEY, None)
             relationships = {}
             if source_id is not None:
                 relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(
