@@ -162,7 +162,7 @@ async def run_jobs(
 
     """
     if workers <= 0:
-        raise ValueError("workers must be greater than 0")
+        raise ValueError(f"workers must be greater than 0, got {workers}")
 
     semaphore = asyncio.Semaphore(workers)
 

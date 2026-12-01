@@ -51,7 +51,9 @@ async def test_run_jobs_rejects_nonpositive_workers(
 
     jobs = [] if empty else [job()]
     try:
-        with pytest.raises(ValueError, match="workers must be greater than 0"):
+        with pytest.raises(
+            ValueError, match=f"workers must be greater than 0, got {workers}"
+        ):
             await asyncio.wait_for(
                 run_jobs(jobs, workers=workers, show_progress=show_progress),
                 timeout=1,
