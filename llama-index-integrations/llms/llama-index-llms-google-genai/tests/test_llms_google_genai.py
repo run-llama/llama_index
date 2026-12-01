@@ -2478,3 +2478,62 @@ async def test_tool_response_roundtrip_omits_id_for_vertex() -> None:
     # no synthetic id is emitted for Vertex
     assert fn_call.id is None
     assert fn_resp.id is None
+
+
+def test_merge_neighboring_same_role_messages_does_not_mutate_input() -> None:
+    """Merging adjacent same-role messages must not mutate caller ChatMessages."""
+    from llama_index.llms.google_genai.utils import (
+        merge_neighboring_same_role_messages,
+    )
+
+    msg_sys = ChatMessage(
+        role=MessageRole.SYSTEM,
+        content="MID",
+        additional_kwargs={"source": "system"},
+    )
+    msg_user1 = ChatMessage(
+        role=MessageRole.USER,
+        content="U1",
+        additional_kwargs={"turn": 1},
+    )
+    msg_user2 = ChatMessage(
+        role=MessageRole.USER,
+        content="U2",
+        additional_kwargs={"turn": 2, "extra": True},
+    )
+
+    merged = merge_neighboring_same_role_messages([msg_sys, msg_user1, msg_user2])
+
+    assert len(merged) == 1
+    assert len(merged[0].blocks) == 3
+    assert merged[0].additional_kwargs == {
+        "source": "system",
+        "turn": 2,
+        "extra": True,
+    }
+    # Caller's original ChatMessage instances must remain untouched
+    assert msg_sys.content == "MID"
+    assert len(msg_sys.blocks) == 1
+    assert msg_sys.additional_kwargs == {"source": "system"}
+    assert msg_user1.content == "U1"
+    assert len(msg_user1.blocks) == 1
+    assert msg_user1.additional_kwargs == {"turn": 1}
+
+
+@pytest.mark.asyncio
+async def test_prepare_chat_params_does_not_mutate_caller_messages() -> None:
+    """prepare_chat_params must leave caller ChatMessage history untouched."""
+    msgs = [
+        ChatMessage(role=MessageRole.SYSTEM, content="LEAD"),
+        ChatMessage(role=MessageRole.USER, content="U1"),
+        ChatMessage(role=MessageRole.ASSISTANT, content="A1"),
+        ChatMessage(role=MessageRole.SYSTEM, content="MID"),
+        ChatMessage(role=MessageRole.USER, content="U2"),
+    ]
+
+    await prepare_chat_params("models/gemini-2.0-flash-001", msgs)
+
+    assert msgs[3].content == "MID"
+    assert len(msgs[3].blocks) == 1
+    assert msgs[4].content == "U2"
+    assert len(msgs[4].blocks) == 1
