@@ -54,7 +54,12 @@ class BasePGRetriever(BaseRetriever):
     ) -> List[NodeWithScore]:
         results = []
         for i, triplet in enumerate(triplets):
-            source_id = triplet[0].properties.get(TRIPLET_SOURCE_KEY, None)
+            # The relation records the document that asserted this fact. The
+            # subject entity can be shared by several documents, in which case
+            # its own source is just whichever document was indexed last.
+            source_id = triplet[1].properties.get(TRIPLET_SOURCE_KEY)
+            if source_id is None:
+                source_id = triplet[0].properties.get(TRIPLET_SOURCE_KEY)
             relationships = {}
             if source_id is not None:
                 relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(
