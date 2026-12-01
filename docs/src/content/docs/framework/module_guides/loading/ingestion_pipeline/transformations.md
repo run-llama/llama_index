@@ -81,6 +81,18 @@ class TextCleaner(TransformComponent):
         return nodes
 ```
 
+The ingestion cache keys each transformation on its serialized form. A class that does not override `class_name()` is identified by its import path instead, so renaming or moving the class invalidates its cached results. Declare a `class_name()` classmethod returning a fixed string to give the transformation a stable identity:
+
+```python
+class TextCleaner(TransformComponent):
+    @classmethod
+    def class_name(cls) -> str:
+        return "TextCleaner"
+
+    def __call__(self, nodes, **kwargs):
+        ...
+```
+
 These can then be used directly or in any `IngestionPipeline`.
 
 ```python

@@ -1,5 +1,7 @@
-from typing import Any, List
+from typing import Any, Dict, List, Sequence
+from unittest import mock
 
+from llama_index.core.extractors.interface import BaseExtractor
 from llama_index.core.ingestion import IngestionCache
 from llama_index.core.ingestion.pipeline import get_transformation_hash
 from llama_index.core.schema import BaseNode, TextNode, TransformComponent
@@ -27,6 +29,16 @@ class RenamedTransform(DummyTransform):
     @classmethod
     def class_name(cls) -> str:
         return "NamedTransform"
+
+
+class UppercaseExtractor(BaseExtractor):
+    async def aextract(self, nodes: Sequence[BaseNode]) -> List[Dict]:
+        return [{"upper": node.get_content().upper()} for node in nodes]
+
+
+class LengthExtractor(BaseExtractor):
+    async def aextract(self, nodes: Sequence[BaseNode]) -> List[Dict]:
+        return [{"length": len(node.get_content())} for node in nodes]
 
 
 def test_cache() -> None:
@@ -83,3 +95,31 @@ def test_transformation_hash_follows_declared_class_name() -> None:
     assert get_transformation_hash(nodes, NamedTransform()) == get_transformation_hash(
         nodes, RenamedTransform()
     )
+
+
+def test_transformation_hash_differs_between_subclasses_inheriting_a_class_name() -> (
+    None
+):
+    # both inherit `class_name()` from BaseExtractor, so they serialize identically
+    assert UppercaseExtractor.class_name() == LengthExtractor.class_name()
+    assert UppercaseExtractor().to_dict() == LengthExtractor().to_dict()
+
+    nodes = [TextNode(text="dummy")]
+
+    assert get_transformation_hash(
+        nodes, UppercaseExtractor()
+    ) != get_transformation_hash(nodes, LengthExtractor())
+
+
+def test_transformation_hash_is_the_same_in_a_spawned_worker() -> None:
+    # a class defined in the entry script is `__main__.X` in the parent process
+    # and `__mp_main__.X` in a worker started with the `spawn` start method
+    nodes = [TextNode(text="dummy")]
+
+    with mock.patch.object(OtherDummyTransform, "__module__", "__main__"):
+        parent_hash = get_transformation_hash(nodes, OtherDummyTransform())
+    with mock.patch.object(OtherDummyTransform, "__module__", "__mp_main__"):
+        worker_hash = get_transformation_hash(nodes, OtherDummyTransform())
+
+    assert parent_hash == worker_hash
+    assert parent_hash != get_transformation_hash(nodes, OtherDummyTransform())
