@@ -1,5 +1,12 @@
+import asyncio
 from types import SimpleNamespace
+from typing import Any, AsyncGenerator, Generator
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
+from pydantic import BaseModel
+
+from llama_index.core.prompts import PromptTemplate
 
 from llama_index.llms.google_genai import base as base_mod
 from llama_index.llms.google_genai.base import GoogleGenAI
@@ -185,3 +192,149 @@ async def test_astream_chat_runs_cleanup(monkeypatch):
         await agen.__anext__()
 
     assert deleted["called"] is True
+
+
+class StructuredAnswer(BaseModel):
+    value: str
+
+
+@pytest.fixture()
+def structured_client(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    client = SimpleNamespace(
+        models=MagicMock(),
+        files=SimpleNamespace(delete=MagicMock()),
+        aio=SimpleNamespace(
+            models=MagicMock(),
+            files=SimpleNamespace(delete=AsyncMock()),
+        ),
+    )
+
+    async def convert(
+        message: Any, file_mode: str, sdk_client: Any
+    ) -> tuple[None, list[str]]:
+        return None, [] if file_mode == "inline" else ["files/test-upload"]
+
+    monkeypatch.setattr(base_mod, "chat_message_to_gemini", convert)
+    return client
+
+
+def assert_structured_cleanup(
+    client: SimpleNamespace, use_async: bool, file_mode: str
+) -> None:
+    if file_mode == "inline":
+        client.files.delete.assert_not_called()
+        client.aio.files.delete.assert_not_awaited()
+    elif use_async:
+        client.aio.files.delete.assert_awaited_once_with(name="files/test-upload")
+        client.files.delete.assert_not_called()
+    else:
+        client.files.delete.assert_called_once_with(name="files/test-upload")
+        client.aio.files.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.parametrize("file_mode", ["fileapi", "hybrid", "inline"])
+@pytest.mark.parametrize("fails", [False, True])
+async def test_structured_predict_cleans_uploaded_files(
+    structured_client: SimpleNamespace,
+    use_async: bool,
+    file_mode: str,
+    fails: bool,
+) -> None:
+    llm = _make_llm(file_mode)
+    llm._client = structured_client
+    response = SimpleNamespace(parsed=StructuredAnswer(value="ok"))
+    side_effect = ValueError("provider failed") if fails else None
+    structured_client.models.generate_content = MagicMock(
+        return_value=response, side_effect=side_effect
+    )
+    structured_client.aio.models.generate_content = AsyncMock(
+        return_value=response, side_effect=side_effect
+    )
+    prompt = PromptTemplate("Return an answer.")
+
+    async def predict() -> StructuredAnswer:
+        if use_async:
+            return await llm.astructured_predict(StructuredAnswer, prompt)
+        # The sync entry converts messages using asyncio.run().
+        return await asyncio.to_thread(llm.structured_predict, StructuredAnswer, prompt)
+
+    if fails:
+        with pytest.raises(ValueError, match="provider failed"):
+            await predict()
+    else:
+        assert (await predict()).value == "ok"
+
+    assert_structured_cleanup(structured_client, use_async, file_mode)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.parametrize("file_mode", ["fileapi", "hybrid", "inline"])
+@pytest.mark.parametrize(
+    "outcome", ["complete", "request_error", "iteration_error", "close"]
+)
+async def test_stream_structured_predict_cleans_uploaded_files(
+    structured_client: SimpleNamespace,
+    use_async: bool,
+    file_mode: str,
+    outcome: str,
+) -> None:
+    llm = _make_llm(file_mode)
+    llm._client = structured_client
+    chunk = SimpleNamespace(parsed=StructuredAnswer(value="ok"))
+
+    def chunks() -> Generator[SimpleNamespace, None, None]:
+        yield chunk
+        if outcome == "iteration_error":
+            raise ValueError("provider failed")
+
+    async def async_chunks() -> AsyncGenerator[SimpleNamespace, None]:
+        yield chunk
+        if outcome == "iteration_error":
+            raise ValueError("provider failed")
+
+    side_effect = ValueError("provider failed") if outcome == "request_error" else None
+    structured_client.models.generate_content_stream = MagicMock(
+        return_value=chunks(), side_effect=side_effect
+    )
+    structured_client.aio.models.generate_content_stream = AsyncMock(
+        return_value=async_chunks(), side_effect=side_effect
+    )
+    prompt = PromptTemplate("Return an answer.")
+
+    if use_async:
+        stream = await llm.astream_structured_predict(StructuredAnswer, prompt)
+        if outcome == "request_error":
+            with pytest.raises(ValueError, match="provider failed"):
+                await anext(stream)
+        else:
+            assert (await anext(stream)).value == "ok"
+            if outcome == "iteration_error":
+                with pytest.raises(ValueError, match="provider failed"):
+                    await anext(stream)
+            elif outcome == "close":
+                await stream.aclose()
+            else:
+                with pytest.raises(StopAsyncIteration):
+                    await anext(stream)
+    else:
+        stream = await asyncio.to_thread(
+            llm.stream_structured_predict, StructuredAnswer, prompt
+        )
+        if outcome == "request_error":
+            with pytest.raises(ValueError, match="provider failed"):
+                next(stream)
+        else:
+            assert next(stream).value == "ok"
+            if outcome == "iteration_error":
+                with pytest.raises(ValueError, match="provider failed"):
+                    next(stream)
+            elif outcome == "close":
+                stream.close()
+            else:
+                with pytest.raises(StopIteration):
+                    next(stream)
+
+    assert_structured_cleanup(structured_client, use_async, file_mode)

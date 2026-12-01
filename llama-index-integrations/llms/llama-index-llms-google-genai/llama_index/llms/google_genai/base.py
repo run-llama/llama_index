@@ -708,14 +708,15 @@ class GoogleGenAI(FunctionCallingLLM):
             contents = [it[0] for it in contents_and_names]
             file_api_names = [name for it in contents_and_names for name in it[1]]
 
-            response = self._client.models.generate_content(
-                model=self.model,
-                contents=contents,
-                config=generation_config,
-            )
-
-            if self.file_mode in ("fileapi", "hybrid"):
-                delete_uploaded_files(file_api_names, self._client)
+            try:
+                response = self._client.models.generate_content(
+                    model=self.model,
+                    contents=contents,
+                    config=generation_config,
+                )
+            finally:
+                if self.file_mode in ("fileapi", "hybrid"):
+                    delete_uploaded_files(file_api_names, self._client)
 
             if isinstance(response.parsed, BaseModel):
                 return response.parsed
@@ -759,14 +760,15 @@ class GoogleGenAI(FunctionCallingLLM):
             contents = [it[0] for it in contents_and_names]
             file_api_names = [name for it in contents_and_names for name in it[1]]
 
-            response = await self._client.aio.models.generate_content(
-                model=self.model,
-                contents=contents,
-                config=generation_config,
-            )
-
-            if self.file_mode in ("fileapi", "hybrid"):
-                await adelete_uploaded_files(file_api_names, self._client)
+            try:
+                response = await self._client.aio.models.generate_content(
+                    model=self.model,
+                    contents=contents,
+                    config=generation_config,
+                )
+            finally:
+                if self.file_mode in ("fileapi", "hybrid"):
+                    await adelete_uploaded_files(file_api_names, self._client)
 
             if isinstance(response.parsed, BaseModel):
                 return response.parsed
@@ -811,29 +813,32 @@ class GoogleGenAI(FunctionCallingLLM):
             file_api_names = [name for it in contents_and_names for name in it[1]]
 
             def gen() -> Generator[Union[Model, FlexibleModel], None, None]:
-                flexible_model = create_flexible_model(output_cls)
-                response_gen = self._client.models.generate_content_stream(
-                    model=self.model,
-                    contents=contents,
-                    config=generation_config,
-                )
+                try:
+                    flexible_model = create_flexible_model(output_cls)
+                    response_gen = self._client.models.generate_content_stream(
+                        model=self.model,
+                        contents=contents,
+                        config=generation_config,
+                    )
 
-                current_json = ""
-                for chunk in response_gen:
-                    if chunk.parsed:
-                        yield chunk.parsed
-                    elif chunk.candidates:
-                        streaming_model, current_json = handle_streaming_flexible_model(
-                            current_json,
-                            chunk.candidates[0],
-                            output_cls,
-                            flexible_model,
-                        )
-                        if streaming_model:
-                            yield streaming_model
-
-                if self.file_mode in ("fileapi", "hybrid"):
-                    delete_uploaded_files(file_api_names, self._client)
+                    current_json = ""
+                    for chunk in response_gen:
+                        if chunk.parsed:
+                            yield chunk.parsed
+                        elif chunk.candidates:
+                            streaming_model, current_json = (
+                                handle_streaming_flexible_model(
+                                    current_json,
+                                    chunk.candidates[0],
+                                    output_cls,
+                                    flexible_model,
+                                )
+                            )
+                            if streaming_model:
+                                yield streaming_model
+                finally:
+                    if self.file_mode in ("fileapi", "hybrid"):
+                        delete_uploaded_files(file_api_names, self._client)
 
             return gen()
         else:
@@ -873,29 +878,34 @@ class GoogleGenAI(FunctionCallingLLM):
             file_api_names = [name for it in contents_and_names for name in it[1]]
 
             async def gen() -> AsyncGenerator[Union[Model, FlexibleModel], None]:
-                flexible_model = create_flexible_model(output_cls)
-                response_gen = await self._client.aio.models.generate_content_stream(
-                    model=self.model,
-                    contents=contents,
-                    config=generation_config,
-                )
-
-                current_json = ""
-                async for chunk in response_gen:
-                    if chunk.parsed:
-                        yield chunk.parsed
-                    elif chunk.candidates:
-                        streaming_model, current_json = handle_streaming_flexible_model(
-                            current_json,
-                            chunk.candidates[0],
-                            output_cls,
-                            flexible_model,
+                try:
+                    flexible_model = create_flexible_model(output_cls)
+                    response_gen = (
+                        await self._client.aio.models.generate_content_stream(
+                            model=self.model,
+                            contents=contents,
+                            config=generation_config,
                         )
-                        if streaming_model:
-                            yield streaming_model
+                    )
 
-                if self.file_mode in ("fileapi", "hybrid"):
-                    await adelete_uploaded_files(file_api_names, self._client)
+                    current_json = ""
+                    async for chunk in response_gen:
+                        if chunk.parsed:
+                            yield chunk.parsed
+                        elif chunk.candidates:
+                            streaming_model, current_json = (
+                                handle_streaming_flexible_model(
+                                    current_json,
+                                    chunk.candidates[0],
+                                    output_cls,
+                                    flexible_model,
+                                )
+                            )
+                            if streaming_model:
+                                yield streaming_model
+                finally:
+                    if self.file_mode in ("fileapi", "hybrid"):
+                        await adelete_uploaded_files(file_api_names, self._client)
 
             return gen()
         else:
