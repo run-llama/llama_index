@@ -154,7 +154,8 @@ async def run_jobs(
             Maximum number of concurrent jobs. Must be greater than 0.
 
     Raises:
-        ValueError: If workers is not greater than 0.
+        ValueError: If workers is not greater than 0. Callers remain responsible
+            for closing any unawaited coroutines passed in jobs.
 
     Returns:
         List[Any]:
