@@ -3,12 +3,13 @@ import asyncio
 from llama_index.core.memory import ChatMemoryBuffer
 from llama_index.core.base.llms.types import (
     ChatResponse,
+    ChatResponseAsyncGen,
     ChatMessage,
     CompletionResponse,
     CompletionResponseGen,
     TextBlock,
 )
-from typing import Any, AsyncIterator, Iterator
+from typing import Any, AsyncIterator, Iterator, Sequence
 from llama_index.core.llms.callbacks import llm_completion_callback
 from llama_index.core.llms.mock import MockLLM
 import pytest
@@ -96,6 +97,69 @@ async def test_simple_chat_engine_astream_response_text_without_draining():
     assert response.response != ""
     assert str(response) == response.response
     assert "Hello World!" in str(response)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_at", ["before-start", "while-reading", "with-backlog"])
+async def test_astream_chat_propagates_cancelled_generation(cancel_at: str) -> None:
+    next_token = asyncio.get_running_loop().create_future()
+    producer_waiting = asyncio.Event()
+
+    class InterruptibleLLM(MockLLM):
+        async def astream_chat(
+            self, messages: Sequence[ChatMessage], **kwargs: Any
+        ) -> ChatResponseAsyncGen:
+            async def generate() -> ChatResponseAsyncGen:
+                for token in ("one", " two"):
+                    yield ChatResponse(
+                        message=ChatMessage(role=MessageRole.ASSISTANT, content=token),
+                        delta=token,
+                    )
+                producer_waiting.set()
+                await next_token
+
+            return generate()
+
+    engine = SimpleChatEngine.from_defaults(
+        llm=InterruptibleLLM(),
+        memory=ChatMemoryBuffer.from_defaults(token_limit=128, tokenizer_fn=str.split),
+    )
+    response = await engine.astream_chat("count to two")
+    writer = response.awrite_response_to_history_task
+    assert writer is not None
+
+    received = []
+    initial_tokens_read = asyncio.Event()
+
+    async def read() -> None:
+        async for token in response.async_response_gen():
+            received.append(token)
+            if len(received) == 2:
+                initial_tokens_read.set()
+
+    if cancel_at == "before-start":
+        writer.cancel()
+    elif cancel_at == "with-backlog":
+        await asyncio.wait_for(producer_waiting.wait(), timeout=1)
+        next_token.cancel()
+        done, _ = await asyncio.wait({writer}, timeout=1)
+        assert writer in done and writer.cancelled()
+
+    reader = asyncio.create_task(read())
+    try:
+        if cancel_at == "while-reading":
+            await asyncio.wait_for(initial_tokens_read.wait(), timeout=1)
+            next_token.cancel()
+        done, _ = await asyncio.wait({reader}, timeout=1)
+        assert writer.cancelled()
+        assert reader in done, "the reader kept waiting after its writer was cancelled"
+        assert reader.cancelled()
+        assert received == ([] if cancel_at == "before-start" else ["one", " two"])
+        assert [message.role for message in engine.chat_history] == [MessageRole.USER]
+    finally:
+        next_token.cancel()
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
 
 
 def test_streaming_response_write_history_handles_multiblock_message():
