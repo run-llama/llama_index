@@ -2229,6 +2229,51 @@ async def test_chat_message_to_gemini_text_only_tool_result_has_no_parts() -> No
 
 
 @pytest.mark.asyncio
+async def test_chat_message_to_gemini_empty_block_does_not_repeat_previous_part() -> (
+    None
+):
+    """Test that an empty text or thinking block adds no part of its own."""
+    from llama_index.llms.google_genai.utils import chat_message_to_gemini
+
+    msg = ChatMessage(
+        role=MessageRole.ASSISTANT,
+        blocks=[
+            ToolCallBlock(tool_call_id="search", tool_name="search", tool_kwargs={}),
+            TextBlock(text=""),
+            ThinkingBlock(content=""),
+        ],
+    )
+
+    content, _ = await chat_message_to_gemini(msg, client=None, file_mode="inline")
+
+    assert [part.function_call.name for part in content.parts] == ["search"]
+
+
+@pytest.mark.asyncio
+async def test_chat_message_to_gemini_known_tool_call_is_not_repeated() -> None:
+    """Test that a tool call in both blocks and additional_kwargs is sent once."""
+    from llama_index.llms.google_genai.utils import chat_message_to_gemini
+
+    msg = ChatMessage(
+        role=MessageRole.ASSISTANT,
+        blocks=[
+            TextBlock(text="let me check"),
+            ToolCallBlock(
+                tool_call_id="search", tool_name="search", tool_kwargs={"q": "x"}
+            ),
+        ],
+        additional_kwargs={"tool_calls": [{"name": "search", "args": {"q": "x"}}]},
+    )
+
+    content, _ = await chat_message_to_gemini(msg, client=None, file_mode="inline")
+
+    assert [part.text or part.function_call.name for part in content.parts] == [
+        "let me check",
+        "search",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_prepare_chat_params_keeps_each_tool_image_on_its_own_response() -> None:
     """Test that merged parallel tool results each keep the image they returned."""
     next_msg, _, _ = await prepare_chat_params(
