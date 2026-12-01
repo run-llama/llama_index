@@ -45,7 +45,8 @@ class LLMSynonymRetriever(BasePGRetriever):
         path_depth (int, optional):
             The depth of the path to retrieve for each node. Defaults to 1 (i.e. a triple).
         output_parsing_fn (Optional[callable], optional):
-            A callable function to parse the output of the language model. Defaults to None.
+            A callable that parses model output into entity IDs. Its results keep their case.
+            Defaults to None, which uses the built-in parser and capitalizes each match.
         llm (Optional[LLM], optional):
             The language model to use. Defaults to Settings.llm.
 
@@ -82,13 +83,17 @@ class LLMSynonymRetriever(BasePGRetriever):
         )
 
     def _parse_llm_output(self, output: str) -> List[str]:
-        if self._output_parsing_fn:
-            matches = self._output_parsing_fn(output)
-        else:
-            matches = output.strip().split("^")
+        if self._output_parsing_fn is not None:
+            return [
+                match.strip()
+                for match in self._output_parsing_fn(output)
+                if match.strip()
+            ]
 
         # capitalize to normalize with ingestion
-        return [x.strip().capitalize() for x in matches if x.strip()]
+        return [
+            match.strip().capitalize() for match in output.split("^") if match.strip()
+        ]
 
     def _prepare_matches(
         self, matches: List[str], limit: Optional[int] = None
