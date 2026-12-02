@@ -573,7 +573,6 @@ plugins:
             - ../../llama-index-integrations/postprocessor/llama-index-postprocessor-contextual-rerank
             - ../../llama-index-integrations/llms/llama-index-llms-contextual
             - ../../llama-index-integrations/tools/llama-index-tools-agentql
-            - ../../llama-index-integrations/postprocessor/llama-index-postprocessor-aimon-rerank
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-netmind
             - ../../llama-index-integrations/llms/llama-index-llms-novita
             - ../../llama-index-integrations/llms/llama-index-llms-netmind
