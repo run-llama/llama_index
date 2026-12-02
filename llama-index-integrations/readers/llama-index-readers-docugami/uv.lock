@@ -1981,7 +1981,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-readers-docugami"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 dependencies = [
     { name = "dgml-utils" },
