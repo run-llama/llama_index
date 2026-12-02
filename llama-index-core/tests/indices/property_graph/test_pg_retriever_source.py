@@ -96,3 +96,30 @@ def test_omits_source_when_relation_and_entity_have_none():
     nodes = _retriever()._get_nodes_with_score([triplet])
 
     assert NodeRelationship.SOURCE not in nodes[0].node.relationships
+
+
+def test_empty_relation_source_falls_back_to_entity_source():
+    """An empty-string relation source id is no source at all: fall back."""
+    library = EntityNode(label="organization", name="Harbor Library")
+    book_fair = EntityNode(label="event", name="book fair")
+    relation = Relation(label="hosts", source_id=library.id, target_id=book_fair.id)
+    relation.properties[TRIPLET_SOURCE_KEY] = ""
+    library.properties[TRIPLET_SOURCE_KEY] = "poetry-notice"
+    triplet: Triplet = (library, relation, book_fair)
+
+    nodes = _retriever()._get_nodes_with_score([triplet])
+
+    assert nodes[0].node.relationships[NodeRelationship.SOURCE].node_id == "poetry-notice"
+
+
+def test_no_source_when_relation_and_entity_have_empty_source():
+    library = EntityNode(label="organization", name="Harbor Library")
+    book_fair = EntityNode(label="event", name="book fair")
+    relation = Relation(label="hosts", source_id=library.id, target_id=book_fair.id)
+    relation.properties[TRIPLET_SOURCE_KEY] = ""
+    library.properties[TRIPLET_SOURCE_KEY] = ""
+    triplet: Triplet = (library, relation, book_fair)
+
+    nodes = _retriever()._get_nodes_with_score([triplet])
+
+    assert NodeRelationship.SOURCE not in nodes[0].node.relationships
