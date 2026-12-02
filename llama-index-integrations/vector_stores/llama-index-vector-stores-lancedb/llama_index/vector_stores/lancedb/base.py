@@ -80,20 +80,32 @@ def _to_lance_filter(
         operator = sql_operator_mapper[filter.operator]
         if filter.operator == FilterOperator.TEXT_MATCH:
             filters.append(f"{key}{operator}'%{_escape_like(filter.value)}%'")
-        elif (
-            filter.operator in (FilterOperator.IN, FilterOperator.NIN)
-            and isinstance(filter.value, list)
-            and len(filter.value) == 0
-        ):
-            # Lance rejects "IN ()". An empty IN matches nothing and an empty
-            # NIN matches everything, so write the result as a literal.
-            filters.append("false" if filter.operator == FilterOperator.IN else "true")
         elif isinstance(filter.value, list):
-            processed_values = [
-                _quote(v) if isinstance(v, str) else str(v) for v in filter.value
-            ]
-            val = ",".join(processed_values)
-            filters.append(f"{key}{operator}({val})")
+            # A list is matched as a set of values. EQ and NE with a list
+            # used to render "key = (a,b)", which Lance rejects, so they
+            # become IN and NOT IN. A one-item list gives the same rows as
+            # before.
+            if filter.operator in (FilterOperator.EQ, FilterOperator.IN):
+                operator = sql_operator_mapper[FilterOperator.IN]
+                if_empty = "false"
+            elif filter.operator in (FilterOperator.NE, FilterOperator.NIN):
+                operator = sql_operator_mapper[FilterOperator.NIN]
+                if_empty = "true"
+            else:
+                raise ValueError(
+                    f"Filter operator {filter.operator} does not take a list "
+                    "value. Use IN or NIN to match against a list."
+                )
+            if not filter.value:
+                # Lance rejects "IN ()". An empty IN matches nothing and an
+                # empty NIN matches everything, so write the result as a literal.
+                filters.append(if_empty)
+            else:
+                processed_values = [
+                    _quote(v) if isinstance(v, str) else str(v) for v in filter.value
+                ]
+                val = ",".join(processed_values)
+                filters.append(f"{key}{operator}({val})")
         elif isinstance(filter.value, (int, float)):
             filters.append(f"{key}{operator}{filter.value}")
         else:

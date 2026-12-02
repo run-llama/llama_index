@@ -557,6 +557,17 @@ def test_to_lance_filter_operators() -> None:
     )
     with pytest.raises(ValueError, match="not supported"):
         build("tags", ["a"], FilterOperator.ANY)
+    assert (
+        build("author", ["Ann", "O'Brien"], FilterOperator.NE)
+        == "metadata.author NOT IN ('Ann','O''Brien')"
+    )
+    assert (
+        build("year", [2000, 2010], FilterOperator.EQ) == "metadata.year IN (2000,2010)"
+    )
+    assert build("tag", [], FilterOperator.EQ) == "false"
+    assert build("tag", [], FilterOperator.NE) == "true"
+    with pytest.raises(ValueError, match="does not take a list"):
+        build("year", [2000, 2010], FilterOperator.GT)
 
 
 @pytest.mark.skipif(
@@ -592,6 +603,17 @@ def test_filter_ne_nin_and_quotes(tmp_path: Path, embed_model) -> None:
     assert texts(
         MetadataFilter(key="year", value=[2000, 2020], operator=FilterOperator.NIN)
     ) == ["node2"]
+    assert texts(
+        MetadataFilter(
+            key="author", value=["Ann", "O'Brien"], operator=FilterOperator.NE
+        )
+    ) == ["node2"]
+    assert texts(
+        MetadataFilter(key="author", value=["Ann"], operator=FilterOperator.NE)
+    ) == ["node2", "node3"]
+    assert texts(
+        MetadataFilter(key="year", value=[2000, 2020], operator=FilterOperator.EQ)
+    ) == ["node1", "node3"]
 
 
 @pytest.mark.skipif(
