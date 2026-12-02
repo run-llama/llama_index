@@ -46,7 +46,6 @@ class OpenAIVoiceAgentWebsocket(BaseVoiceAgentWebsocket):
         """Establish connection and run send/recv loop."""
         headers = {
             "Authorization": f"Bearer {self.api_key}",
-            "OpenAI-Beta": "realtime=v1",
         }
 
         try:

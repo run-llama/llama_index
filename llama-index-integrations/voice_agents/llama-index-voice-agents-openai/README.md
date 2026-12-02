@@ -8,6 +8,8 @@ To install the package, run:
 python3 -m pip install llama-index-voice-agents-openai
 ```
 
+This integration uses the GA Realtime API (without an `OpenAI-Beta` header), so `model` must be a GA realtime model such as `gpt-realtime-1.5`; preview models such as `gpt-4o-realtime-preview` were shut down by OpenAI.
+
 And, if you want to run it, you can refer to the simple example down here (in this case, the audio input/output are the same as the local device you are running the script on):
 
 ```python
@@ -89,7 +91,7 @@ async def main():
     conversation = OpenAIVoiceAgent(
         api_key=api_key,
         tools=tools,
-        model="gpt-4o-mini-realtime-preview-2024-12-17",
+        model="gpt-realtime-1.5",
     )
 
     signal.signal(
