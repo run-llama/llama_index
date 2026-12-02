@@ -244,7 +244,6 @@ plugins:
             - ../../llama-index-integrations/readers/llama-index-readers-assemblyai
             - ../../llama-index-integrations/readers/llama-index-readers-graphdb-cypher
             - ../../llama-index-integrations/readers/llama-index-readers-confluence
-            - ../../llama-index-integrations/readers/llama-index-readers-lilac
             - ../../llama-index-integrations/readers/llama-index-readers-github
             - ../../llama-index-integrations/readers/llama-index-readers-wikipedia
             - ../../llama-index-integrations/readers/llama-index-readers-mongodb
