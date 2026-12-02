@@ -99,7 +99,7 @@ to fit their needs.
 
 We welcome contributions to LlamaIndex core, existing integrations, and documentation. See the [Contribution Guide](CONTRIBUTING.md) to get started.
 
-Maintain new integration packages in their own repositories and publish them independently on PyPI.
+We no longer accept new integration packages in this repository. Maintain them in their own repositories and publish them independently on PyPI.
 
 ## 📄 Documentation
 
