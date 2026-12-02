@@ -82,3 +82,17 @@ def test_falls_back_to_entity_source_when_relation_has_none():
     assert (
         nodes[0].node.relationships[NodeRelationship.SOURCE].node_id == "library-notice"
     )
+
+
+def test_omits_source_when_relation_and_entity_have_none():
+    library = EntityNode(label="organization", name="Harbor Library")
+    book_fair = EntityNode(label="event", name="book fair")
+    triplet: Triplet = (
+        library,
+        Relation(label="hosts", source_id=library.id, target_id=book_fair.id),
+        book_fair,
+    )
+
+    nodes = _retriever()._get_nodes_with_score([triplet])
+
+    assert NodeRelationship.SOURCE not in nodes[0].node.relationships
