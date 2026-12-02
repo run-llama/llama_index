@@ -53,8 +53,15 @@ def test_extract_hyperlinks(PlaywrightTool):
 
 def test_extract_text(PlaywrightTool):
     text = asyncio.get_event_loop().run_until_complete(PlaywrightTool.extract_text())
-    # different systems may have different whitespace, so we allow for some leeway
-    assert abs(len(text) - len(TEST_TEXT)) < 70
+    # This hits the live playwright.dev docs, whose footer and navigation change
+    # over time (copyright year, social links, ...). Assert on stable page
+    # content and allow ~10% length drift instead of an exact-ish length match.
+    assert text.startswith("Installation | Playwright Python")
+    assert (
+        "Playwright was created specifically to accommodate the needs of "
+        "end-to-end testing." in text
+    )
+    assert abs(len(text) - len(TEST_TEXT)) < len(TEST_TEXT) * 0.1
 
 
 def test_get_elements(PlaywrightTool):
