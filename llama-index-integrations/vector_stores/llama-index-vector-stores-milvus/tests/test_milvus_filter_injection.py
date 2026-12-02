@@ -11,6 +11,7 @@ from llama_index.core.vector_stores.types import (
     MetadataFilter,
     MetadataFilters,
 )
+import pytest
 from llama_index.vector_stores.milvus.utils import (
     parse_filter_value,
     parse_standard_filters,
@@ -24,7 +25,9 @@ def _expr(filters: MetadataFilters) -> str:
 def test_text_match_value_escapes_single_quotes():
     filters = MetadataFilters(
         filters=[
-            MetadataFilter(key="content", value="x' or '1'=='1", operator=FilterOperator.TEXT_MATCH)
+            MetadataFilter(
+                key="content", value="x' or '1'=='1", operator=FilterOperator.TEXT_MATCH
+            )
         ]
     )
 
@@ -37,7 +40,9 @@ def test_text_match_value_escapes_single_quotes():
 def test_text_match_value_escapes_trailing_backslash_before_quote():
     filters = MetadataFilters(
         filters=[
-            MetadataFilter(key="content", value="path\\", operator=FilterOperator.TEXT_MATCH)
+            MetadataFilter(
+                key="content", value="path\\", operator=FilterOperator.TEXT_MATCH
+            )
         ]
     )
 
@@ -47,7 +52,9 @@ def test_text_match_value_escapes_trailing_backslash_before_quote():
 def test_string_values_escape_backslashes_before_quotes():
     filters = MetadataFilters(
         filters=[
-            MetadataFilter(key="content", value="a\\' or '1'=='1", operator=FilterOperator.EQ)
+            MetadataFilter(
+                key="content", value="a\\' or '1'=='1", operator=FilterOperator.EQ
+            )
         ]
     )
 
@@ -55,16 +62,47 @@ def test_string_values_escape_backslashes_before_quotes():
     assert expr == "(content == 'a\\\\\\' or \\'1\\'==\\'1')"
 
 
-def test_filter_key_quotes_are_neutralized():
+def test_filter_key_with_quotes_is_rejected():
     filters = MetadataFilters(
         filters=[
             MetadataFilter(key="a' or '1'=='1", value="x", operator=FilterOperator.EQ)
         ]
     )
 
+    # keys are interpolated unquoted, so escaping cannot make them safe;
+    # validation must fail closed instead
+    with pytest.raises(ValueError, match="Invalid Milvus filter key"):
+        _expr(filters)
+
+
+def test_filter_key_breaking_out_with_parentheses_is_rejected():
+    # a key that closes the clause with `)` and reopens one with `(` needs
+    # no quotes at all: `(tenant == 't1') and (1 == 1) or (tenant == 't2')`
+    filters = MetadataFilters(
+        condition="and",
+        filters=[
+            MetadataFilter(key="tenant", value="t1", operator=FilterOperator.EQ),
+            MetadataFilter(
+                key="1 == 1) or (tenant", value="t2", operator=FilterOperator.EQ
+            ),
+        ],
+    )
+
+    with pytest.raises(ValueError, match="Invalid Milvus filter key"):
+        _expr(filters)
+
+
+def test_filter_key_subscripts_still_work():
+    filters = MetadataFilters(
+        filters=[
+            MetadataFilter(key='$meta["a"]', value="x", operator=FilterOperator.EQ),
+            MetadataFilter(key="meta[0]", value=3, operator=FilterOperator.EQ),
+        ]
+    )
+
     expr = _expr(filters)
-    # the attempted breakout becomes a (harmless) malformed field name
-    assert expr == "(a\\' or \\'1\\'==\\'1 == 'x')"
+    assert "($meta[\"a\"] == 'x')" in expr
+    assert "(meta[0] == 3)" in expr
 
 
 def test_clauses_are_parenthesized_so_or_cannot_take_over():
@@ -72,7 +110,9 @@ def test_clauses_are_parenthesized_so_or_cannot_take_over():
         condition="and",
         filters=[
             MetadataFilter(key="tenant", value="t1", operator=FilterOperator.EQ),
-            MetadataFilter(key="content", value="x' or '1'=='1", operator=FilterOperator.TEXT_MATCH),
+            MetadataFilter(
+                key="content", value="x' or '1'=='1", operator=FilterOperator.TEXT_MATCH
+            ),
         ],
     )
 
