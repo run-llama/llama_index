@@ -56,7 +56,9 @@ def test_extract_text(PlaywrightTool):
     # This hits the live playwright.dev docs, whose footer and navigation change
     # over time (copyright year, social links, ...). Assert on stable page
     # content and allow ~10% length drift instead of an exact-ish length match.
-    assert text.startswith("Installation | Playwright Python")
+    # The <title> prefix ("Installation | ") is not always captured, so do not
+    # assert on it.
+    assert "Playwright for Python" in text
     assert (
         "Playwright was created specifically to accommodate the needs of "
         "end-to-end testing." in text
