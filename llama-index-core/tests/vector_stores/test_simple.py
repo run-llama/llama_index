@@ -485,3 +485,34 @@ def test_from_namespaced_persist_dir(persist_dir: str) -> None:
         persist_dir=persist_dir
     )
     assert vector_store is not None
+
+
+def test_query_with_similarity_top_k_zero_returns_no_nodes() -> None:
+    """The reported repro: asking a store for zero nodes returned every stored node."""
+    simple_vector_store = SimpleVectorStore()
+    simple_vector_store.add(_node_embeddings_for_test())
+
+    result = simple_vector_store.query(
+        VectorStoreQuery(query_embedding=[1.0, 1.0], similarity_top_k=0)
+    )
+
+    assert not result.ids
+    assert not result.similarities
+
+
+def test_query_orders_a_zero_embedding_after_negative_scores() -> None:
+    """A zero embedding scores `nan` against everything, so it has to sort last."""
+    simple_vector_store = SimpleVectorStore()
+    simple_vector_store.add(
+        [
+            TextNode(id_="neg", embedding=[-1.0, 0.0]),
+            TextNode(id_="zero", embedding=[0.0, 0.0]),
+            TextNode(id_="x", embedding=[1.0, 0.0]),
+        ]
+    )
+
+    result = simple_vector_store.query(
+        VectorStoreQuery(query_embedding=[1.0, 0.0], similarity_top_k=3)
+    )
+
+    assert result.ids == ["x", "neg", "zero"]
