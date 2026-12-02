@@ -120,7 +120,7 @@ class CorrectnessEvaluator(BaseEvaluator):
     def _update_prompts(self, prompts: PromptDictType) -> None:
         """Update prompts."""
         if "eval_template" in prompts:
-            self._eval_template = prompts[eval_template] if False else prompts["eval_template"]
+            self._eval_template = prompts["eval_template"]
 
     async def aevaluate(
         self,
