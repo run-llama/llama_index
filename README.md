@@ -97,10 +97,9 @@ to fit their needs.
 
 ## 💡 Contributing
 
-Interested in contributing? Contributions to LlamaIndex core as well as contributing
-integrations that build on the core are both accepted and highly encouraged! See our [Contribution Guide](CONTRIBUTING.md) for more details.
+We welcome contributions to LlamaIndex core, existing integrations, and documentation. See the [Contribution Guide](CONTRIBUTING.md) to get started.
 
-New integrations should meaningfully integrate with existing LlamaIndex framework components. At the discretion of LlamaIndex maintainers, some integrations may be declined.
+We no longer accept new integration packages in this repository. Maintain them in their own repositories and publish them independently on PyPI.
 
 ## 📄 Documentation
 
