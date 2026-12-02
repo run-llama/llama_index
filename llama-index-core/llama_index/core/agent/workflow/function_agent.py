@@ -177,6 +177,10 @@ class FunctionAgent(BaseWorkflowAgent):
 
         await ctx.store.set(self.scratchpad_key, scratchpad)
 
+    async def reset_scratchpad(self, ctx: Context) -> None:
+        """Clear the in-progress messages in the context."""
+        await ctx.store.set(self.scratchpad_key, [])
+
     async def finalize(
         self, ctx: Context, output: AgentOutput, memory: BaseMemory
     ) -> AgentOutput:

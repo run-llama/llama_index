@@ -318,8 +318,15 @@ class BaseWorkflowAgent(
         # Reset the number of iterations
         await ctx.store.set("num_iterations", 0)
 
+        # Drop in-progress messages left behind by an earlier run that failed
+        # before it could finalize, so they don't leak into this run
+        await self.reset_scratchpad(ctx)
+
         # always set to false initially
         await ctx.store.set("formatted_input_with_state", False)
+
+    async def reset_scratchpad(self, ctx: Context) -> None:
+        """Clear the agent's in-progress (not yet finalized) messages in the context."""
 
     async def _get_llm_response(
         self, ctx: Context, llm_input: List[ChatMessage], llm: Optional[LLM] = None
