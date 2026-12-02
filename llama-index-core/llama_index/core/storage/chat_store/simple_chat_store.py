@@ -65,13 +65,13 @@ class SimpleChatStore(BaseChatStore):
         """Delete specific message for a key."""
         if key not in self.store:
             return None
-        if idx >= len(self.store[key]):
+        if idx < 0 or idx >= len(self.store[key]):
             return None
         return self.store[key].pop(idx)
 
     def delete_last_message(self, key: str) -> Optional[ChatMessage]:
         """Delete last message for a key."""
-        if key not in self.store:
+        if not self.store.get(key):
             return None
         return self.store[key].pop()
 
