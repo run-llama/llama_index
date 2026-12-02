@@ -107,18 +107,25 @@ class ScalarMetadataFilters(BaseModel):
         return cls(filters=filters)
 
 
+def _escape_string_value(value: str) -> str:
+    """Escape a string for interpolation into a Milvus expression literal.
+
+    Backslashes first (so a trailing backslash cannot escape the closing
+    quote), then single quotes.
+    """
+    return value.replace("\\", "\\\\").replace("'", "\\'")
+
+
 def parse_filter_value(filter_value: any, is_text_match: bool = False):
     if filter_value is None:
         return filter_value
 
     if is_text_match:
         # Per Milvus, "only prefix pattern match like ab% and equal match like ab(no wildcards) are supported"
-        return f"'{filter_value!s}%'"
+        return f"'{_escape_string_value(str(filter_value))}%'"
 
     if isinstance(filter_value, str):
-        # Escape single quotes in strings
-        filter_value = filter_value.replace("'", "\\'")
-        return f"'{filter_value!s}'"
+        return f"'{_escape_string_value(filter_value)}'"
 
     return str(filter_value)
 
@@ -132,25 +139,29 @@ def parse_standard_filters(standard_filters: MetadataFilters = None):
         if isinstance(filter, MetadataFilters):
             filters.append(f"({parse_standard_filters(filter)[1]})")
             continue
+        # Keys are interpolated unquoted: neutralize quotes so a crafted key
+        # fails closed as a malformed field name instead of breaking out of
+        # the expression.
+        filter_key = str(filter.key).replace("'", "\\'")
         filter_value = parse_filter_value(filter.value)
         if filter_value is None and filter.operator != FilterOperator.IS_EMPTY:
             continue
 
         if filter.operator == FilterOperator.NIN:
-            filters.append(f"{filter.key!s} not in {filter_value}")
+            filters.append(f"{filter_key} not in {filter_value}")
         elif filter.operator == FilterOperator.CONTAINS:
-            filters.append(f"array_contains({filter.key!s}, {filter_value})")
+            filters.append(f"array_contains({filter_key}, {filter_value})")
         elif filter.operator == FilterOperator.ANY:
-            filters.append(f"array_contains_any({filter.key!s}, {filter_value})")
+            filters.append(f"array_contains_any({filter_key}, {filter_value})")
         elif filter.operator == FilterOperator.ALL:
-            filters.append(f"array_contains_all({filter.key!s}, {filter_value})")
+            filters.append(f"array_contains_all({filter_key}, {filter_value})")
         elif filter.operator == FilterOperator.TEXT_MATCH:
             filters.append(
-                f"{filter.key!s} like {parse_filter_value(filter.value, True)}"
+                f"{filter_key} like {parse_filter_value(filter.value, True)}"
             )
         elif filter.operator == FilterOperator.IS_EMPTY:
             # in Milvus, array_length(field_name) returns 0 if the field does not exist or is not an array
-            filters.append(f"array_length({filter.key!s}) == 0")
+            filters.append(f"array_length({filter_key}) == 0")
         elif filter.operator in [
             FilterOperator.EQ,
             FilterOperator.GT,
@@ -160,13 +171,17 @@ def parse_standard_filters(standard_filters: MetadataFilters = None):
             FilterOperator.LTE,
             FilterOperator.IN,
         ]:
-            filters.append(f"{filter.key!s} {filter.operator.value} {filter_value}")
+            filters.append(f"{filter_key} {filter.operator.value} {filter_value}")
         else:
             raise ValueError(
                 f'Operator {filter.operator} ("{filter.operator.value}") is not supported by Milvus.'
             )
 
-    return filters, f" {standard_filters.condition.value} ".join(filters)
+    # Parenthesize every clause: without it, a trailing injected `or` binds
+    # looser than the AND-join and takes over the whole expression.
+    return filters, f" {standard_filters.condition.value} ".join(
+        f"({filter_str})" for filter_str in filters
+    )
 
 
 def parse_scalar_filters(scalar_filters: ScalarMetadataFilters = None):
