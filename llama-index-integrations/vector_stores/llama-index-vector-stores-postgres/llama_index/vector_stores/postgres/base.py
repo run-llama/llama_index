@@ -1503,7 +1503,7 @@ class PGVectorStore(BasePydanticVectorStore):
             filters (Optional[MetadataFilters], optional): Metadata filters. Defaults to None.
 
         """
-        if not node_ids and not filters:
+        if not node_ids and (not filters or not filters.filters):
             return
 
         from sqlalchemy import delete
@@ -1515,7 +1515,7 @@ class PGVectorStore(BasePydanticVectorStore):
             if node_ids:
                 stmt = stmt.where(self._table_class.node_id.in_(node_ids))
 
-            if filters:
+            if filters and filters.filters:
                 stmt = stmt.where(self._recursively_apply_filters(filters))
 
             session.execute(stmt)
