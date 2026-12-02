@@ -56,7 +56,14 @@ class AutoMergingRetriever(BaseRetriever):
         )
 
     def _get_filters(self) -> Optional[MetadataFilters]:
-        """Metadata filters of the wrapped vector retriever, if any."""
+        """
+        Metadata filters of the wrapped vector retriever, if any.
+
+        Reads the private ``_filters`` attribute of ``VectorIndexRetriever``.
+        A custom retriever that stores its filters under a different name is
+        treated as having no filters (fail-open); override ``_get_filters`` to
+        plug in a different source.
+        """
         return getattr(self._vector_retriever, "_filters", None)
 
     def _node_passes_filters(self, node: BaseNode) -> bool:
