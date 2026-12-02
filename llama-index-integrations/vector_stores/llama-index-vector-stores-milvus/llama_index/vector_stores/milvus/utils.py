@@ -108,7 +108,8 @@ class ScalarMetadataFilters(BaseModel):
 
 
 def _escape_string_value(value: str) -> str:
-    """Escape a string for interpolation into a Milvus expression literal.
+    """
+    Escape a string for interpolation into a Milvus expression literal.
 
     Backslashes first (so a trailing backslash cannot escape the closing
     quote), then single quotes.

@@ -1,4 +1,5 @@
-"""Regression tests for Milvus filter expression injection (issue #24631).
+"""
+Regression tests for Milvus filter expression injection (issue #24631).
 
 `parse_standard_filters` interpolates filter keys and TEXT_MATCH values into
 Milvus expressions. Crafted input must not be able to close the literal or
