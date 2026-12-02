@@ -91,7 +91,7 @@ class JSONReader(BaseReader):
         self.collapse_length = collapse_length
         self.ensure_ascii = ensure_ascii
         self.is_jsonl = is_jsonl
-        self.clean_json = clean_json
+        self.clean_json = clean_json if clean_json is not None else True
 
     def load_data(
         self, input_file: str, extra_info: Optional[Dict] = {}
