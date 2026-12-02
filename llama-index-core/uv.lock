@@ -1516,7 +1516,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-llms-openai"
-version = "0.9.0"
+version = "0.9.1"
 source = { directory = "../llama-index-integrations/llms/llama-index-llms-openai" }
 dependencies = [
     { name = "llama-index-core" },
