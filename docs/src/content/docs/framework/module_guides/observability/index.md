@@ -751,6 +751,50 @@ print(f"Response: {response}")
 
 ![tracing](https://cdn.getmaxim.ai/public/images/llamaindex.gif)
 
+### NexAITrace
+
+[NexAITrace](https://nexaitrace.com) is self-hosted monitoring for AI agents and LLM apps, built on OpenTelemetry. It runs as one container plus PostgreSQL in your own cloud and shows each agent run step by step (model calls, tool calls, errors, tokens and cost), and flags runs that report success but went wrong, for example when the agent answered after a tool failed.
+
+#### Usage Pattern
+
+Install the OpenInference instrumentation and the OpenTelemetry OTLP/HTTP exporter:
+
+```bash
+pip install openinference-instrumentation-llama-index opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
+```
+
+Point the exporter at your NexAITrace with a project's ingestion key (NexAITrace accepts OTLP over HTTP):
+
+```bash
+export OTEL_SERVICE_NAME=my-llamaindex-app
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://<your-nexaitrace-host>
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<your-project-key>"
+```
+
+Then instrument LlamaIndex before running your app:
+
+```python
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from openinference.instrumentation.llama_index import LlamaIndexInstrumentor
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+trace.set_tracer_provider(provider)
+
+LlamaIndexInstrumentor().instrument()
+```
+
+Agent workflows stream their LLM calls. With OpenAI models, pass `additional_kwargs={"stream_options": {"include_usage": True}}` to the `OpenAI` LLM so that token counts (and cost) are recorded for streamed calls.
+
+#### Guides
+
+- [NexAITrace LlamaIndex guide](https://nexaitrace.com/guides/llamaindex)
+- [Runnable LlamaIndex example](https://github.com/nexaitrace/examples/blob/main/python/llamaindex_agent.py)
+
 ## Other Partner `One-Click` Integrations (Legacy Modules)
 
 These partner integrations use our legacy `CallbackManager` or third-party calls.
