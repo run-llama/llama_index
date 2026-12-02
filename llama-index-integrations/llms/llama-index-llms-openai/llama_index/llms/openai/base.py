@@ -85,6 +85,7 @@ from llama_index.llms.openai.utils import (
 )
 from openai import AsyncOpenAI
 from openai import OpenAI as SyncOpenAI
+from openai.types.chat import ChatCompletionMessageParam
 from openai.types.chat.chat_completion_chunk import (
     ChatCompletionChunk,
     ChoiceDelta,
@@ -489,13 +490,21 @@ class OpenAI(FunctionCallingLLM):
 
         return all_kwargs
 
+    def _to_openai_message_dicts(
+        self, messages: Sequence[ChatMessage]
+    ) -> Union[List[ChatCompletionMessageParam], str]:
+        """
+        Convert chat messages to Chat Completions message dicts.
+
+        OpenAI-compatible subclasses can override this to add provider-specific
+        message fields.
+        """
+        return to_openai_message_dicts(messages, model=self.model)
+
     @llm_retry_decorator
     def _chat(self, messages: Sequence[ChatMessage], **kwargs: Any) -> ChatResponse:
         client = self._get_client()
-        message_dicts = to_openai_message_dicts(
-            messages,
-            model=self.model,
-        )
+        message_dicts = self._to_openai_message_dicts(messages)
 
         if self.reuse_client:
             response = client.chat.completions.create(
@@ -535,10 +544,7 @@ class OpenAI(FunctionCallingLLM):
             raise ValueError("Audio is not supported for chat streaming")
 
         client = self._get_client()
-        message_dicts = to_openai_message_dicts(
-            messages,
-            model=self.model,
-        )
+        message_dicts = self._to_openai_message_dicts(messages)
 
         def gen() -> ChatResponseGen:
             content = ""
@@ -775,10 +781,7 @@ class OpenAI(FunctionCallingLLM):
         self, messages: Sequence[ChatMessage], **kwargs: Any
     ) -> ChatResponse:
         aclient = self._get_aclient()
-        message_dicts = to_openai_message_dicts(
-            messages,
-            model=self.model,
-        )
+        message_dicts = self._to_openai_message_dicts(messages)
 
         if self.reuse_client:
             response = await aclient.chat.completions.create(
@@ -816,10 +819,7 @@ class OpenAI(FunctionCallingLLM):
             raise ValueError("Audio is not supported for chat streaming")
 
         aclient = self._get_aclient()
-        message_dicts = to_openai_message_dicts(
-            messages,
-            model=self.model,
-        )
+        message_dicts = self._to_openai_message_dicts(messages)
 
         async def gen() -> ChatResponseAsyncGen:
             content = ""
