@@ -1,6 +1,8 @@
 import os
 import tempfile
 
+import pytest
+
 from llama_index.core.graph_stores.simple_labelled import SimplePropertyGraphStore
 from llama_index.core.graph_stores.types import (
     EntityNode,
@@ -144,3 +146,60 @@ def test_persist_utf8_round_trip() -> None:
     assert loaded_nodes[e1.id].name == "定义图"
     assert loaded_nodes[e2.id].name == "テスト"
     assert loaded_nodes[e3.id].name == "émojis_✨🚀"
+
+
+def test_upsert_relations_updates_properties() -> None:
+    store = SimplePropertyGraphStore()
+    store.upsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id="Alice",
+                target_id="Bob",
+                properties={"confidence": 0.1},
+            )
+        ]
+    )
+    store.upsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id="Alice",
+                target_id="Bob",
+                properties={"confidence": 0.9},
+            )
+        ]
+    )
+
+    triplets = store.get_triplets(relation_names=["KNOWS"])
+    assert len(triplets) == 1
+    assert triplets[0][1].properties == {"confidence": 0.9}
+
+
+@pytest.mark.asyncio
+async def test_aupsert_relations_updates_properties() -> None:
+    store = SimplePropertyGraphStore()
+    await store.aupsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id="Alice",
+                target_id="Bob",
+                properties={"confidence": 0.1},
+            )
+        ]
+    )
+    await store.aupsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id="Alice",
+                target_id="Bob",
+                properties={"confidence": 0.9},
+            )
+        ]
+    )
+
+    triplets = await store.aget_triplets(relation_names=["KNOWS"])
+    assert len(triplets) == 1
+    assert triplets[0][1].properties == {"confidence": 0.9}
