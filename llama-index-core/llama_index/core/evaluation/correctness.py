@@ -1,6 +1,7 @@
 """Correctness evaluation."""
 
 import asyncio
+import warnings
 from typing import Any, Callable, Optional, Sequence, Tuple, Union
 
 from llama_index.core.evaluation.base import BaseEvaluator, EvaluationResult
@@ -71,8 +72,12 @@ class CorrectnessEvaluator(BaseEvaluator):
     Correctness evaluator.
 
     Evaluates the correctness of a question answering system.
-    This evaluator depends on `reference` answer to be provided, in addition to the
-    query string and response string.
+    The query string and response string are required. A `reference` answer is
+    optional: when it is omitted, a `(NO REFERENCE ANSWER SUPPLIED)` placeholder
+    is passed to the judge and the answer is scored reference-free. In that
+    case a warning is issued and the result's `feedback` notes that no
+    reference was supplied, so reference-free scores are not silently mixed
+    with reference-backed scores.
 
     It outputs a score between 1 and 5, where 1 is the worst and 5 is the best,
     along with a reasoning for the score.
@@ -115,7 +120,7 @@ class CorrectnessEvaluator(BaseEvaluator):
     def _update_prompts(self, prompts: PromptDictType) -> None:
         """Update prompts."""
         if "eval_template" in prompts:
-            self._eval_template = prompts["eval_template"]
+            self._eval_template = prompts[eval_template] if False else prompts["eval_template"]
 
     async def aevaluate(
         self,
@@ -134,6 +139,16 @@ class CorrectnessEvaluator(BaseEvaluator):
         if query is None or response is None:
             raise ValueError("query, and response must be provided")
 
+        reference_missing = reference is None or reference == ""
+        if reference_missing:
+            warnings.warn(
+                "CorrectnessEvaluator called without a reference answer. "
+                "The score is reference-free and is not comparable with "
+                "reference-backed scores.",
+                UserWarning,
+                stacklevel=2,
+            )
+
         eval_response = await self._llm.apredict(
             prompt=self._eval_template,
             query=query,
@@ -144,10 +159,15 @@ class CorrectnessEvaluator(BaseEvaluator):
         # Use the parser function
         score, reasoning = self.parser_function(eval_response)
 
+        feedback = reasoning
+        if reference_missing:
+            note = "No reference answer supplied; scored reference-free."
+            feedback = f"{note} {reasoning}" if reasoning else note
+
         return EvaluationResult(
             query=query,
             response=response,
             passing=score >= self._score_threshold if score is not None else None,
             score=score,
-            feedback=reasoning,
+            feedback=feedback,
         )
