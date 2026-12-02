@@ -355,9 +355,9 @@ async def chat_message_to_gemini(
     unique_tool_calls = []
     parts = []
     file_api_names = []
-    part = None
     for index, block in enumerate(message.blocks):
         file_api_name = None
+        part = None
 
         if isinstance(block, TextBlock):
             if block.text:
@@ -442,13 +442,14 @@ async def chat_message_to_gemini(
                     name=tool_call.get("name", ""), args=tool_call.get("args", {})
                 )
                 part.thought_signature = tool_call.get("thought_signature")
+                parts.append(part)
         else:
             if (tool_call.name, str(tool_call.args)) not in unique_tool_calls:
                 part = types.Part.from_function_call(
                     name=tool_call.name, args=tool_call.args
                 )
                 part.thought_signature = tool_call.thought_signature
-        parts.append(part)
+                parts.append(part)
 
     # The tool call response is the content of the message, overriding the
     # existing content (the only content before this should be the tool call).
