@@ -62,14 +62,6 @@
       "groupSlug": "uv-lock-storage"
     },
     {
-      "description": "llama-index-llms-gaudi cannot take a fixed transformers: every advisory is fixed only in 5.x (or not at all), and every optimum-habana release (1.21.2, 2026-11-30) requires transformers>=4.55,<4.56, so a raised floor cannot resolve (#24481). ignoreDeps, not enabled: false: Renovate appends its vulnerability rules after these with force.enabled, which would win; ignoreDeps is checked after all rules. Gaudi's uv.lock maintenance is unaffected. Remove once optimum-habana supports transformers 5",
-      "matchFileNames": [
-        "llama-index-integrations/llms/llama-index-llms-gaudi/pyproject.toml"
-      ],
-      "matchPackageNames": ["transformers"],
-      "ignoreDeps": ["transformers"]
-    },
-    {
       "description": "A security fix outside a package's published range changes what users install: open it as a draft for a maintainer. Matched on isLockfileUpdate alone, which Renovate sets per update when the range stays: version updates are off for pep621 here, so any other pep621 update is a vulnerability fix. In-range fixes only move uv.lock",
       "matchManagers": ["pep621"],
       "matchJsonata": ["isLockfileUpdate != true"],
