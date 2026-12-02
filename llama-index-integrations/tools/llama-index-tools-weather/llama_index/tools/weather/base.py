@@ -26,7 +26,13 @@ class OpenWeatherMapToolSpec(BaseToolSpec):
         self._owm = OWM(self.key)
         self._mgr = self._owm.weather_manager()
 
-    def _format_temp(self, temperature: Any, temp_unit: str) -> str:
+    def _format_temp(self, temperature: Any) -> str:
+        suffixes = {"celsius": "°C", "fahrenheit": "°F", "kelvin": " K"}
+        try:
+            temp_unit = suffixes[self.temp_units]
+        except KeyError as exc:
+            raise ValueError(f"Unknown temperature unit: {self.temp_units}") from exc
+
         return (
             f"  - Current: {temperature['temp']}{temp_unit}\n"
             f"  - High: {temperature['temp_max']}{temp_unit}\n"
@@ -81,9 +87,7 @@ class OpenWeatherMapToolSpec(BaseToolSpec):
 
         w = observation.weather
 
-        temperature = w.temperature(self.temp_units)
-        temp_unit = "°C" if self.temp_units == "celsius" else "°F"
-        temp_str = self._format_temp(temperature, temp_unit)
+        temp_str = self._format_temp(w.temperature(self.temp_units))
 
         weather_text = self._format_weather(location, temp_str, w)
 
@@ -110,9 +114,7 @@ class OpenWeatherMapToolSpec(BaseToolSpec):
         tomorrow = timestamps.tomorrow()
         w = forecast.get_weather_at(tomorrow)
 
-        temperature = w.temperature(self.temp_units)
-        temp_unit = "°C" if self.temp_units == "celsius" else "°F"
-        temp_str = self._format_temp(temperature, temp_unit)
+        temp_str = self._format_temp(w.temperature(self.temp_units))
 
         weather_text = self._format_weather(location, temp_str, w, "tomorrow")
 
