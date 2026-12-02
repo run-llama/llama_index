@@ -327,7 +327,15 @@ class StreamingAgentChatResponse:
             assert self.aqueue is not None
 
             if self.is_writing_to_memory:
+                writer = self.awrite_response_to_history_task
                 while True:
+                    if (
+                        writer is not None
+                        and writer.cancelled()
+                        and self.aqueue.empty()
+                    ):
+                        # The writer cannot signal EOF. The await in finally propagates its cancellation.
+                        return
                     if not self.aqueue.empty() or not self.is_done:
                         if self.exception is not None:
                             raise self.exception
