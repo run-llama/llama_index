@@ -142,7 +142,9 @@ def parse_standard_filters(standard_filters: MetadataFilters = None):
             continue
         # Keys are interpolated unquoted: neutralize quotes so a crafted key
         # fails closed as a malformed field name instead of breaking out of
-        # the expression.
+        # the expression. Backslashes are deliberately not escaped here — an
+        # unquoted backslash in a key also fails closed — so this must not be
+        # reused for values; use _escape_string_value for those.
         filter_key = str(filter.key).replace("'", "\\'")
         filter_value = parse_filter_value(filter.value)
         if filter_value is None and filter.operator != FilterOperator.IS_EMPTY:
