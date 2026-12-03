@@ -28,15 +28,28 @@ from llama_index.core.base.llms.types import (
     TextBlock,
 )
 from llama_index.core.bridge.pydantic import Field, PrivateAttr
-from llama_index.core.llms.batch import (
-    BaseBatchProcessor,
-    BatchJobHandle,
-    BatchJobResult,
-    BatchJobStatus,
-    BatchRequestItem,
-    BatchResultItem,
-    new_run_id,
-)
+
+try:
+    from llama_index.core.llms.batch import (
+        BaseBatchProcessor,
+        BatchJobHandle,
+        BatchJobResult,
+        BatchJobStatus,
+        BatchRequestItem,
+        BatchResultItem,
+        new_run_id,
+    )
+except ImportError as exc:  # pragma: no cover - depends on the installed core
+    # This package declares ``llama-index-core>=0.14.5``, but the batch
+    # abstraction only ships in later core releases. Only this optional module
+    # may fail; ``import llama_index.llms.openai`` must keep working.
+    raise ImportError(
+        "OpenAI batch support requires the batch LLM API from a newer "
+        "llama-index-core (llama_index.core.llms.batch). Upgrade with "
+        "`pip install -U llama-index-core`, or use the synchronous OpenAI "
+        "classes, which work on older cores."
+    ) from exc
+
 from llama_index.llms.openai.base import OpenAI, SyncOpenAI
 from llama_index.llms.openai.utils import to_openai_message_dicts
 

@@ -3,7 +3,7 @@ from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
 import pytest
-from llama_index.core.base.llms.types import ChatMessage
+from llama_index.core.base.llms.types import ChatMessage, ChatResponse
 from llama_index.core.llms.batch import (
     BatchJobHandle,
     BatchJobStatus,
@@ -220,7 +220,11 @@ def test_sync_fallback_retries_failed_entry(MockSyncOpenAI: MagicMock) -> None:
     MockSyncOpenAI.return_value = mock_client
 
     llm = OpenAI(model="gpt-4o", api_key="sk-test")
-    llm.chat = MagicMock(return_value="sync-response")
+    # ``OpenAI`` is a pydantic model, so the synchronous fallback has to be
+    # stubbed on the class rather than by assigning ``llm.chat``.
+    sync_response = ChatResponse(
+        message=ChatMessage(role="assistant", content="sync-response")
+    )
 
     proc = OpenAIBatchProcessor(llm=llm, sync_fallback=True)
     proc._client = mock_client
@@ -229,10 +233,11 @@ def test_sync_fallback_retries_failed_entry(MockSyncOpenAI: MagicMock) -> None:
     handle = BatchJobHandle(
         job_id="b1", provider="openai", run_id="run1", total_requests=1
     )
-    result = proc.get_results(handle)
+    with patch.object(OpenAI, "chat", return_value=sync_response):
+        result = proc.get_results(handle)
 
     assert result.results[0].succeeded
-    assert result.results[0].response == "sync-response"
+    assert result.results[0].response == sync_response
 
 
 @patch("llama_index.llms.openai.batch.SyncOpenAI")
