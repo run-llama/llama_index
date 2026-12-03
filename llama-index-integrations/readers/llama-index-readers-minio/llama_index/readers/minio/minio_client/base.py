@@ -5,6 +5,7 @@ A loader that fetches a file or iterates through a directory on Minio.
 
 """
 
+import hashlib
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union
@@ -110,7 +111,6 @@ class MinioReader(BaseReader):
                     bucket_name=self.bucket, prefix=self.prefix, recursive=True
                 )
                 for i, obj in enumerate(objects):
-                    file_name = obj.object_name.split("/")[-1]
                     if self.num_files_limit is not None and i > self.num_files_limit:
                         break
 
@@ -125,11 +125,21 @@ class MinioReader(BaseReader):
                     if is_dir or is_bad_ext:
                         continue
 
-                    filepath = f"{temp_dir}/{file_name}"
+                    # Stage each object in a directory named after a digest of its
+                    # full key, so objects sharing a basename under different
+                    # prefixes don't overwrite each other, while the file keeps its
+                    # original name for metadata and hidden-file filtering.
+                    object_dir = (
+                        Path(temp_dir)
+                        / hashlib.sha256(obj.object_name.encode("utf-8")).hexdigest()
+                    )
+                    object_dir.mkdir(exist_ok=True)
+                    filepath = str(object_dir / obj.object_name.split("/")[-1])
                     minio_client.fget_object(self.bucket, obj.object_name, filepath)
 
             loader = SimpleDirectoryReader(
                 temp_dir,
+                recursive=True,
                 file_extractor=self.file_extractor,
                 required_exts=self.required_exts,
                 filename_as_id=self.filename_as_id,
