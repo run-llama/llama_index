@@ -134,6 +134,12 @@ async def long_task(steps: int, ctx: Context) -> str:
     return f"Completed {steps} steps"
 
 
+@mcp.tool(description="Sleep for the given number of seconds")
+async def sleep(seconds: float) -> str:
+    await asyncio.sleep(seconds)
+    return f"Slept {seconds} seconds"
+
+
 @mcp.tool(description="Update weather data")
 def update_weather(temperature: float, condition: str) -> Dict:
     """Update weather data to test resource change notifications."""

@@ -95,6 +95,16 @@ class DefaultInMemoryTokenStorage(TokenStorage):
         self._client_info = client_info
 
 
+def _single_exception(group: BaseExceptionGroup) -> BaseException:
+    """Return the only leaf exception of a nested group, or the group itself."""
+    while len(group.exceptions) == 1:
+        inner = group.exceptions[0]
+        if not isinstance(inner, BaseExceptionGroup):
+            return inner
+        group = inner
+    return group
+
+
 class BasicMCPClient(ClientSession):
     """
     Basic MCP client that can be used to connect to an MCP server.
@@ -225,6 +235,20 @@ class BasicMCPClient(ClientSession):
     @asynccontextmanager
     async def _run_session(self) -> AsyncIterator[ClientSession]:
         """Create and initialize a session with the MCP server."""
+        try:
+            async with self._open_session() as session:
+                yield session
+        except BaseExceptionGroup as group:
+            # The transports run in a task group, so an error inside the session
+            # (a timeout, a dropped connection) surfaces as "unhandled errors in a
+            # TaskGroup". Raise the one underlying error so callers see the cause.
+            cause = _single_exception(group)
+            if cause is group:
+                raise
+            raise cause from group
+
+    @asynccontextmanager
+    async def _open_session(self) -> AsyncIterator[ClientSession]:
         url = urlparse(self.command_or_url)
         scheme = url.scheme
 
