@@ -94,6 +94,31 @@ class SimpleVectorStoreTest(unittest.TestCase):
         )
         self.assertEqual(result.ids[0], _NODE_ID_WEIGHT_3_RANK_C)
 
+    def test_query_with_zero_similarity_top_k_returns_no_matches(self) -> None:
+        simple_vector_store = SimpleVectorStore()
+        simple_vector_store.add(_node_embeddings_for_test())
+
+        query = VectorStoreQuery(query_embedding=[1.0, 1.0], similarity_top_k=0)
+        result = simple_vector_store.query(query)
+
+        self.assertEqual(result.ids, [])
+        self.assertEqual(result.similarities, [])
+
+    def test_query_ranks_zero_embedding_after_positive_similarity(self) -> None:
+        simple_vector_store = SimpleVectorStore()
+        simple_vector_store.add(
+            [
+                TextNode(id_="zero", text="zero", embedding=[0.0, 0.0]),
+                TextNode(id_="x", text="x", embedding=[1.0, 0.0]),
+            ]
+        )
+
+        query = VectorStoreQuery(query_embedding=[1.0, 0.0], similarity_top_k=2)
+        result = simple_vector_store.query(query)
+
+        self.assertEqual(result.ids, ["x", "zero"])
+        self.assertEqual(result.similarities, [1.0, 0.0])
+
     def test_query_with_filters_returns_multiple_matches(self) -> None:
         simple_vector_store = SimpleVectorStore()
         simple_vector_store.add(_node_embeddings_for_test())
