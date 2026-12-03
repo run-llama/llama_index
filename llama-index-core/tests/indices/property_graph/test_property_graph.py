@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 from typing import Any, List
 
+import pytest
+
 from llama_index.core import PropertyGraphIndex, Document, MockEmbedding
 from llama_index.core.graph_stores.simple_labelled import SimplePropertyGraphStore
 from llama_index.core.graph_stores.types import (
@@ -9,6 +11,7 @@ from llama_index.core.graph_stores.types import (
     KG_NODES_KEY,
     KG_RELATIONS_KEY,
 )
+from llama_index.core.indices.property_graph import LLMSynonymRetriever
 from llama_index.core.llms.mock import MockLLM
 from llama_index.core.schema import BaseNode, TextNode, TransformComponent
 from llama_index.core.vector_stores.simple import SimpleVectorStore
@@ -66,3 +69,44 @@ def test_construction() -> None:
     index.insert_nodes(kg_extractor([]))
 
     assert index._insert_nodes_to_vector_index.call_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.parametrize(
+    ("use_custom_parser", "expected_fact"),
+    [
+        (True, "SKU-42 -> STOCKED_AT -> East warehouse"),
+        (False, "Sku-42 -> STOCKED_AT -> West warehouse"),
+    ],
+    ids=["custom-parser", "default-parser"],
+)
+async def test_synonym_retriever_respects_custom_entity_ids(
+    use_async: bool, use_custom_parser: bool, expected_fact: str
+) -> None:
+    graph_store = SimplePropertyGraphStore()
+    graph_store.upsert_relations(
+        [
+            Relation(
+                label="STOCKED_AT", source_id="SKU-42", target_id="East warehouse"
+            ),
+            Relation(
+                label="STOCKED_AT", source_id="Sku-42", target_id="West warehouse"
+            ),
+        ]
+    )
+    retriever = LLMSynonymRetriever(
+        graph_store=graph_store,
+        llm=MockLLM(),
+        synonym_prompt="{query_str}",
+        output_parsing_fn=str.split if use_custom_parser else None,
+        include_text=False,
+    )
+
+    results = (
+        await retriever.aretrieve("SKU-42")
+        if use_async
+        else retriever.retrieve("SKU-42")
+    )
+
+    assert [item.text for item in results] == [expected_fact]
