@@ -144,7 +144,6 @@ plugins:
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-sagemaker-endpoint
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-openai
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-cohere
-            - ../../llama-index-integrations/embeddings/llama-index-embeddings-huggingface-optimum-intel
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-jinaai
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-nomic
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-fastembed
@@ -245,7 +244,6 @@ plugins:
             - ../../llama-index-integrations/readers/llama-index-readers-assemblyai
             - ../../llama-index-integrations/readers/llama-index-readers-graphdb-cypher
             - ../../llama-index-integrations/readers/llama-index-readers-confluence
-            - ../../llama-index-integrations/readers/llama-index-readers-lilac
             - ../../llama-index-integrations/readers/llama-index-readers-github
             - ../../llama-index-integrations/readers/llama-index-readers-wikipedia
             - ../../llama-index-integrations/readers/llama-index-readers-mongodb
@@ -398,13 +396,11 @@ plugins:
             - ../../llama-index-integrations/postprocessor/llama-index-postprocessor-voyageai-rerank
             - ../../llama-index-integrations/readers/llama-index-readers-gcs
             - ../../llama-index-integrations/postprocessor/llama-index-postprocessor-rankllm-rerank
-            - ../../llama-index-integrations/llms/llama-index-llms-ipex-llm
             - ../../llama-index-integrations/vector_stores/llama-index-vector-stores-neptune
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-cloudflare-workersai
             - ../../llama-index-integrations/llms/llama-index-llms-databricks
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-huggingface-openvino
             - ../../llama-index-integrations/llms/llama-index-llms-openvino
-            - ../../llama-index-integrations/embeddings/llama-index-embeddings-ipex-llm
             - ../../llama-index-integrations/postprocessor/llama-index-postprocessor-openvino-rerank
             - ../../llama-index-integrations/vector_stores/llama-index-vector-stores-couchbase
             - ../../llama-index-integrations/retrievers/llama-index-retrievers-bedrock
@@ -470,7 +466,6 @@ plugins:
             - ../../llama-index-integrations/readers/llama-index-readers-iceberg
             - ../../llama-index-integrations/llms/llama-index-llms-cleanlab
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-databricks
-            - ../../llama-index-integrations/llms/llama-index-llms-optimum-intel
             - ../../llama-index-integrations/llms/llama-index-llms-qianfan
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-azure-inference
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-yandexgpt
@@ -523,12 +518,10 @@ plugins:
             - ../../llama-index-integrations/storage/chat_store/llama-index-storage-chat-store-azurecosmosmongovcore
             - ../../llama-index-integrations/readers/llama-index-readers-zyte-serp
             - ../../llama-index-integrations/readers/llama-index-readers-document360
-            - ../../llama-index-integrations/llms/llama-index-llms-gaudi
             - ../../llama-index-integrations/llms/llama-index-llms-zhipuai
             - ../../llama-index-integrations/llms/llama-index-llms-pipeshift
             - ../../llama-index-integrations/vector_stores/llama-index-vector-stores-hnswlib
             - ../../llama-index-integrations/vector_stores/llama-index-vector-stores-oceanbase
-            - ../../llama-index-integrations/embeddings/llama-index-embeddings-gaudi
             - ../../llama-index-integrations/storage/chat_store/llama-index-storage-chat-store-postgres
             - ../../llama-index-integrations/storage/kvstore/llama-index-storage-kvstore-couchbase
             - ../../llama-index-integrations/storage/docstore/llama-index-storage-docstore-couchbase
@@ -578,7 +571,6 @@ plugins:
             - ../../llama-index-integrations/postprocessor/llama-index-postprocessor-contextual-rerank
             - ../../llama-index-integrations/llms/llama-index-llms-contextual
             - ../../llama-index-integrations/tools/llama-index-tools-agentql
-            - ../../llama-index-integrations/postprocessor/llama-index-postprocessor-aimon-rerank
             - ../../llama-index-integrations/embeddings/llama-index-embeddings-netmind
             - ../../llama-index-integrations/llms/llama-index-llms-novita
             - ../../llama-index-integrations/llms/llama-index-llms-netmind

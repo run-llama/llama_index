@@ -26,27 +26,61 @@ def _merge_env(overrides: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
 
 
 EXPECTED_SIGNNOW_KEYS = {
-    # Auth
+    # Auth: static token (server >= 3 reads SIGNNOW_ACCESS_TOKEN or SIGNNOW_API_KEY;
+    # SIGNNOW_TOKEN is this package's legacy name, forwarded as SIGNNOW_ACCESS_TOKEN)
     "SIGNNOW_TOKEN",
+    "SIGNNOW_ACCESS_TOKEN",
+    "SIGNNOW_API_KEY",
+    # Auth: password grant
     "SIGNNOW_USER_EMAIL",
     "SIGNNOW_PASSWORD",
     "SIGNNOW_API_BASIC_TOKEN",
+    # Auth: client credentials
+    "SIGNNOW_CLIENT_ID",
+    "SIGNNOW_CLIENT_SECRET",
     # API endpoints (optional; defaults may be used)
     "SIGNNOW_APP_BASE",
     "SIGNNOW_API_BASE",
 }
 
 
+def _map_legacy_token(env: Dict[str, str]) -> Dict[str, str]:
+    """
+    Forward the legacy SIGNNOW_TOKEN as SIGNNOW_ACCESS_TOKEN.
+
+    The SignNow MCP server never read SIGNNOW_TOKEN; it reads a static token from
+    SIGNNOW_ACCESS_TOKEN (or SIGNNOW_API_KEY). An explicitly set
+    SIGNNOW_ACCESS_TOKEN / SIGNNOW_API_KEY wins.
+    """
+    token = env.get("SIGNNOW_TOKEN")
+    if token and not (env.get("SIGNNOW_ACCESS_TOKEN") or env.get("SIGNNOW_API_KEY")):
+        env["SIGNNOW_ACCESS_TOKEN"] = token
+    return env
+
+
 def _validate_auth(env: Mapping[str, str]) -> None:
-    """Require either SIGNNOW_TOKEN or (SIGNNOW_USER_EMAIL + SIGNNOW_PASSWORD + SIGNNOW_API_BASIC_TOKEN)."""
-    have_token = bool(env.get("SIGNNOW_TOKEN"))
+    """
+    Require one complete credential set, as the SignNow MCP server does.
+
+    - static token: SIGNNOW_ACCESS_TOKEN, SIGNNOW_API_KEY or SIGNNOW_TOKEN
+    - password grant: SIGNNOW_USER_EMAIL + SIGNNOW_PASSWORD + SIGNNOW_API_BASIC_TOKEN
+    - client credentials: SIGNNOW_CLIENT_ID + SIGNNOW_CLIENT_SECRET
+    """
+    have_token = any(
+        env.get(k) for k in ("SIGNNOW_ACCESS_TOKEN", "SIGNNOW_API_KEY", "SIGNNOW_TOKEN")
+    )
     have_basic = all(
         env.get(k)
         for k in ("SIGNNOW_USER_EMAIL", "SIGNNOW_PASSWORD", "SIGNNOW_API_BASIC_TOKEN")
     )
-    if not (have_token or have_basic):
+    have_client = all(
+        env.get(k) for k in ("SIGNNOW_CLIENT_ID", "SIGNNOW_CLIENT_SECRET")
+    )
+    if not (have_token or have_basic or have_client):
         raise ValueError(
-            "Provide SIGNNOW_TOKEN OR SIGNNOW_USER_EMAIL + SIGNNOW_PASSWORD + SIGNNOW_API_BASIC_TOKEN."
+            "Provide SIGNNOW_ACCESS_TOKEN (or SIGNNOW_API_KEY / SIGNNOW_TOKEN), "
+            "OR SIGNNOW_USER_EMAIL + SIGNNOW_PASSWORD + SIGNNOW_API_BASIC_TOKEN, "
+            "OR SIGNNOW_CLIENT_ID + SIGNNOW_CLIENT_SECRET."
         )
 
 
@@ -105,9 +139,12 @@ class SignNowMCPToolSpec(BaseToolSpec):
         on top of the current process environment.
 
         Supported variables (see server README):
-          SIGNNOW_TOKEN (token-based auth)
+          SIGNNOW_ACCESS_TOKEN or SIGNNOW_API_KEY (token-based auth; the legacy
+            SIGNNOW_TOKEN is forwarded as SIGNNOW_ACCESS_TOKEN)
           OR
           SIGNNOW_USER_EMAIL, SIGNNOW_PASSWORD, SIGNNOW_API_BASIC_TOKEN (credential-based auth)
+          OR
+          SIGNNOW_CLIENT_ID, SIGNNOW_CLIENT_SECRET (client credentials)
           SIGNNOW_APP_BASE, SIGNNOW_API_BASE (optional, defaults can be used)
 
         Parameters
@@ -120,7 +157,9 @@ class SignNowMCPToolSpec(BaseToolSpec):
         """
         # Build env and filter to expected keys
         env_all = _merge_env(env_overrides)
-        filtered = {k: v for k, v in env_all.items() if k in EXPECTED_SIGNNOW_KEYS}
+        filtered = _map_legacy_token(
+            {k: v for k, v in env_all.items() if k in EXPECTED_SIGNNOW_KEYS}
+        )
 
         _validate_auth(filtered)
 
