@@ -66,3 +66,16 @@ disallow_untyped_defs = true
 exclude = ["_static", "build", "examples", "notebooks", "venv"]
 ignore_missing_imports = true
 python_version = "3.11"
+
+[tool.uv]
+# 3-day supply-chain hold, as in the root pyproject (this table stops uv inheriting it).
+# No pypi.nvidia.com index (the root adds it): its files carry no upload date, so the
+# hold filters out every NVIDIA package there. PyPI has them with upload dates.
+exclude-newer = "3 days"
+# Lock-only constraint. On Python 3.11 rank-llm 0.25.7 needs vllm, and uv picks the
+# newest transformers first (5.23+), which every recent vllm caps out, so the lock
+# fell back to vllm 0.5.0 and torch 2.3. Keep vllm at the last locked level or newer.
+constraint-dependencies = ["vllm>=0.33.0"]
+default-groups = [
+    "dev",
+]

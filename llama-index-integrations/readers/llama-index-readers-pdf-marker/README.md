@@ -24,8 +24,18 @@ from pathlib import Path
 
 path = Path("/path/to/pdf")
 reader = PDFMarkerReader()
-reader.load_data(path)
+documents = reader.load_data(path)
+
+# Convert a slice of the document: start_page is 0-based.
+documents = reader.load_data(path, start_page=2, max_pages=5)
 ```
+
+This reader uses marker-pdf 2.x (`PdfConverter`). Models are loaded on the first
+`load_data` call and reused for later calls on the same reader instance.
+
+The `langs` and `batch_multiplier` arguments are still accepted for backwards
+compatibility but are ignored: marker-pdf 2.x detects languages and sizes its
+batches automatically. Passing them emits a `DeprecationWarning`.
 
 ## License
 
