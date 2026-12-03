@@ -458,7 +458,10 @@ class ClickHouseVectorStore(BasePydanticVectorStore):
 
         """
         query_embedding = cast(List[float], query.query_embedding)
-        where_str = where
+        # Parenthesized, so the doc_ids and metadata conditions ANDed below
+        # bind the whole of it: `a OR b AND doc_id IN (...)` is
+        # `a OR (b AND doc_id IN (...))`.
+        where_str = f"({where})" if where else None
         if query.doc_ids:
             if where_str is not None:
                 where_str = f"{where_str} AND {f'doc_id IN {format_list_to_string(query.doc_ids)}'}"

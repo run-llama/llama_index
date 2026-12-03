@@ -466,3 +466,33 @@ def test_table_dropped_when_requested(
 
     # Clean up
     store2.drop()
+
+
+def test_where_is_parenthesized_before_doc_ids_and_filters() -> None:
+    from unittest.mock import MagicMock
+
+    client = MagicMock()
+    client.query.return_value.column_names = [
+        "id",
+        "text",
+        "metadata",
+        "node_info",
+        "score",
+    ]
+    client.query.return_value.result_rows = []
+    ch_store = ClickHouseVectorStore(client, table="t", dimension=3)
+
+    ch_store.query(
+        VectorStoreQuery(
+            query_embedding=[0.0, 0.0, 1.0],
+            similarity_top_k=1,
+            doc_ids=["doc-1"],
+            filters=MetadataFilters(
+                filters=[ExactMatchFilter(key="theme", value="Mafia")]
+            ),
+        ),
+        where="a = 1 OR b = 2",
+    )
+
+    statement = client.query.call_args.args[0]
+    assert "WHERE (a = 1 OR b = 2) AND doc_id IN" in statement
