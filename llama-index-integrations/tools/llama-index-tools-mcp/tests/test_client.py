@@ -214,6 +214,16 @@ async def test_long_running_task(client: BasicMCPClient):
 
 
 @pytest.mark.asyncio
+async def test_timeout_raises_the_underlying_error():
+    """A timeout inside the session surfaces as the MCP error, not as an exception group."""
+    from mcp.shared.exceptions import MCPError
+
+    slow_client = BasicMCPClient("python", args=[SERVER_SCRIPT], timeout=1)
+    with pytest.raises(MCPError, match="timed out"):
+        await slow_client.call_tool("sleep", {"seconds": 5})
+
+
+@pytest.mark.asyncio
 async def test_image_return_value(client: BasicMCPClient):
     """Test tools that return images."""
     result = await client.call_tool(
