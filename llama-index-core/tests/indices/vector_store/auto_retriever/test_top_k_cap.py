@@ -30,6 +30,11 @@ def vector_index() -> VectorStoreIndex:
     ("query", "top_k", "similarity_top_k", "empty_query_top_k", "expected"),
     [
         ("documents", None, 6, 6, 2),
+        ("documents", 0, 6, 6, 2),
+        ("documents", -1, 6, 6, 2),
+        ("", 0, 6, 6, 2),
+        ("", -1, 6, 6, 2),
+        ("", 10, 6, 10, 2),
         ("", None, 6, 6, 2),
         ("documents", 1, 6, 6, 1),
         ("documents", 10, 6, 6, 2),
