@@ -16,6 +16,7 @@ Each document will contain the following metadata:
 - backlinks: a list of all notes that link to this note
 
 Optionally, tasks can be extracted from the text and stored in metadata.
+An empty checklist item such as `- [ ]` adds an empty string to `metadata["tasks"]`.
 
 ### Usage
 
