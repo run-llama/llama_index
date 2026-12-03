@@ -53,13 +53,14 @@ def test_reference_is_forwarded_to_the_judge() -> None:
     judge = RecordingJudge()
     result = CorrectnessEvaluator(llm=judge).evaluate(
         query="What is the capital of Australia?",
-        response="Canberra",
+        response="Sydney",
         reference="Canberra",
     )
 
     assert result.score == 5.0
     assert PLACEHOLDER not in judge.last_prompt
-    assert "Canberra" in judge.last_prompt
+    assert "## Reference Answer\nCanberra" in judge.last_prompt
+    assert "## Generated Answer\nSydney" in judge.last_prompt
 
 
 def test_query_and_response_are_still_required() -> None:
