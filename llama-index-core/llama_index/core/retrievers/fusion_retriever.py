@@ -236,7 +236,7 @@ class QueryFusionRetriever(BaseRetriever):
         tasks, task_queries = [], []
         for query in queries:
             for i, retriever in enumerate(self._retrievers):
-                tasks.append(retriever.aretrieve(query))
+                tasks.append(retriever.aretrieve(copy(query)))
                 task_queries.append((query.query_str, i))
 
         task_results = run_async_tasks(tasks)
@@ -253,7 +253,7 @@ class QueryFusionRetriever(BaseRetriever):
         tasks, task_queries = [], []
         for query in queries:
             for i, retriever in enumerate(self._retrievers):
-                tasks.append(retriever.aretrieve(query))
+                tasks.append(retriever.aretrieve(copy(query)))
                 task_queries.append((query.query_str, i))
 
         task_results = await asyncio.gather(*tasks)

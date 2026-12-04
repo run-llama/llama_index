@@ -37,6 +37,31 @@ def test_sync_retrieval_uses_each_retrievers_embedding() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["retrieve", "aretrieve"])
+async def test_async_retrieval_isolates_query_bundles(method: str) -> None:
+    class MutatingRetriever(BaseRetriever):
+        def _retrieve(self, query_bundle: QueryBundle) -> list[NodeWithScore]:
+            assert query_bundle.embedding is None
+            query_bundle.embedding = [1.0]
+            return []
+
+    fusion = QueryFusionRetriever(
+        [MutatingRetriever(), MutatingRetriever()],
+        llm=MockLLM(),
+        num_queries=1,
+        use_async=True,
+    )
+    query = QueryBundle("test query")
+
+    if method == "retrieve":
+        fusion.retrieve(query)
+    else:
+        await fusion.aretrieve(query)
+
+    assert query.embedding is None
+
+
+@pytest.mark.asyncio
 async def test_aretrieve_uses_async_query_generation():
     async_called = []
 
