@@ -3220,3 +3220,144 @@ async def test_mmr_query_filters_out_empty_embeddings_in_mixed_results(use_async
     assert "e1" not in result.ids
     assert "v1" in result.ids
     assert "v2" in result.ids
+
+
+def test_build_filter_clause_is_empty() -> None:
+    """IS_EMPTY clause should match NULL/missing, empty string, and empty JSON array."""
+    from sqlalchemy.dialects import postgresql
+
+    mock_store = _create_mock_pg_vector_store()
+    mock_store._to_postgres_operator = PGVectorStore._to_postgres_operator.__get__(
+        mock_store, PGVectorStore
+    )
+    clause = PGVectorStore._build_filter_clause(
+        mock_store,
+        MetadataFilter(key="tenant", value=None, operator=FilterOperator.IS_EMPTY),
+    )
+    compiled = clause.compile(dialect=postgresql.dialect())
+
+    assert compiled.params == {}
+    assert str(compiled) == (
+        "(metadata_->>'tenant' IS NULL "
+        "OR metadata_::jsonb->'tenant' IN ('\"\"'::jsonb, '[]'::jsonb))"
+    )
+
+
+def test_recursively_apply_filters_is_empty_preserves_and_precedence() -> None:
+    """IS_EMPTY OR branches must stay parenthesised when combined with AND."""
+    from sqlalchemy.dialects import postgresql
+
+    mock_store = _create_mock_pg_vector_store()
+    mock_store._to_postgres_operator = PGVectorStore._to_postgres_operator.__get__(
+        mock_store, PGVectorStore
+    )
+    mock_store._build_filter_clause = PGVectorStore._build_filter_clause.__get__(
+        mock_store, PGVectorStore
+    )
+    filters = MetadataFilters(
+        condition="and",
+        filters=[
+            MetadataFilter(key="kind", value="doc", operator=FilterOperator.EQ),
+            MetadataFilter(key="tenant", value=None, operator=FilterOperator.IS_EMPTY),
+        ],
+    )
+    expr = PGVectorStore._recursively_apply_filters(mock_store, filters)
+    sql = str(expr.compile(dialect=postgresql.dialect()))
+
+    assert "metadata_->>'kind' = 'doc' AND (" in sql
+    assert "metadata_->>'tenant' IS NULL" in sql
+    assert "metadata_::jsonb->'tenant' IN ('\"\"'::jsonb, '[]'::jsonb))" in sql
+
+
+@pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_jsonb", [False, True])
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_add_to_db_and_query_with_metadata_filters_with_is_empty_values(
+    db: None, use_jsonb: bool, use_async: bool
+) -> None:
+    pg_store = PGVectorStore.from_params(
+        **PARAMS,  # type: ignore
+        database=TEST_DB,
+        table_name=f"{TEST_TABLE_NAME}_is_empty_{int(use_jsonb)}_{int(use_async)}",
+        schema_name=TEST_SCHEMA_NAME,
+        embed_dim=TEST_EMBED_DIM,
+        use_jsonb=use_jsonb,
+    )
+    try:
+        nodes = [
+            TextNode(
+                text="missing",
+                id_="missing",
+                metadata={},
+                embedding=_get_sample_vector(0.5),
+            ),
+            TextNode(
+                text="none",
+                id_="none",
+                metadata={"tenant": None},
+                embedding=_get_sample_vector(0.5),
+            ),
+            TextNode(
+                text="empty",
+                id_="empty",
+                metadata={"tenant": ""},
+                embedding=_get_sample_vector(0.5),
+            ),
+            TextNode(
+                text="array",
+                id_="array",
+                metadata={"tenant": []},
+                embedding=_get_sample_vector(0.5),
+            ),
+            TextNode(
+                text="full",
+                id_="full",
+                metadata={"tenant": "acme"},
+                embedding=_get_sample_vector(0.5),
+            ),
+            TextNode(
+                text="literal_array",
+                id_="literal_array",
+                metadata={"tenant": "[]"},
+                embedding=_get_sample_vector(0.5),
+            ),
+            TextNode(
+                text="literal_null",
+                id_="literal_null",
+                metadata={"tenant": "null"},
+                embedding=_get_sample_vector(0.5),
+            ),
+            TextNode(
+                text="non_empty_array",
+                id_="non_empty_array",
+                metadata={"tenant": ["a"]},
+                embedding=_get_sample_vector(0.5),
+            ),
+        ]
+        if use_async:
+            await pg_store.async_add(nodes)
+        else:
+            pg_store.add(nodes)
+
+        filters = MetadataFilters(
+            filters=[
+                MetadataFilter(
+                    key="tenant", value=None, operator=FilterOperator.IS_EMPTY
+                )
+            ]
+        )
+        q = VectorStoreQuery(
+            query_embedding=_get_sample_vector(0.5),
+            similarity_top_k=10,
+            filters=filters,
+        )
+        res = await pg_store.aquery(q) if use_async else pg_store.query(q)
+        assert sorted(n.node_id for n in (res.nodes or [])) == [
+            "array",
+            "empty",
+            "missing",
+            "none",
+        ]
+    finally:
+        await pg_store.close()
