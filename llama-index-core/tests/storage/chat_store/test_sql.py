@@ -254,8 +254,17 @@ async def test_get_keys(chat_store: SQLAlchemyChatStore):
 
 
 @pytest.mark.asyncio
-async def test_dump_load_store(chat_store: SQLAlchemyChatStore):
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "sqlite+aiosqlite:///:memory:",
+        "sqlite+aiosqlite:///:memory:?timeout=10",
+        "sqlite+aiosqlite:///?timeout=10",
+    ],
+)
+async def test_dump_load_store(uri: str):
     """Test dumping and loading the store."""
+    chat_store = SQLAlchemyChatStore(table_name="test_messages", async_database_uri=uri)
     # Add some messages
     await chat_store.add_message(
         "dump_user1", ChatMessage(role="user", content="message1")
@@ -285,3 +294,10 @@ async def test_dump_load_store(chat_store: SQLAlchemyChatStore):
     messages = await loaded_store.get_messages("dump_user2")
     assert len(messages) == 1
     assert messages[0].content == "message2"
+
+
+def test_file_store_dump_does_not_include_messages(tmp_path):
+    uri = f"sqlite+aiosqlite:///{tmp_path / 'history.db'}?timeout=10"
+    store = SQLAlchemyChatStore(table_name="test_messages", async_database_uri=uri)
+
+    assert "db_data" not in store.model_dump()
