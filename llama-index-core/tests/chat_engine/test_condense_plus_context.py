@@ -245,3 +245,29 @@ def test_fallback_to_llm_uses_context_when_nodes_present():
     response = engine.chat("What is zorblax?")
     assert doc_text in str(response)
     assert len(response.source_nodes) == 1
+
+
+@pytest.mark.asyncio
+async def test_empty_retrieval_fallback_normalizes_non_str_content_to_str(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from types import SimpleNamespace
+
+    engine = _empty_chat_engine(fallback_to_llm=True)
+    fake_response = SimpleNamespace(
+        message=SimpleNamespace(content=[{"type": "text", "text": "hi"}])
+    )
+    monkeypatch.setattr(MockLLM, "chat", lambda *_a, **_kw: fake_response)
+
+    async def _fake_achat(*_a, **_kw):
+        return fake_response
+
+    monkeypatch.setattr(MockLLM, "achat", _fake_achat)
+
+    sync_resp = engine.chat("Hello")
+    assert isinstance(sync_resp.response, str)
+    assert "hi" in sync_resp.response
+
+    async_resp = await engine.achat("Hello")
+    assert isinstance(async_resp.response, str)
+    assert "hi" in async_resp.response

@@ -349,7 +349,7 @@ class CondensePlusContextChatEngine(BaseChatEngine):
                 message, self._memory.get(input=message)
             )
             chat_response = self._llm.chat(fallback_messages)
-            response_str = chat_response.message.content or ""
+            response_str = str(chat_response.message.content or "")
         else:
             response = synthesizer.synthesize(message, context_nodes)
             response_str = str(response)
@@ -423,7 +423,7 @@ class CondensePlusContextChatEngine(BaseChatEngine):
                 message, await self._memory.aget(input=message)
             )
             chat_response = await self._llm.achat(fallback_messages)
-            response_str = chat_response.message.content or ""
+            response_str = str(chat_response.message.content or "")
         else:
             response = await synthesizer.asynthesize(message, context_nodes)
             response_str = str(response)
