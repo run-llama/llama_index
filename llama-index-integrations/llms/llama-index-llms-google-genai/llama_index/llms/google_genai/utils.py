@@ -673,6 +673,19 @@ def handle_streaming_flexible_model(
     return None, current_json
 
 
+_CONNECT_ERRORS: tuple[type[Exception], ...] = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+)
+try:
+    # google-genai >= 3 sends requests through httpx2, whose errors don't subclass httpx's.
+    import httpx2
+
+    _CONNECT_ERRORS += (httpx2.ConnectError, httpx2.ConnectTimeout)
+except ImportError:
+    pass
+
+
 def _should_retry(exception: BaseException):
     if isinstance(exception, errors.ClientError):
         if exception.status in (429, 408):
@@ -702,9 +715,7 @@ def create_retry_decorator(
         stop=stop_strategy,
         wait=wait_strategy,
         retry=(
-            retry_if_exception_type(
-                (errors.ServerError, httpx.ConnectError, httpx.ConnectTimeout)
-            )
+            retry_if_exception_type((errors.ServerError, *_CONNECT_ERRORS))
             | retry_if_exception(_should_retry)
         ),
         before_sleep=before_sleep_log(logger, logging.WARNING),
