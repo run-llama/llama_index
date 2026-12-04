@@ -102,6 +102,7 @@ class CondensePlusContextChatEngine(BaseChatEngine):
         node_postprocessors: Optional[List[BaseNodePostprocessor]] = None,
         callback_manager: Optional[CallbackManager] = None,
         verbose: bool = False,
+        fallback_to_llm: bool = False,
     ):
         self._retriever = retriever
         self._llm = llm
@@ -133,6 +134,7 @@ class CondensePlusContextChatEngine(BaseChatEngine):
 
         self._token_counter = TokenCounter()
         self._verbose = verbose
+        self._fallback_to_llm = fallback_to_llm
 
     @classmethod
     def from_defaults(
@@ -148,6 +150,7 @@ class CondensePlusContextChatEngine(BaseChatEngine):
         skip_condense: bool = False,
         node_postprocessors: Optional[List[BaseNodePostprocessor]] = None,
         verbose: bool = False,
+        fallback_to_llm: bool = False,
         **kwargs: Any,
     ) -> "CondensePlusContextChatEngine":
         """Initialize a CondensePlusContextChatEngine from default parameters."""
@@ -170,6 +173,7 @@ class CondensePlusContextChatEngine(BaseChatEngine):
             node_postprocessors=node_postprocessors,
             system_prompt=system_prompt,
             verbose=verbose,
+            fallback_to_llm=fallback_to_llm,
         )
 
     def _condense_question(
@@ -319,23 +323,46 @@ class CondensePlusContextChatEngine(BaseChatEngine):
 
         return response_synthesizer, context_source, context_nodes
 
+    def _get_fallback_messages(
+        self, message: str, chat_history: List[ChatMessage]
+    ) -> List[ChatMessage]:
+        messages: List[ChatMessage] = []
+        if self._system_prompt:
+            messages.append(
+                ChatMessage(
+                    content=self._system_prompt,
+                    role=self._llm.metadata.system_role,
+                )
+            )
+        messages.extend(chat_history)
+        messages.append(ChatMessage(content=message, role=MessageRole.USER))
+        return messages
+
     @trace_method("chat")
     def chat(
         self, message: str, chat_history: Optional[List[ChatMessage]] = None
     ) -> AgentChatResponse:
         synthesizer, context_source, context_nodes = self._run_c3(message, chat_history)
 
-        response = synthesizer.synthesize(message, context_nodes)
+        if self._fallback_to_llm and not context_nodes:
+            fallback_messages = self._get_fallback_messages(
+                message, self._memory.get(input=message)
+            )
+            chat_response = self._llm.chat(fallback_messages)
+            response_str = str(chat_response.message.content or "")
+        else:
+            response = synthesizer.synthesize(message, context_nodes)
+            response_str = str(response)
 
         user_message = ChatMessage(content=message, role=MessageRole.USER)
         assistant_message = ChatMessage(
-            content=str(response), role=MessageRole.ASSISTANT
+            content=response_str, role=MessageRole.ASSISTANT
         )
         self._memory.put(user_message)
         self._memory.put(assistant_message)
 
         return AgentChatResponse(
-            response=str(response),
+            response=response_str,
             sources=[context_source],
             source_nodes=context_nodes,
         )
@@ -348,11 +375,6 @@ class CondensePlusContextChatEngine(BaseChatEngine):
             message, chat_history, streaming=True
         )
 
-        response = synthesizer.synthesize(message, context_nodes)
-        assert isinstance(response, StreamingResponse)
-
-        self._memory.put(ChatMessage(content=message, role=MessageRole.USER))
-
         def wrapped_gen(response: StreamingResponse) -> ChatResponseGen:
             full_response = ""
             for token in response.response_gen:
@@ -364,8 +386,20 @@ class CondensePlusContextChatEngine(BaseChatEngine):
                     delta=token,
                 )
 
+        if self._fallback_to_llm and not context_nodes:
+            fallback_messages = self._get_fallback_messages(
+                message, self._memory.get(input=message)
+            )
+            chat_stream = self._llm.stream_chat(fallback_messages)
+        else:
+            response = synthesizer.synthesize(message, context_nodes)
+            assert isinstance(response, StreamingResponse)
+            chat_stream = wrapped_gen(response)
+
+        self._memory.put(ChatMessage(content=message, role=MessageRole.USER))
+
         chat_response = StreamingAgentChatResponse(
-            chat_stream=wrapped_gen(response),
+            chat_stream=chat_stream,
             sources=[context_source],
             source_nodes=context_nodes,
         )
@@ -384,17 +418,25 @@ class CondensePlusContextChatEngine(BaseChatEngine):
             message, chat_history
         )
 
-        response = await synthesizer.asynthesize(message, context_nodes)
+        if self._fallback_to_llm and not context_nodes:
+            fallback_messages = self._get_fallback_messages(
+                message, await self._memory.aget(input=message)
+            )
+            chat_response = await self._llm.achat(fallback_messages)
+            response_str = str(chat_response.message.content or "")
+        else:
+            response = await synthesizer.asynthesize(message, context_nodes)
+            response_str = str(response)
 
         user_message = ChatMessage(content=message, role=MessageRole.USER)
         assistant_message = ChatMessage(
-            content=str(response), role=MessageRole.ASSISTANT
+            content=response_str, role=MessageRole.ASSISTANT
         )
         await self._memory.aput(user_message)
         await self._memory.aput(assistant_message)
 
         return AgentChatResponse(
-            response=str(response),
+            response=response_str,
             sources=[context_source],
             source_nodes=context_nodes,
         )
@@ -407,11 +449,6 @@ class CondensePlusContextChatEngine(BaseChatEngine):
             message, chat_history, streaming=True
         )
 
-        response = await synthesizer.asynthesize(message, context_nodes)
-        assert isinstance(response, AsyncStreamingResponse)
-
-        await self._memory.aput(ChatMessage(content=message, role=MessageRole.USER))
-
         async def wrapped_gen(response: AsyncStreamingResponse) -> ChatResponseAsyncGen:
             full_response = ""
             async for token in response.async_response_gen():
@@ -423,8 +460,20 @@ class CondensePlusContextChatEngine(BaseChatEngine):
                     delta=token,
                 )
 
+        if self._fallback_to_llm and not context_nodes:
+            fallback_messages = self._get_fallback_messages(
+                message, await self._memory.aget(input=message)
+            )
+            achat_stream = await self._llm.astream_chat(fallback_messages)
+        else:
+            response = await synthesizer.asynthesize(message, context_nodes)
+            assert isinstance(response, AsyncStreamingResponse)
+            achat_stream = wrapped_gen(response)
+
+        await self._memory.aput(ChatMessage(content=message, role=MessageRole.USER))
+
         chat_response = StreamingAgentChatResponse(
-            achat_stream=wrapped_gen(response),
+            achat_stream=achat_stream,
             sources=[context_source],
             source_nodes=context_nodes,
         )
