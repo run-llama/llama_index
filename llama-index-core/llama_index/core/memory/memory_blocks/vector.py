@@ -109,7 +109,7 @@ class VectorMemoryBlock(BaseMemoryBlock[str]):
 
         # Use the last message or a context window of messages for the query
         if (
-            self.retrieval_context_window > 1
+            self.retrieval_context_window > 0
             and len(messages) >= self.retrieval_context_window
         ):
             context = messages[-self.retrieval_context_window :]
@@ -117,7 +117,7 @@ class VectorMemoryBlock(BaseMemoryBlock[str]):
             context = messages
 
         query_text = self._get_text_from_messages(context)
-        if not query_text:
+        if not query_text.strip():
             return ""
 
         # Handle filtering by session_id
