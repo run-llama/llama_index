@@ -59,6 +59,7 @@ We support integrations with OpenAI, Anthropic, Google, Hugging Face, and more.
 - [RunGPT](/python/examples/llm/rungpt)
 - [SageMaker](/python/examples/llm/sagemaker_endpoint_llm)
 - [SambaNova Systems](/python/examples/llm/sambanovasystems)
+- [Scaleway](/python/examples/llm/scaleway)
 - [Together.ai](/python/examples/llm/together)
 - [Upstage](/python/examples/llm/upstage)
 - [Vercel AI Gateway](/python/examples/llm/vercel-ai-gateway)
