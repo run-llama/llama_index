@@ -10,6 +10,8 @@ python3 -m pip install llama-index-voice-agents-openai
 
 This integration uses the GA Realtime API (without an `OpenAI-Beta` header), so `model` must be a GA realtime model such as `gpt-realtime-1.5`; preview models such as `gpt-4o-realtime-preview` were shut down by OpenAI.
 
+The GA API accepts one output modality. A legacy `modalities` list containing `"audio"` maps to `output_modalities=["audio"]`, with no separate text output; audio responses still stream a transcript through `response.output_audio_transcript` events. A text-only legacy list maps to `output_modalities=["text"]`. Pass `output_modalities=["text"]` to `start()` for text replies. Legacy `temperature` is ignored with a warning.
+
 And, if you want to run it, you can refer to the simple example down here (in this case, the audio input/output are the same as the local device you are running the script on):
 
 ```python
