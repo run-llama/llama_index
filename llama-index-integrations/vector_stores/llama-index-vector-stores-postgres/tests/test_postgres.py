@@ -856,6 +856,96 @@ async def test_add_to_db_and_query_with_metadata_filters_with_is_empty(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pg_fixture", ["pg", "pg_halfvec"], indirect=True)
 @pytest.mark.parametrize("use_async", [True, False])
+async def test_is_empty_matches_empty_string_and_empty_list(
+    pg_fixture: PGVectorStore, use_async: bool
+) -> None:
+    nodes = [
+        TextNode(
+            text="missing",
+            id_="missing",
+            extra_info={"kind": "keep"},
+            embedding=_get_sample_vector(1.0),
+        ),
+        TextNode(
+            text="null",
+            id_="null",
+            extra_info={"tag": None},
+            embedding=_get_sample_vector(1.0),
+        ),
+        TextNode(
+            text="empty string",
+            id_="empty_str",
+            extra_info={"tag": ""},
+            embedding=_get_sample_vector(1.0),
+        ),
+        TextNode(
+            text="empty list",
+            id_="empty_list",
+            extra_info={"tag": [], "kind": "keep"},
+            embedding=_get_sample_vector(1.0),
+        ),
+        TextNode(
+            text="value",
+            id_="value",
+            extra_info={"tag": "x"},
+            embedding=_get_sample_vector(1.0),
+        ),
+        TextNode(
+            text="list",
+            id_="list",
+            extra_info={"tag": ["x"]},
+            embedding=_get_sample_vector(1.0),
+        ),
+        TextNode(
+            text="literal brackets",
+            id_="brackets",
+            extra_info={"tag": "[]"},
+            embedding=_get_sample_vector(1.0),
+        ),
+    ]
+    if use_async:
+        await pg_fixture.async_add(nodes)
+    else:
+        pg_fixture.add(nodes)
+
+    is_empty = MetadataFilter(key="tag", value=None, operator=FilterOperator.IS_EMPTY)
+    q = VectorStoreQuery(
+        query_embedding=_get_sample_vector(1.0),
+        similarity_top_k=10,
+        filters=MetadataFilters(filters=[is_empty]),
+    )
+    # IS_EMPTY combined with AND, to check its OR branches are grouped
+    q_and = VectorStoreQuery(
+        query_embedding=_get_sample_vector(1.0),
+        similarity_top_k=10,
+        filters=MetadataFilters(
+            filters=[
+                MetadataFilter(key="kind", value="keep", operator=FilterOperator.EQ),
+                is_empty,
+            ],
+            condition="and",
+        ),
+    )
+    if use_async:
+        res = await pg_fixture.aquery(q)
+        res_and = await pg_fixture.aquery(q_and)
+    else:
+        res = pg_fixture.query(q)
+        res_and = pg_fixture.query(q_and)
+
+    assert {n.node_id for n in res.nodes} == {
+        "missing",
+        "null",
+        "empty_str",
+        "empty_list",
+    }
+    assert {n.node_id for n in res_and.nodes} == {"missing", "empty_list"}
+
+
+@pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pg_fixture", ["pg", "pg_halfvec"], indirect=True)
+@pytest.mark.parametrize("use_async", [True, False])
 async def test_add_to_db_query_and_delete(
     pg_fixture: PGVectorStore, node_embeddings: List[TextNode], use_async: bool
 ) -> None:
