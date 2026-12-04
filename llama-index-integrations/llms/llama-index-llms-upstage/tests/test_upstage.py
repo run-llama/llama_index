@@ -334,3 +334,55 @@ async def test_async_parameter_integration(mock_async_upstage: MagicMock) -> Non
         assert call_args.kwargs["top_p"] == 0.8
         assert call_args.kwargs["frequency_penalty"] == 1.0
         assert call_args.kwargs["presence_penalty"] == -0.5
+
+
+def _make_rate_limit_client() -> tuple[Any, list[int]]:
+    import httpx
+
+    request_count = [0]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        request_count[0] += 1
+        return httpx.Response(
+            429,
+            headers={"Retry-After": "0"},
+            json={"error": {"message": "rate limited"}},
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(handler)), request_count
+
+
+@pytest.mark.parametrize(
+    ("max_retries", "expected_max_requests"),
+    [
+        (0, 1),
+        (1, 2),
+    ],
+)
+def test_upstage_chat_honours_max_retries_without_stacking(
+    max_retries: int, expected_max_requests: int
+) -> None:
+    """Ensure Upstage.chat honours max_retries without stacking a hard-coded retry decorator."""
+    import openai
+
+    http_client, request_count = _make_rate_limit_client()
+
+    with FakeApiKeyManager(), patch("time.sleep", return_value=None):
+        llm = Upstage(
+            model="solar-pro2", max_retries=max_retries, http_client=http_client
+        )
+        with pytest.raises(openai.RateLimitError):
+            llm.chat([ChatMessage(role="user", content="hi")])
+
+    assert request_count[0] <= expected_max_requests
+
+
+def test_upstage_methods_have_no_module_level_retry_wrapper() -> None:
+    """Ensure Upstage chat methods rely on OpenAI's retry decorator rather than stacking tenacity."""
+    for method in (
+        Upstage._chat,
+        Upstage._achat,
+        Upstage._stream_chat,
+        Upstage._astream_chat,
+    ):
+        assert not hasattr(method, "retry")
