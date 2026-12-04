@@ -673,7 +673,10 @@ def handle_streaming_flexible_model(
     return None, current_json
 
 
-_CONNECT_ERRORS: tuple = (httpx.ConnectError, httpx.ConnectTimeout)
+_CONNECT_ERRORS: tuple[type[Exception], ...] = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+)
 try:
     # google-genai >= 3 sends requests through httpx2, whose errors don't subclass httpx's.
     import httpx2
