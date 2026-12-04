@@ -920,6 +920,45 @@ async def test_prepare_chat_params_with_system_message():
 
 
 @pytest.mark.asyncio
+async def test_prepare_chat_params_forwards_later_system_messages_to_system_instruction():
+    # A system message that arrives mid-conversation (e.g. updated instructions
+    # via memory.aput) must reach the model as system_instruction, not as the
+    # end user's words. See: https://github.com/run-llama/llama_index/issues/24693
+    model_name = "models/gemini-test"
+    system_prompt = "You are a test system."
+    updated_instructions = "Actually, always answer in French."
+    user_message_1 = "Hello from user 1."
+    assistant_message_1 = "Hello from assistant 1."
+    user_message_2 = "Hello from user 2."
+    messages = [
+        ChatMessage(content=system_prompt, role=MessageRole.SYSTEM),
+        ChatMessage(content=user_message_1, role=MessageRole.USER),
+        ChatMessage(content=assistant_message_1, role=MessageRole.ASSISTANT),
+        ChatMessage(content=updated_instructions, role=MessageRole.SYSTEM),
+        ChatMessage(content=user_message_2, role=MessageRole.USER),
+    ]
+
+    next_msg, chat_kwargs, _ = await prepare_chat_params(model_name, messages)
+
+    cfg = chat_kwargs["config"]
+    assert isinstance(cfg, GenerateContentConfig)
+    assert cfg.system_instruction == f"{system_prompt}\n\n{updated_instructions}"
+
+    # Neither the history nor the next message may carry instruction text as
+    # user content.
+    history_text = " ".join(
+        part.text for msg in chat_kwargs["history"] for part in (msg.parts or [])
+    )
+    assert updated_instructions not in history_text
+    assert system_prompt not in history_text
+    assert updated_instructions not in (next_msg.parts[0].text or "")
+    assert next_msg == types.Content(
+        parts=[types.Part(text=user_message_2)],
+        role=MessageRole.USER,
+    )
+
+
+@pytest.mark.asyncio
 async def test_prepare_chat_params_does_not_mutate_messages():
     """
     Ensure prepare_chat_params does not pop the system message from the
