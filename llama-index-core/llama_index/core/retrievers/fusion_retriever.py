@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from enum import Enum
 from typing import Dict, List, Optional, Tuple, cast
 
@@ -269,7 +270,10 @@ class QueryFusionRetriever(BaseRetriever):
         results = {}
         for query in queries:
             for i, retriever in enumerate(self._retrievers):
-                results[(query.query_str, i)] = retriever.retrieve(query)
+                # Retrievers may cache a query embedding on the bundle. Give each
+                # one its own copy so embeddings from one embed model are not
+                # reused by a retriever that uses a different model.
+                results[(query.query_str, i)] = retriever.retrieve(replace(query))
 
         return results
 
