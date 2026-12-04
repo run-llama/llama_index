@@ -216,6 +216,20 @@ class SimpleVectorStore(BasePydanticVectorStore):
         filters: Optional[MetadataFilters] = None,
         **delete_kwargs: Any,
     ) -> None:
+        """
+        Delete nodes by node ID and/or metadata filters.
+
+        An empty ``MetadataFilters`` matches every node, so refusing it here keeps
+        a filter list that came out empty (e.g. built from optional arguments)
+        from turning into a silent full-store delete.
+        """
+        if node_ids is None and filters is not None and not filters.filters:
+            raise ValueError(
+                "delete_nodes received an empty MetadataFilters and no node_ids, "
+                "which would delete every node in the store. Pass at least one "
+                "filter, pass node_ids, or call clear() to remove all nodes."
+            )
+
         filter_fn = build_metadata_filter_fn(
             lambda node_id: self.data.metadata_dict[node_id], filters
         )
