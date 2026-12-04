@@ -458,3 +458,69 @@ def test_prepare_chat_with_tools_tool_not_required():
     assert result["tool_choice"] == ChatCompletionsToolChoicePreset.AUTO
     assert len(result["tools"]) == 1
     assert result["tools"][0]["function"]["name"] == "search_tool"
+
+
+@pytest.mark.parametrize(
+    "user_msg",
+    ["search for llamas", ChatMessage(role="user", content="search for llamas")],
+)
+def test_prepare_chat_with_tools_user_msg(user_msg):
+    """user_msg is sent whether it is a str or a ChatMessage."""
+    llm = AzureAICompletionsModel(
+        endpoint="https://my-endpoint.inference.ai.azure.com",
+        credential="my-api-key",
+    )
+    history = [ChatMessage(role="system", content="You are a helpful assistant.")]
+
+    result = llm._prepare_chat_with_tools(
+        tools=[search_tool], user_msg=user_msg, chat_history=history
+    )
+
+    assert [(m.role, m.content) for m in result["messages"]] == [
+        (MessageRole.SYSTEM, "You are a helpful assistant."),
+        (MessageRole.USER, "search for llamas"),
+    ]
+
+
+def test_stream_chat_with_tools_sends_chat_message_user_msg(
+    test_llm: AzureAICompletionsModel,
+):
+    # stream_chat_with_tools is not overridden here, so it goes through
+    # _prepare_chat_with_tools from FunctionCallingLLM.
+    test_llm._client.complete.return_value = iter([])
+
+    list(
+        test_llm.stream_chat_with_tools(
+            tools=[search_tool],
+            user_msg=ChatMessage(role="user", content="search for llamas"),
+        )
+    )
+
+    sent = test_llm._client.complete.call_args.kwargs["messages"]
+    assert [(m["role"], m["content"]) for m in sent] == [("user", "search for llamas")]
+
+
+def test_astream_chat_with_tools_sends_chat_message_user_msg(
+    loop: asyncio.AbstractEventLoop, azure_llm_async_fixture
+):
+    llm = azure_llm_async_fixture.llm
+    entered_client = azure_llm_async_fixture.client_instance.__aenter__.return_value
+
+    async def empty_stream():
+        return
+        yield
+
+    entered_client.complete = mock.AsyncMock(return_value=empty_stream())
+
+    async def run() -> None:
+        stream = await llm.astream_chat_with_tools(
+            tools=[search_tool],
+            user_msg=ChatMessage(role="user", content="search for llamas"),
+        )
+        async for _ in stream:
+            pass
+
+    loop.run_until_complete(run())
+
+    sent = entered_client.complete.call_args.kwargs["messages"]
+    assert [(m["role"], m["content"]) for m in sent] == [("user", "search for llamas")]
