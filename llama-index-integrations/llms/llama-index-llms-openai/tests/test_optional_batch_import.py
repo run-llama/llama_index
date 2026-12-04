@@ -81,8 +81,47 @@ def test_plain_exports_work_without_a_core_batch_module() -> None:
     assert result.stdout.strip() == "ok"
 
 
+def test_star_import_works_without_a_core_batch_module() -> None:
+    result = _run(
+        """
+        import importlib.abc
+        import sys
+
+        # Hide the batch module before the package is imported so __all__ is
+        # built the way an older, still supported core would build it.
+        import llama_index.core.llms  # noqa: F401
+
+        sys.modules.pop("llama_index.core.llms.batch", None)
+
+        class BlockBatch(importlib.abc.MetaPathFinder):
+            def find_spec(self, fullname, path=None, target=None):
+                if fullname == "llama_index.core.llms.batch":
+                    raise ImportError("simulated older llama-index-core")
+                return None
+
+        sys.meta_path.insert(0, BlockBatch())
+
+        # ``import *`` follows __all__; the batch export must not be in it here.
+        namespace = {}
+        exec("from llama_index.llms.openai import *", namespace)
+        assert "OpenAIBatchProcessor" not in namespace
+        assert "OpenAI" in namespace
+
+        import llama_index.llms.openai as pkg
+
+        assert "OpenAIBatchProcessor" not in pkg.__all__
+
+        print("ok")
+        """
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
+
+
 def test_batch_export_resolves_when_core_supports_it() -> None:
     pytest.importorskip("llama_index.core.llms.batch")
+    import llama_index.llms.openai as pkg
     from llama_index.llms.openai import OpenAIBatchProcessor
 
     assert OpenAIBatchProcessor.__name__ == "OpenAIBatchProcessor"
+    assert "OpenAIBatchProcessor" in pkg.__all__

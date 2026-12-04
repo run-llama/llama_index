@@ -1,3 +1,4 @@
+import importlib.util
 from typing import TYPE_CHECKING, Any
 
 from llama_index.llms.openai.base import AsyncOpenAI, OpenAI, SyncOpenAI, Tokenizer
@@ -8,7 +9,6 @@ if TYPE_CHECKING:  # pragma: no cover - for static type checkers only
 
 __all__ = [
     "OpenAI",
-    "OpenAIBatchProcessor",
     "OpenAIResponses",
     "Tokenizer",
     "SyncOpenAI",
@@ -19,7 +19,20 @@ __all__ = [
 # ``llama_index.core.llms.batch``, which only ships in newer ``llama-index-core``
 # releases than the ``>=0.14.5`` floor this package supports. Importing it at
 # module level made ``import llama_index.llms.openai`` fail for everyone on an
-# older core, so it is resolved on first access instead (PEP 562).
+# older core, so it is resolved on first access instead (PEP 562), and it only
+# joins ``__all__`` when the installed core actually provides the batch API, so
+# ``from llama_index.llms.openai import *`` works on either core.
+try:
+    _batch_available = (
+        importlib.util.find_spec("llama_index.core.llms.batch") is not None
+    )
+except ImportError:
+    _batch_available = False
+if _batch_available:
+    __all__.append("OpenAIBatchProcessor")
+del _batch_available
+
+
 def __getattr__(name: str) -> Any:
     """Resolve the Batch API export on first access.
 
@@ -27,9 +40,7 @@ def __getattr__(name: str) -> Any:
     imported eagerly, so the package stays importable on every core version its
     dependency range allows. Requesting the optional export on an older core
     surfaces the ``ImportError`` raised by :mod:`llama_index.llms.openai.batch`,
-    which explains how to upgrade. For the same reason ``from
-    llama_index.llms.openai import *`` raises on such a core: import the batch
-    processor explicitly when you need it.
+    which explains how to upgrade.
     """
     if name == "OpenAIBatchProcessor":
         from llama_index.llms.openai.batch import OpenAIBatchProcessor
