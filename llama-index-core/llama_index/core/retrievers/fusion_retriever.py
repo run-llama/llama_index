@@ -1,4 +1,5 @@
 import asyncio
+from copy import copy
 from enum import Enum
 from typing import Dict, List, Optional, Tuple, cast
 
@@ -235,7 +236,7 @@ class QueryFusionRetriever(BaseRetriever):
         tasks, task_queries = [], []
         for query in queries:
             for i, retriever in enumerate(self._retrievers):
-                tasks.append(retriever.aretrieve(query))
+                tasks.append(retriever.aretrieve(copy(query)))
                 task_queries.append((query.query_str, i))
 
         task_results = run_async_tasks(tasks)
@@ -252,7 +253,7 @@ class QueryFusionRetriever(BaseRetriever):
         tasks, task_queries = [], []
         for query in queries:
             for i, retriever in enumerate(self._retrievers):
-                tasks.append(retriever.aretrieve(query))
+                tasks.append(retriever.aretrieve(copy(query)))
                 task_queries.append((query.query_str, i))
 
         task_results = await asyncio.gather(*tasks)
@@ -269,7 +270,8 @@ class QueryFusionRetriever(BaseRetriever):
         results = {}
         for query in queries:
             for i, retriever in enumerate(self._retrievers):
-                results[(query.query_str, i)] = retriever.retrieve(query)
+                # A retriever may set its model-specific embedding on the query.
+                results[(query.query_str, i)] = retriever.retrieve(copy(query))
 
         return results
 
