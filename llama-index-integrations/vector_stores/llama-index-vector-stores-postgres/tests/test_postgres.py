@@ -851,6 +851,24 @@ async def test_add_to_db_and_query_with_metadata_filters_with_is_empty(
     # All nodes should match since none have the nonexistent_key
     assert len(res.nodes) == len(node_embeddings)
 
+def test_build_filter_clause_is_empty_covers_null_empty_string_and_array():
+    """IS_EMPTY must match a missing key, JSON null, "" and [].
+
+    Regression test: the clause used to be only
+    ``metadata_->>'key' IS NULL``, so values stored as an empty string
+    or an empty array were treated as non-empty, unlike
+    SimpleVectorStore. No database is needed: _build_filter_clause only
+    builds the SQL text.
+    """
+    store = PGVectorStore.__new__(PGVectorStore)
+    clause = store._build_filter_clause(
+        MetadataFilter(key="tenant", value=None, operator=FilterOperator.IS_EMPTY)
+    )
+    sql = str(clause)
+    assert "metadata_->>'tenant' IS NULL" in sql
+    assert "metadata_->>'tenant' = ''" in sql
+    assert "metadata_->>'tenant' = '[]'" in sql
+
 
 @pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
 @pytest.mark.asyncio
