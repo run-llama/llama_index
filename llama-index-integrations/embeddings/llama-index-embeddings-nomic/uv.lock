@@ -2195,7 +2195,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-embeddings-nomic"
-version = "0.10.0"
+version = "0.10.1"
 source = { editable = "." }
 dependencies = [
     { name = "einops" },
@@ -2232,7 +2232,7 @@ dev = [
 requires-dist = [
     { name = "einops", specifier = ">=0.7.0,<0.8" },
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
-    { name = "llama-index-embeddings-huggingface", specifier = ">=0.6.0,<0.7" },
+    { name = "llama-index-embeddings-huggingface", specifier = ">=0.6.0,<0.10" },
     { name = "nomic", specifier = ">=3.0.30,<4" },
 ]
 
