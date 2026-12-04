@@ -853,6 +853,60 @@ async def test_add_to_db_and_query_with_metadata_filters_with_is_empty(
 
 
 @pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
+@pytest.mark.parametrize("use_jsonb", [False, True])
+def test_is_empty_filter_matches_core_semantics(db: None, use_jsonb: bool) -> None:
+    """IS_EMPTY matches a missing key, null, "" and [] but not "[]" or real values."""
+    pg = PGVectorStore.from_params(
+        **PARAMS,  # type: ignore
+        database=TEST_DB,
+        table_name=TEST_TABLE_NAME,
+        schema_name=TEST_SCHEMA_NAME,
+        embed_dim=TEST_EMBED_DIM,
+        use_jsonb=use_jsonb,
+    )
+    metadata_by_id: Dict[str, Dict[str, Any]] = {
+        "missing": {},
+        "none": {"tenant": None},
+        "empty_str": {"tenant": ""},
+        "empty_list": {"tenant": []},
+        "str_brackets": {"tenant": "[]"},
+        "str_value": {"tenant": "acme"},
+        "list_value": {"tenant": ["acme"]},
+        "zero": {"tenant": 0},
+    }
+    pg.add(
+        [
+            TextNode(
+                text=node_id,
+                id_=node_id,
+                embedding=_get_sample_vector(0.5),
+                metadata=metadata,
+            )
+            for node_id, metadata in metadata_by_id.items()
+        ]
+    )
+    q = VectorStoreQuery(
+        query_embedding=_get_sample_vector(0.5),
+        similarity_top_k=20,
+        filters=MetadataFilters(
+            filters=[
+                MetadataFilter(
+                    key="tenant", value=None, operator=FilterOperator.IS_EMPTY
+                )
+            ]
+        ),
+    )
+    res = pg.query(q)
+    assert sorted(n.node_id for n in res.nodes) == [
+        "empty_list",
+        "empty_str",
+        "missing",
+        "none",
+    ]
+    asyncio.run(pg.close())
+
+
+@pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pg_fixture", ["pg", "pg_halfvec"], indirect=True)
 @pytest.mark.parametrize("use_async", [True, False])

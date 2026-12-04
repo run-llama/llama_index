@@ -729,10 +729,11 @@ class PGVectorStore(BasePydanticVectorStore):
                 f"'%{filter_.value}%'"
             )
         elif filter_.operator == FilterOperator.IS_EMPTY:
-            # Where the operator is is_empty, we need to check if the metadata is null
+            # Same definition of empty as the core helper: missing key, JSON null,
+            # "" or []. Cast to jsonb so it works for both json and jsonb columns.
             return text(
-                f"metadata_->>'{filter_.key}' "
-                f"{self._to_postgres_operator(filter_.operator)}"
+                f"COALESCE(metadata_::jsonb->'{filter_.key}', 'null'::jsonb) "
+                "IN ('null'::jsonb, '\"\"'::jsonb, '[]'::jsonb)"
             )
         else:
             # Check if value is a number. If so, cast the metadata value to a float
