@@ -81,6 +81,7 @@ from llama_index.llms.openai.utils import (
     resolve_openai_credentials,
     resolve_tool_choice,
     to_openai_message_dict,
+    to_openai_message_dicts as to_openai_message_dicts,
     update_tool_calls,
     is_json_schema_supported,
     is_chatcomp_api_supported,
