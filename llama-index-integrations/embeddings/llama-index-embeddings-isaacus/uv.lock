@@ -1546,7 +1546,7 @@ wheels = [
 
 [[package]]
 name = "isaacus"
-version = "0.22.1"
+version = "0.23.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -1556,9 +1556,9 @@ dependencies = [
     { name = "sniffio" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/50/b0/ddf19e86e6cc1ef23bb79ad72cb1b8faffc6238d1d21178c490c337e9a69/isaacus-0.22.1.tar.gz", hash = "sha256:8ab61b901b37347b436fb167c112f990b000eecae9cd794c77498f43f04ec86f", size = 140312, upload-time = "2026-08-23T20:38:08.067Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d5/98/635b1cd0a0c175bd2686f523478ac27751682d92ce5d7f8b4cc7679c4539/isaacus-0.23.0.tar.gz", hash = "sha256:6249a413db831aa69fda326740894a427d9c4437a227c4b6b11de424929af762", size = 140396, upload-time = "2026-11-29T06:09:52.907Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c6/03/96661f13bb42cb658f468561d1bcd21f299aef920c042ca28b531f86ae4f/isaacus-0.22.1-py3-none-any.whl", hash = "sha256:b3e655db7b7c94ddb5cdac3232ddacf94a647f35200130f6fbd28d2d772a1709", size = 124348, upload-time = "2026-08-23T20:38:06.809Z" },
+    { url = "https://files.pythonhosted.org/packages/df/24/27b9e5469ad8ae9328ff86a78d3b4a630d064ca7f9780070b4fd5e88c106/isaacus-0.23.0-py3-none-any.whl", hash = "sha256:04ef41aa5a93cd0c2b68556ee3452d0116b32e83223c3bc163320bb1d177f550", size = 124364, upload-time = "2026-11-29T06:09:51.788Z" },
 ]
 
 [[package]]
