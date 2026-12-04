@@ -2068,7 +2068,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-voice-agents-gemini-live"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "." }
 dependencies = [
     { name = "google-genai" },
@@ -2101,7 +2101,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "google-genai", specifier = ">=1.52.0,<3" },
+    { name = "google-genai", specifier = ">=1.52.0,<4" },
     { name = "llama-index-core", directory = "../../../llama-index-core" },
     { name = "pyaudio", specifier = ">=0.2.14,<0.3" },
 ]

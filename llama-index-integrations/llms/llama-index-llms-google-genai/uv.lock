@@ -2013,7 +2013,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-llms-google-genai"
-version = "0.12.1"
+version = "0.12.2"
 source = { editable = "." }
 dependencies = [
     { name = "google-genai" },
@@ -2046,7 +2046,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "google-genai", specifier = ">=1.52.0,<3" },
+    { name = "google-genai", specifier = ">=1.52.0,<4" },
     { name = "llama-index-core", specifier = ">=0.14.5,<0.15" },
     { name = "pillow", specifier = ">=10.2.0" },
 ]
