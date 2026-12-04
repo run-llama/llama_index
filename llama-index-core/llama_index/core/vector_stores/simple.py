@@ -2,12 +2,15 @@
 
 import json
 import logging
+import math
 import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, cast
 
 import fsspec
+import numpy as np
 from dataclasses_json import DataClassJsonMixin
+from llama_index.core.base.embeddings.base import similarity as default_similarity_fn
 from llama_index.core.bridge.pydantic import Field, PrivateAttr
 from llama_index.core.indices.query.embedding_utils import (
     get_top_k_embeddings,
@@ -42,6 +45,21 @@ MMR_MODE = VectorStoreQueryMode.MMR
 
 NAMESPACE_SEP = "__"
 DEFAULT_VECTOR_STORE = "default"
+
+
+def _nan_safe_similarity(embedding1: Any, embedding2: Any) -> float:
+    """
+    Cosine similarity that ranks undefined (NaN) values last.
+
+    The cosine similarity of a zero-length embedding is undefined, so the
+    default similarity function returns NaN. NaN compares false against every
+    number, which makes it win an otherwise ascending/descending sort and lets a
+    stored zero vector outrank a genuine match. Mapping it to -inf keeps the
+    ordering total, so such entries fall to the end of the results.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        similarity = default_similarity_fn(embedding1, embedding2)
+    return -math.inf if math.isnan(similarity) else similarity
 
 
 @dataclass
@@ -281,6 +299,11 @@ class SimpleVectorStore(BasePydanticVectorStore):
                 node_ids.append(node_id)
                 embeddings.append(embedding)
 
+        # A non-positive top-k means "return nothing" (as an SQL ``LIMIT 0``
+        # does for PGVectorStore) rather than "no limit".
+        if query.similarity_top_k is not None and query.similarity_top_k <= 0:
+            return VectorStoreQueryResult(similarities=[], ids=[])
+
         query_embedding = cast(List[float], query.query_embedding)
 
         if query.mode in LEARNER_MODES:
@@ -303,6 +326,7 @@ class SimpleVectorStore(BasePydanticVectorStore):
             top_similarities, top_ids = get_top_k_embeddings(
                 query_embedding,
                 embeddings,
+                similarity_fn=_nan_safe_similarity,
                 similarity_top_k=query.similarity_top_k,
                 embedding_ids=node_ids,
             )

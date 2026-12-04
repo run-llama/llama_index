@@ -1,3 +1,4 @@
+import math
 import unittest
 from pathlib import Path
 from typing import List
@@ -473,6 +474,44 @@ class SimpleVectorStoreTest(unittest.TestCase):
         query = VectorStoreQuery(query_embedding=[1.0, 1.0], similarity_top_k=3)
         result = simple_vector_store.query(query)
         self.assertEqual(result.ids, [_NODE_ID_WEIGHT_3_RANK_C])
+
+    def test_query_with_zero_similarity_top_k_returns_no_results(self) -> None:
+        simple_vector_store = SimpleVectorStore()
+        simple_vector_store.add(_node_embeddings_for_test())
+
+        query = VectorStoreQuery(query_embedding=[1.0, 1.0], similarity_top_k=0)
+        result = simple_vector_store.query(query)
+
+        self.assertEqual(result.ids, [])
+        self.assertEqual(result.similarities, [])
+
+    def test_query_ranks_zero_vector_below_exact_match(self) -> None:
+        zero_node = TextNode(
+            text="zero vector", id_="zero-vector-node", embedding=[0.0, 0.0, 0.0, 0.0]
+        )
+        match_node = TextNode(
+            text="exact match", id_="exact-match-node", embedding=[1.0, 0.0, 0.0, 0.0]
+        )
+
+        simple_vector_store = SimpleVectorStore()
+        simple_vector_store.add([zero_node, match_node])
+
+        query = VectorStoreQuery(
+            query_embedding=[1.0, 0.0, 0.0, 0.0], similarity_top_k=2
+        )
+        result = simple_vector_store.query(query)
+
+        self.assertEqual(result.ids, [match_node.node_id, zero_node.node_id])
+        self.assertEqual(result.similarities[0], 1.0)
+        self.assertTrue(math.isinf(result.similarities[1]))
+
+        # The undefined similarity must not crowd out the exact match either.
+        query = VectorStoreQuery(
+            query_embedding=[1.0, 0.0, 0.0, 0.0], similarity_top_k=1
+        )
+        result = simple_vector_store.query(query)
+
+        self.assertEqual(result.ids, [match_node.node_id])
 
 
 def test_from_persist_dir(persist_dir: str) -> None:
