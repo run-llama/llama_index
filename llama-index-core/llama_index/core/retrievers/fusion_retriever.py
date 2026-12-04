@@ -1,4 +1,5 @@
 import asyncio
+from copy import copy
 from enum import Enum
 from typing import Dict, List, Optional, Tuple, cast
 
@@ -269,7 +270,8 @@ class QueryFusionRetriever(BaseRetriever):
         results = {}
         for query in queries:
             for i, retriever in enumerate(self._retrievers):
-                results[(query.query_str, i)] = retriever.retrieve(query)
+                # A retriever may set its model-specific embedding on the query.
+                results[(query.query_str, i)] = retriever.retrieve(copy(query))
 
         return results
 
