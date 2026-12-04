@@ -27,6 +27,7 @@ from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.llms.google_genai.utils import (
     convert_schema_to_function_declaration,
     create_file_part,
+    create_retry_decorator,
     prepare_chat_params,
     chat_from_gemini_response,
 )
@@ -2478,3 +2479,21 @@ async def test_tool_response_roundtrip_omits_id_for_vertex() -> None:
     # no synthetic id is emitted for Vertex
     assert fn_call.id is None
     assert fn_resp.id is None
+
+
+@pytest.mark.parametrize("transport", ["httpx", "httpx2"])
+def test_retry_on_connect_error(transport: str) -> None:
+    """Connect errors are retried for both google-genai 2.x (httpx) and 3.x (httpx2)."""
+    module = pytest.importorskip(transport)
+    calls = 0
+
+    @create_retry_decorator(max_retries=2, min_seconds=0, max_seconds=0)
+    def flaky() -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise module.ConnectError("connection refused")
+        return "ok"
+
+    assert flaky() == "ok"
+    assert calls == 2
