@@ -17,6 +17,10 @@ from llama_index.core.data_structs.data_structs import IndexDict
 from llama_index.core.embeddings.utils import EmbedType, resolve_embed_model
 from llama_index.core.indices.base import BaseIndex
 from llama_index.core.indices.utils import async_embed_nodes, embed_nodes
+from llama_index.core.node_parser.text.sentence_window import (
+    arefresh_docstore_sentence_windows,
+    refresh_docstore_sentence_windows,
+)
 from llama_index.core.schema import (
     BaseNode,
     ImageNode,
@@ -333,6 +337,8 @@ class VectorStoreIndex(BaseIndex[IndexDict]):
             if vector store does not store text
         """
         self._validate_serializable(nodes)
+        # Rewrite sibling sentence windows when an existing node's text changes.
+        await arefresh_docstore_sentence_windows(self._docstore, updated_nodes=nodes)
 
         with self._callback_manager.as_trace("insert_nodes"):
             await self._async_add_nodes_to_index(
@@ -349,6 +355,8 @@ class VectorStoreIndex(BaseIndex[IndexDict]):
             if vector store does not store text
         """
         self._validate_serializable(nodes)
+        # Rewrite sibling sentence windows when an existing node's text changes.
+        refresh_docstore_sentence_windows(self._docstore, updated_nodes=nodes)
 
         with self._callback_manager.as_trace("insert_nodes"):
             self._insert(nodes, **insert_kwargs)
@@ -370,6 +378,10 @@ class VectorStoreIndex(BaseIndex[IndexDict]):
             node_ids (List[str]): A list of node_ids from the nodes to delete
 
         """
+        # Drop deleted sentences from sibling windows before the nodes are removed.
+        await arefresh_docstore_sentence_windows(
+            self._docstore, removed_node_ids=node_ids
+        )
         # delete nodes from vector store
         await self._vector_store.adelete_nodes(node_ids, **delete_kwargs)
 
@@ -395,6 +407,8 @@ class VectorStoreIndex(BaseIndex[IndexDict]):
             node_ids (List[str]): A list of node_ids from the nodes to delete
 
         """
+        # Drop deleted sentences from sibling windows before the nodes are removed.
+        refresh_docstore_sentence_windows(self._docstore, removed_node_ids=node_ids)
         # delete nodes from vector store
         self._vector_store.delete_nodes(node_ids, **delete_kwargs)
 
