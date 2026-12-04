@@ -33,7 +33,7 @@ requires-python = ">=3.11,<4.0"
 readme = "README.md"
 license = "MIT"
 maintainers = [{name = "ajhofmann"}]
-dependencies = ["llama-index-core>=0.13.0,<0.15"]
+dependencies = ["llama-index-core>=0.13.0,<0.15", "holon-om==0.0.26"]
 
 [tool.codespell]
 check-filenames = true
