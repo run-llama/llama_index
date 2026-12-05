@@ -72,6 +72,10 @@ class RecursiveRetriever(BaseRetriever):
         Deduplicate nodes according to node id.
         Keep the highest-scoring node at the position of the first returned node.
         On equal scores, keep the first returned node.
+        Scores across retrieval paths must be comparable; BM25 and vector
+        retrieval, for example, may use different scoring scales.
+        Results retain first-occurrence order, not global score order. Callers
+        requiring global top-k should rank by score before truncating.
         """
         node_positions: Dict[str, int] = {}
         deduplicate_nodes = []
