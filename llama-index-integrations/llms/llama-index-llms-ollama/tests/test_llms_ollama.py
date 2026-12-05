@@ -1,8 +1,9 @@
 import os
+from typing import Annotated, Any, AsyncIterator
+from unittest.mock import Mock
 
 import pytest
-from ollama import Client
-from typing import Annotated
+from ollama import AsyncClient, Client
 
 from llama_index.core.base.llms.types import ThinkingBlock, TextBlock, ToolCallBlock
 from llama_index.core.base.llms.base import BaseLLM
@@ -46,6 +47,64 @@ def generate_song(
 
 
 tool = FunctionTool.from_defaults(fn=generate_song)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["chat", "stream_chat", "achat", "astream_chat"])
+async def test_chat_with_tools_forwards_request_controls(mode: str) -> None:
+    response = {"message": {"role": "assistant", "content": "patch"}}
+    client_mock = Mock(spec=Client)
+    async_client_mock = Mock(spec=AsyncClient)
+    client_mock.chat.return_value = (
+        iter([response]) if mode == "stream_chat" else response
+    )
+
+    async def chunks() -> AsyncIterator[dict[str, Any]]:
+        yield response
+
+    async_client_mock.chat.return_value = (
+        chunks() if mode == "astream_chat" else response
+    )
+    llm = Ollama(
+        model="local-coder",
+        context_window=4096,
+        thinking="high",
+        client=client_mock,
+        async_client=async_client_mock,
+    )
+    schema = {"type": "object", "properties": {"patch": {"type": "string"}}}
+    kwargs = {"user_msg": "Generate a patch.", "think": "low", "format": schema}
+    if mode == "chat":
+        llm.chat_with_tools([tool], **kwargs)
+    elif mode == "stream_chat":
+        list(llm.stream_chat_with_tools([tool], **kwargs))
+    elif mode == "achat":
+        await llm.achat_with_tools([tool], **kwargs)
+    else:
+        stream = await llm.astream_chat_with_tools([tool], **kwargs)
+        async for _ in stream:
+            pass
+    mock = async_client_mock if mode.startswith("a") else client_mock
+    mock.chat.assert_called_once()
+    assert mock.chat.call_args.kwargs["think"] == "low"
+    assert mock.chat.call_args.kwargs["format"] == schema
+    assert mock.chat.call_args.kwargs["tools"] == [
+        tool.metadata.to_openai_tool(skip_length_check=True)
+    ]
+
+
+def test_prepare_chat_with_tools_keeps_caller_history_unchanged() -> None:
+    llm = Ollama(model="local-coder", context_window=4096)
+    history = [ChatMessage(role="user", content="Original task")]
+    for request in ("First request", "Second request"):
+        params = llm._prepare_chat_with_tools(
+            [tool], user_msg=request, chat_history=history
+        )
+        assert history == [ChatMessage(role="user", content="Original task")]
+        assert [message.content for message in params["messages"]] == [
+            "Original task",
+            request,
+        ]
 
 
 def test_embedding_class() -> None:

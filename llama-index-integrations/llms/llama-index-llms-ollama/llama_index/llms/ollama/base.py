@@ -334,6 +334,7 @@ class Ollama(FunctionCallingLLM):
         tool_required: bool = False,  # not yet supported https://github.com/ollama/ollama/blob/main/docs/openai.md#supported-request-fields
         **kwargs: Any,
     ) -> Dict[str, Any]:
+        """Forward chat options while leaving caller-owned history unchanged."""
         tool_specs = [
             tool.metadata.to_openai_tool(skip_length_check=True) for tool in tools
         ]
@@ -341,11 +342,12 @@ class Ollama(FunctionCallingLLM):
         if isinstance(user_msg, str):
             user_msg = ChatMessage(role=MessageRole.USER, content=user_msg)
 
-        messages = chat_history or []
+        messages = list(chat_history) if chat_history is not None else []
         if user_msg:
             messages.append(user_msg)
 
         return {
+            **kwargs,
             "messages": messages,
             "tools": tool_specs or None,
         }
