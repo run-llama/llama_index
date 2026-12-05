@@ -33,3 +33,30 @@ def test_excel_reader_renders_blank_nullable_integer_cells(
     read_excel.assert_called_once_with(path, sheet_name, **config)
     rows = ["item: Apples, units: 3", "item: Pears, units: "]
     assert [doc.text for doc in docs] == (["\n".join(rows)] if concat_rows else rows)
+
+
+def test_excel_reader_renders_blank_arrow_integer_cells(tmp_path: Path) -> None:
+    pytest.importorskip("openpyxl")
+    pytest.importorskip("pyarrow")
+    path = tmp_path / "inventory.xlsx"
+    pd.DataFrame({"item": ["Apples", "Pears"], "units": [3, None]}).to_excel(
+        path, index=False, engine="openpyxl"
+    )
+
+    reader = base.PandasExcelReader(pandas_config={"dtype_backend": "pyarrow"})
+
+    assert [doc.text for doc in reader.load_data(path)] == [
+        "item: Apples, units: 3\nitem: Pears, units: "
+    ]
+
+
+def test_excel_reader_propagates_unrelated_fill_value_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = pd.DataFrame({"item": ["Apples"]})
+    monkeypatch.setattr(frame, "fillna", Mock(side_effect=ValueError("invalid fill")))
+    monkeypatch.setattr(base, "importlib", Mock())
+    monkeypatch.setattr(base.pd, "read_excel", Mock(return_value=frame))
+
+    with pytest.raises(ValueError, match="invalid fill"):
+        base.PandasExcelReader(sheet_name=0).load_data(Path("inventory.xlsx"))

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from fsspec import AbstractFileSystem
 import importlib
+import sys
 
 import pandas as pd
 from llama_index.core.readers.base import BaseReader
@@ -201,8 +202,12 @@ class PandasExcelReader(BaseReader):
         for df in sheets:
             try:
                 df = df.fillna("")
-            except (TypeError, ValueError):
-                # Some pandas dtypes, such as nullable integers, reject string fills.
+            except (TypeError, ValueError) as exc:
+                if isinstance(exc, ValueError):
+                    # Arrow-backed columns can reject the fill with ArrowInvalid.
+                    pyarrow = sys.modules.get("pyarrow")
+                    if pyarrow is None or not isinstance(exc, pyarrow.ArrowInvalid):
+                        raise
                 df = df.astype(object).where(df.notna(), "")
 
             headers = df.columns.tolist()
