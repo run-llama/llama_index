@@ -1,4 +1,6 @@
 import asyncio
+import json
+import sqlite3
 from typing import Any, Dict, Generator, List, Union, Optional
 from unittest.mock import MagicMock, AsyncMock
 
@@ -19,6 +21,7 @@ from llama_index.core.vector_stores.types import (
     VectorStoreQueryMode,
     VectorStoreQueryResult,
 )
+from llama_index.core.vector_stores.utils import build_metadata_filter_fn
 from llama_index.vector_stores.postgres import PGVectorStore
 from llama_index.vector_stores.postgres.base import (
     DBEmbeddingRow,
@@ -850,6 +853,68 @@ async def test_add_to_db_and_query_with_metadata_filters_with_is_empty(
     assert res.nodes
     # All nodes should match since none have the nonexistent_key
     assert len(res.nodes) == len(node_embeddings)
+
+
+def test_build_filter_clause_is_empty_matches_empty_values() -> None:
+    """
+    IS_EMPTY must match a missing key, JSON null, "" and [] — not just NULL.
+
+    No live DB is needed: the clause is built from the filter alone.
+    Regression test for #24700.
+    """
+    store = PGVectorStore()
+    clause = store._build_filter_clause(
+        MetadataFilter(key="tenant", value=None, operator=FilterOperator.IS_EMPTY)
+    )
+    assert str(clause) == (
+        "(metadata_->>'tenant' IS NULL "
+        "OR metadata_->>'tenant' = '' "
+        "OR metadata_->>'tenant' = '[]')"
+    )
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        ({}, True),  # missing key
+        ({"tenant": None}, True),  # JSON null
+        ({"tenant": ""}, True),
+        ({"tenant": []}, True),
+        ({"tenant": ["a"]}, False),
+        ({"tenant": " "}, False),
+        ({"tenant": 0}, False),
+        ({"tenant": False}, False),
+    ],
+)
+def test_is_empty_clause_agrees_with_core_helper(
+    metadata: Dict[str, Any], expected: bool
+) -> None:
+    """
+    The IS_EMPTY SQL predicate must classify values like the core helper.
+
+    The predicate is evaluated with SQLite's json_extract, which extracts a
+    JSON value as text the same way PostgreSQL's `->>` does for these cases.
+    """
+    core_fn = build_metadata_filter_fn(
+        lambda _: metadata,
+        MetadataFilters(
+            filters=[
+                MetadataFilter(
+                    key="tenant", value=None, operator=FilterOperator.IS_EMPTY
+                )
+            ]
+        ),
+    )
+    assert core_fn("node") is expected
+
+    conn = sqlite3.connect(":memory:")
+    row = conn.execute(
+        "SELECT (json_extract(?, '$.tenant') IS NULL "
+        "OR json_extract(?, '$.tenant') = '' "
+        "OR json_extract(?, '$.tenant') = '[]')",
+        (json.dumps(metadata), json.dumps(metadata), json.dumps(metadata)),
+    ).fetchone()
+    assert bool(row[0]) is expected
 
 
 @pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
