@@ -1,8 +1,9 @@
 import os
+from typing import Annotated, Any, AsyncIterator
+from unittest.mock import Mock
 
 import pytest
-from ollama import Client
-from typing import Annotated
+from ollama import AsyncClient, Client
 
 from llama_index.core.base.llms.types import ThinkingBlock, TextBlock, ToolCallBlock
 from llama_index.core.base.llms.base import BaseLLM
@@ -46,6 +47,71 @@ def generate_song(
 
 
 tool = FunctionTool.from_defaults(fn=generate_song)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content", [None, ""])
+@pytest.mark.parametrize("is_async", [False, True])
+async def test_stream_preserves_non_text_chunks(
+    content: str | None, is_async: bool
+) -> None:
+    responses = [
+        {
+            "message": {
+                "role": "assistant",
+                "content": content,
+                "thinking": "Check the patch",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "check_patch",
+                            "arguments": {"patch": "diff"},
+                        }
+                    }
+                ],
+            },
+        },
+        {
+            "message": {"role": "assistant", "content": content},
+            "prompt_eval_count": 12,
+            "eval_count": 3,
+            "done": True,
+        },
+    ]
+    client_mock = Mock(spec=Client)
+    async_client_mock = Mock(spec=AsyncClient)
+    client_mock.chat.return_value = iter(responses)
+
+    async def chunks() -> AsyncIterator[dict[str, Any]]:
+        for response in responses:
+            yield response
+
+    async_client_mock.chat.return_value = chunks()
+    llm = Ollama(
+        model="local-coder",
+        context_window=4096,
+        client=client_mock,
+        async_client=async_client_mock,
+    )
+    messages = [ChatMessage(role="user", content="Validate the patch")]
+    if is_async:
+        results = [response async for response in await llm.astream_chat(messages)]
+    else:
+        results = list(llm.stream_chat(messages))
+    assert len(results) == 2
+    assert all(response.delta == "" for response in results)
+    assert results[0].additional_kwargs["thinking_delta"] == "Check the patch"
+    assert isinstance(results[-1].message.blocks[0], ThinkingBlock)
+    assert results[-1].message.blocks[0].content == "Check the patch"
+    calls = llm.get_tool_calls_from_response(results[-1])
+    assert [(call.tool_name, call.tool_kwargs) for call in calls] == [
+        ("check_patch", {"patch": "diff"})
+    ]
+    assert results[-1].raw["usage"] == {
+        "prompt_tokens": 12,
+        "completion_tokens": 3,
+        "total_tokens": 15,
+    }
 
 
 def test_embedding_class() -> None:
