@@ -26,14 +26,15 @@ you prefer. Override the endpoint with `SARVAM_API_BASE` or `api_base`.
 
 ## Models
 
-| Model                       |   Context | Reasoning                      | Vision |
-| --------------------------- | --------: | ------------------------------ | ------ |
-| `sarvam-105b`               |   128,000 | on by default, `none` disables | no     |
-| `sarvam-105b-conversations` |    32,000 | no                             | no     |
-| `glm5.3`                    | 1,048,576 | low / high                     | no     |
-| `glm5.3-flash`              | 1,048,576 | low / high                     | yes    |
-| `gemma4`                    |   262,144 | off by default, can enable     | yes    |
-| `deepseekv4.1-flash-1017`   | 1,048,576 | none / low / high / max        | yes    |
+| Model                                 |   Context | Reasoning                      | Vision |
+| ------------------------------------- | --------: | ------------------------------ | ------ |
+| `sarvam-105b`                         |   128,000 | on by default, `none` disables | no     |
+| `sarvam-105b-conversations`           |    32,000 | no                             | no     |
+| `glm5.3`                              | 1,048,576 | low / high / max               | no     |
+| `glm5.3-flash`                        | 1,048,576 | low / high / max               | yes    |
+| `gemma4`                              |   262,144 | off by default, can enable     | yes    |
+| `deepseekv4.1-flash-1017`             | 1,048,576 | none / low / high / max        | yes    |
+| `deepseekv4.1-flash-1017-interactive` | 1,048,576 | none / low / high / max        | yes    |
 
 ## Reasoning
 
