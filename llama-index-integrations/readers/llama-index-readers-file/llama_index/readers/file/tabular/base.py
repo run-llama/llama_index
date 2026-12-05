@@ -196,21 +196,18 @@ class PandasExcelReader(BaseReader):
         else:
             dfs = pd.read_excel(file, self._sheet_name, **self._pandas_config)
 
+        sheets = [dfs] if isinstance(dfs, pd.DataFrame) else dfs.values()
         documents = []
+        for df in sheets:
+            try:
+                df = df.fillna("")
+            except (TypeError, ValueError):
+                # Some pandas dtypes, such as nullable integers, reject string fills.
+                df = df.astype(object).where(df.notna(), "")
 
-        # Handle the case where only a single DataFrame is returned
-        if isinstance(dfs, pd.DataFrame):
-            df = dfs.fillna("")
-            # Get the headers/column names
             headers = df.columns.tolist()
-
-            # Convert the DataFrame into a list of rows formatted with header names
             text_list = []
-
-            # Start from index 0 to include all data rows
-            # The header is already in 'headers', not in the data rows
             for _, row in df.iterrows():
-                # Format each row as "header1: value1, header2: value2, ..."
                 formatted_row = self._field_separator.join(
                     [
                         f"{header}{self._key_value_separator}{row[header]!s}"
@@ -230,32 +227,5 @@ class PandasExcelReader(BaseReader):
                         for text in text_list
                     ]
                 )
-        else:
-            # Handle multiple sheets
-            for df in dfs.values():
-                df = df.fillna("")
-                headers = df.columns.tolist()
-
-                text_list = []
-                for _, row in df.iterrows():
-                    formatted_row = self._field_separator.join(
-                        [
-                            f"{header}{self._key_value_separator}{row[header]!s}"
-                            for header in headers
-                        ]
-                    )
-                    text_list.append(formatted_row)
-
-                if self._concat_rows:
-                    documents.append(
-                        Document(text="\n".join(text_list), metadata=extra_info or {})
-                    )
-                else:
-                    documents.extend(
-                        [
-                            Document(text=text, metadata=extra_info or {})
-                            for text in text_list
-                        ]
-                    )
 
         return documents
