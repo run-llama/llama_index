@@ -80,7 +80,7 @@ The threshold cutoff can be specified instead, which uses a raw similarity cutof
 from llama_index.core.postprocessor import SentenceEmbeddingOptimizer
 
 postprocessor = SentenceEmbeddingOptimizer(
-    embed_model=service_context.embed_model,
+    embed_model=embed_model,
     percentile_cutoff=0.5,
     # threshold_cutoff=0.7
 )
@@ -146,12 +146,12 @@ Uses a LLM to re-order nodes by asking the LLM to return the relevant documents 
 ```python
 from llama_index.core.postprocessor import LLMRerank
 
-postprocessor = LLMRerank(top_n=2, service_context=service_context)
+postprocessor = LLMRerank(top_n=2, llm=llm)
 
 postprocessor.postprocess_nodes(nodes)
 ```
 
-Full notebook guide is available [her for Gatsby](/python/examples/node_postprocessor/llmreranker-gatsby) and [here for Lyft 10K documents](/python/examples/node_postprocessor/llmreranker-lyft-10k).
+Full notebook guide is available [here for Gatsby](/python/examples/node_postprocessor/llmreranker-gatsby) and [here for Lyft 10K documents](/python/examples/node_postprocessor/llmreranker-lyft-10k).
 
 ## JinaRerank
 
@@ -197,7 +197,7 @@ This postprocessor returns the top K nodes after sorting by date and removing ol
 from llama_index.core.postprocessor import EmbeddingRecencyPostprocessor
 
 postprocessor = EmbeddingRecencyPostprocessor(
-    service_context=service_context, date_key="date", similarity_cutoff=0.7
+    embed_model=embed_model, date_key="date", similarity_cutoff=0.7
 )
 
 postprocessor.postprocess_nodes(nodes)
@@ -229,7 +229,7 @@ The PII (Personal Identifiable Information) postprocessor removes information th
 from llama_index.core.postprocessor import PIINodePostprocessor
 
 postprocessor = PIINodePostprocessor(
-    service_context=service_context  # this should be setup with an LLM you trust
+    llm=llm  # this should be an LLM you trust
 )
 
 postprocessor.postprocess_nodes(nodes)
@@ -278,8 +278,8 @@ from llama_index.core.postprocessor import AutoPrevNextNodePostprocessor
 
 postprocessor = AutoPrevNextNodePostprocessor(
     docstore=index.docstore,
-    service_context=service_context,
-    num_nodes=1,  # number of nodes to fetch when looking forwards or backwards)
+    llm=llm,
+    num_nodes=1,  # number of nodes to fetch when looking forwards or backwards
 )
 postprocessor.postprocess_nodes(nodes)
 ```
