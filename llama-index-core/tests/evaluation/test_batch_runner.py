@@ -1,11 +1,17 @@
+import asyncio
 from typing import Any, Optional, Sequence
+from unittest.mock import Mock
 
+import pytest
+from tenacity import stop_after_attempt
+
+from llama_index.core.base.base_query_engine import BaseQueryEngine
 from llama_index.core.base.response.schema import Response
 from llama_index.core.evaluation import BaseEvaluator
+from llama_index.core.evaluation import batch_runner
+from llama_index.core.evaluation.batch_runner import BatchEvalRunner
 from llama_index.core.evaluation.base import EvaluationResult
 from llama_index.core.prompts.mixin import PromptDictType
-
-from llama_index.core.evaluation.batch_runner import BatchEvalRunner
 
 
 class MockEvaluator(BaseEvaluator):
@@ -119,3 +125,64 @@ def test_batch_runner() -> None:
     assert get_eval_results("evaluator2", results) == 1.0
     assert get_eval_results("evaluator1", results) == 0.5
     assert get_eval_results("evaluator2", results) == 1.0
+
+
+@pytest.mark.parametrize(
+    "method_name",
+    ["aevaluate_response_strs", "aevaluate_responses", "aevaluate_queries"],
+)
+def test_batch_runner_reuse_across_event_loops(
+    method_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Surface semaphore errors immediately rather than retrying the failed worker.
+    for worker in (
+        batch_runner.eval_worker,
+        batch_runner.eval_response_worker,
+        batch_runner.response_worker,
+    ):
+        monkeypatch.setattr(worker.retry, "stop", stop_after_attempt(1))
+
+    evaluator = MockEvaluator()
+    evaluate = evaluator.aevaluate
+    active_evaluators = 0
+    peak_evaluators = 0
+
+    async def evaluate_with_contention(*args: Any, **kwargs: Any) -> EvaluationResult:
+        nonlocal active_evaluators, peak_evaluators
+        active_evaluators += 1
+        peak_evaluators = max(peak_evaluators, active_evaluators)
+        try:
+            await asyncio.sleep(0)
+            return await evaluate(*args, **kwargs)
+        finally:
+            active_evaluators -= 1
+
+    monkeypatch.setattr(evaluator, "aevaluate", evaluate_with_contention)
+
+    async def aquery(query: str) -> Response:
+        await asyncio.sleep(0)
+        return Response(response=query)
+
+    query_engine = Mock(spec=BaseQueryEngine)
+    query_engine.aquery.side_effect = aquery
+    texts = ["one", "two", "three"]
+    runner = BatchEvalRunner(evaluators={"evaluator": evaluator}, workers=2)
+    run_batch = getattr(runner, method_name)
+    batch_kwargs = {
+        "aevaluate_response_strs": {"response_strs": texts},
+        "aevaluate_responses": {"responses": [Response(response=t) for t in texts]},
+        "aevaluate_queries": {"query_engine": query_engine, "queries": texts},
+    }[method_name]
+
+    async def run_overlapping_batches() -> None:
+        nonlocal peak_evaluators
+        peak_evaluators = 0
+        batches = await asyncio.gather(
+            run_batch(**batch_kwargs), run_batch(**batch_kwargs)
+        )
+        for batch in batches:
+            assert [item.response for item in batch["evaluator"]] == texts
+        assert peak_evaluators == 2
+
+    asyncio.run(run_overlapping_batches())
+    asyncio.run(run_overlapping_batches())

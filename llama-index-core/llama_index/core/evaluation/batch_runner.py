@@ -1,6 +1,9 @@
 import asyncio
-from tenacity import retry, stop_after_attempt, wait_exponential
+from threading import Lock
 from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
+from weakref import WeakValueDictionary
+
+from tenacity import retry, stop_after_attempt, wait_exponential
 
 from llama_index.core.async_utils import asyncio_module, asyncio_run
 from llama_index.core.base.base_query_engine import BaseQueryEngine
@@ -78,7 +81,7 @@ class BatchEvalRunner:
 
     Args:
         evaluators (Dict[str, BaseEvaluator]): Dictionary of evaluators.
-        workers (int): Number of workers to use for parallelization.
+        workers (int): Maximum concurrent workers per event loop.
             Defaults to 2.
         show_progress (bool): Whether to show progress bars. Defaults to False.
 
@@ -90,11 +93,27 @@ class BatchEvalRunner:
         workers: int = 2,
         show_progress: bool = False,
     ):
+        if workers < 0:
+            raise ValueError("Semaphore initial value must be >= 0")
+
         self.evaluators = evaluators
         self.workers = workers
-        self.semaphore = asyncio.Semaphore(self.workers)
+        # Active batches hold the semaphore without keeping idle event loops alive.
+        self._semaphores: WeakValueDictionary[
+            asyncio.AbstractEventLoop, asyncio.Semaphore
+        ] = WeakValueDictionary()
+        self._semaphores_lock = Lock()
         self.show_progress = show_progress
         self.asyncio_mod = asyncio_module(show_progress=self.show_progress)
+
+    def _get_semaphore(self) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        with self._semaphores_lock:
+            semaphore = self._semaphores.get(loop)
+            if semaphore is None:
+                semaphore = asyncio.Semaphore(self.workers)
+                self._semaphores[loop] = semaphore
+        return semaphore
 
     def _format_results(
         self, results: List[Tuple[str, EvaluationResult]]
@@ -228,6 +247,7 @@ class BatchEvalRunner:
         )
 
         # run evaluations
+        semaphore = self._get_semaphore()
         eval_jobs = []
         for idx, query in enumerate(cast(List[str], queries)):
             response_str = cast(List, response_strs)[idx]
@@ -244,7 +264,7 @@ class BatchEvalRunner:
                 eval_kwargs = self._get_eval_kwargs(kwargs, idx)
                 eval_jobs.append(
                     eval_worker(
-                        self.semaphore,
+                        semaphore,
                         evaluator,
                         name,
                         query=query,
@@ -288,6 +308,7 @@ class BatchEvalRunner:
         )
 
         # run evaluations
+        semaphore = self._get_semaphore()
         eval_jobs = []
         for idx, query in enumerate(cast(List[str], queries)):
             response = cast(List, responses)[idx]
@@ -303,7 +324,7 @@ class BatchEvalRunner:
                 eval_kwargs = self._get_eval_kwargs(kwargs, idx)
                 eval_jobs.append(
                     eval_response_worker(
-                        self.semaphore,
+                        semaphore,
                         evaluator,
                         name,
                         query=query,
@@ -336,9 +357,10 @@ class BatchEvalRunner:
             raise ValueError("`queries` must be provided")
 
         # gather responses
+        semaphore = self._get_semaphore()
         response_jobs = []
         for query in queries:
-            response_jobs.append(response_worker(self.semaphore, query_engine, query))
+            response_jobs.append(response_worker(semaphore, query_engine, query))
         responses = await self.asyncio_mod.gather(*response_jobs)
 
         return await self.aevaluate_responses(
