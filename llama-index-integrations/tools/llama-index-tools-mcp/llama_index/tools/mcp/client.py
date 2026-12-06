@@ -65,6 +65,26 @@ def enable_sse(command_or_url: str) -> bool:
     return False
 
 
+async def _list_all_pages(client: Any, method: str, items_field: str) -> Any:
+    """Follow next_cursor on the same connection and return the first page with all items."""
+    list_method = getattr(client, method)
+    first = page = await list_method()
+    items = list(getattr(first, items_field))
+    seen_cursors = set()
+    # A missing next_cursor marks the last page; stop on a repeated cursor too.
+    while page.next_cursor and page.next_cursor not in seen_cursors:
+        cursor = page.next_cursor
+        seen_cursors.add(cursor)
+        if isinstance(client, ClientSession):
+            params = types.PaginatedRequestParams(cursor=cursor)
+            page = await list_method(params=params)
+        else:
+            # mcp.client.Client takes the cursor directly
+            page = await list_method(cursor=cursor)
+        items.extend(getattr(page, items_field))
+    return first.model_copy(update={items_field: items, "next_cursor": None})
+
+
 class DefaultInMemoryTokenStorage(TokenStorage):
     """
     Simple in-memory token storage implementation for OAuth authentication.
@@ -335,12 +355,14 @@ class BasicMCPClient(ClientSession):
     async def list_resources(self) -> types.ListToolsResult:
         """List all available resources on the MCP server."""
         async with self._run_session() as session:
-            return await session.list_resources()
+            return await _list_all_pages(session, "list_resources", "resources")
 
     async def list_resource_templates(self) -> types.ListToolsResult:
         """List all dynamic available resources on the MCP server."""
         async with self._run_session() as session:
-            return await session.list_resource_templates()
+            return await _list_all_pages(
+                session, "list_resource_templates", "resource_templates"
+            )
 
     async def read_resource(self, resource_uri: AnyUrl) -> types.ReadResourceResult:
         """

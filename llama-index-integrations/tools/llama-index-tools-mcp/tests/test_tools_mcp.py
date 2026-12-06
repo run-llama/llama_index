@@ -1,7 +1,12 @@
 import os
+from contextlib import asynccontextmanager
 from typing import Literal, get_args
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
+from mcp import types
+from mcp.client.client import Client
+from mcp.client.session import ClientSession
 
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 from llama_index.tools.mcp import (
@@ -777,3 +782,89 @@ async def test_aget_tools_from_mcp_url_propagates_combined_params(
     # Verify merged params
     assert add_tool.partial_params == {"a": 1.0, "user_id": "global", "b": 2.0}
     assert update_user_tool.partial_params == {"a": 1.0, "user_id": "global"}
+
+
+def _resource_session(spec: type = ClientSession) -> MagicMock:
+    """A session whose resources/list and resources/templates/list answer in two pages."""
+    session = MagicMock(spec=spec)
+    session.list_tools = AsyncMock(return_value=types.ListToolsResult(tools=[]))
+    session.list_resources = AsyncMock(
+        side_effect=[
+            types.ListResourcesResult(
+                resources=[types.Resource(uri="lab://first", name="first_resource")],
+                next_cursor="page2",
+            ),
+            types.ListResourcesResult(
+                resources=[types.Resource(uri="lab://second", name="second_resource")]
+            ),
+        ]
+    )
+    session.list_resource_templates = AsyncMock(
+        side_effect=[
+            types.ListResourceTemplatesResult(
+                resource_templates=[
+                    types.ResourceTemplate(
+                        uri_template="lab://first/{id}", name="first_template"
+                    )
+                ],
+                next_cursor="page2",
+            ),
+            types.ListResourceTemplatesResult(
+                resource_templates=[
+                    types.ResourceTemplate(
+                        uri_template="lab://second/{id}", name="second_template"
+                    )
+                ]
+            ),
+        ]
+    )
+    return session
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", ["basic", "session", "sdk_client"])
+async def test_resources_from_all_pages(client_type: str, mocker) -> None:
+    session = _resource_session(
+        Client if client_type == "sdk_client" else ClientSession
+    )
+    client = session
+    if client_type == "basic":
+        client = BasicMCPClient("unused")
+
+        @asynccontextmanager
+        async def run_session():
+            yield session
+
+        mocker.patch.object(client, "_run_session", side_effect=run_session)
+
+    tools = await McpToolSpec(client, include_resources=True).to_tool_list_async()
+
+    assert [tool.metadata.name for tool in tools] == [
+        "first_resource",
+        "second_resource",
+        "first_template",
+        "second_template",
+    ]
+    if client_type == "sdk_client":
+        page2 = call(cursor="page2")
+    else:
+        page2 = call(params=types.PaginatedRequestParams(cursor="page2"))
+    assert session.list_resources.await_args_list == [call(), page2]
+    assert session.list_resource_templates.await_args_list == [call(), page2]
+    if client_type == "basic":
+        # one session each for tools, resources and templates: cursors stay in their session
+        assert client._run_session.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_resource_pagination_stops_on_repeated_cursor() -> None:
+    session = MagicMock(spec=ClientSession)
+    session.list_resources = AsyncMock(
+        return_value=types.ListResourcesResult(resources=[], next_cursor="same")
+    )
+    session.list_resource_templates = AsyncMock(
+        return_value=types.ListResourceTemplatesResult(resource_templates=[])
+    )
+
+    assert await McpToolSpec(session).fetch_resources() == []
+    assert session.list_resources.await_count == 2
