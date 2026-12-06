@@ -58,6 +58,7 @@ def test_call_tool_supports_positional_only_function_tool() -> None:
 
     assert output.raw_output == "LlamaIndex"
 
+
 class AsyncLookup:
     async def __call__(self, query: str) -> str:
         return f"found: {query}"
