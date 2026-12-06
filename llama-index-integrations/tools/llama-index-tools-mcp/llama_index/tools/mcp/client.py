@@ -96,13 +96,39 @@ class DefaultInMemoryTokenStorage(TokenStorage):
 
 
 def _single_exception(group: BaseExceptionGroup) -> BaseException:
-    """Return the only leaf exception of a nested group, or the group itself."""
-    while len(group.exceptions) == 1:
-        inner = group.exceptions[0]
-        if not isinstance(inner, BaseExceptionGroup):
+    """Return the only leaf exception of a nested group, or the group itself.
+
+    When a task group cancels sibling tasks after one fails, the group often
+    contains [RealError, CancelledError, CancelledError]. Filter out the
+    secondary CancelledError leaves so the user sees the real cause.
+    """
+    import asyncio
+
+    while True:
+        # Filter out CancelledError leaves if other exceptions remain
+        non_cancelled = [
+            e
+            for e in group.exceptions
+            if not isinstance(e, (asyncio.CancelledError, type(None)))
+        ]
+        if non_cancelled and len(non_cancelled) < len(group.exceptions):
+            if len(non_cancelled) == 1:
+                inner = non_cancelled[0]
+                if isinstance(inner, BaseExceptionGroup):
+                    group = inner
+                    continue
+                return inner
+            # Multiple non-cancelled exceptions: return a filtered group
+            return group.derive(non_cancelled)
+
+        # No CancelledError filtering applied; use original logic
+        if len(group.exceptions) == 1:
+            inner = group.exceptions[0]
+            if isinstance(inner, BaseExceptionGroup):
+                group = inner
+                continue
             return inner
-        group = inner
-    return group
+        return group
 
 
 class BasicMCPClient(ClientSession):
