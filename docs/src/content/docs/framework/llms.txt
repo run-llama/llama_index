@@ -79,7 +79,7 @@ To get started with LlamaIndex:
 - [Core Concepts](https://github.com/run-llama/llama_index/blob/main/docs/src/content/docs/framework/getting_started/concepts.mdx) - Fundamental LlamaIndex concepts and architecture
 - [Starter Example](https://github.com/run-llama/llama_index/blob/main/docs/src/content/docs/framework/getting_started/starter_example.mdx) - Basic agent implementation walkthrough
 - [Local Deployment Example](https://github.com/run-llama/llama_index/blob/main/docs/src/content/docs/framework/getting_started/starter_example_local.mdx) - Running LlamaIndex locally with open-source models
-- [Customization Guide](https://github.com/run-llama/llama_index/blob/main/docs/src/content/docs/framework/getting_started/customization.mdx) - Tailoring LlamaIndex to your needs
+- [FAQ](https://github.com/run-llama/llama_index/blob/main/docs/src/content/docs/framework/getting_started/faq.mdx) - Common ways to customize the starter example for your use case
 
 ### Core Module Guides
 - [Loading Data](https://github.com/run-llama/llama_index/tree/main/docs/src/content/docs/framework/module_guides/loading) - Data connectors and ingestion strategies
