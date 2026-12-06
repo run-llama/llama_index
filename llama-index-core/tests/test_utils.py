@@ -210,6 +210,59 @@ def test_retry_on_conditional_exceptions() -> None:
     assert call_count == 1
 
 
+def test_retry_on_subclass_conditional_exception() -> None:
+    """Make sure check_fn is applied to exception subclasses."""
+
+    class ParentError(Exception):
+        pass
+
+    class ChildError(ParentError):
+        pass
+
+    attempts = {"count": 0}
+
+    def flaky() -> None:
+        attempts["count"] += 1
+        raise ChildError("child error")
+
+    with pytest.raises(ChildError):
+        retry_on_exceptions_with_backoff(
+            flaky,
+            [ErrorToRetry(ParentError, lambda e: False)],
+            max_tries=3,
+            min_backoff_secs=0.0,
+        )
+
+    assert attempts["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_aretry_on_subclass_conditional_exception() -> None:
+    """Make sure async check_fn is applied to exception subclasses."""
+
+    class ParentError(Exception):
+        pass
+
+    class ChildError(ParentError):
+        pass
+
+    attempts = {"count": 0}
+
+    async def flaky() -> None:
+        attempts["count"] += 1
+        raise ChildError("child error")
+
+    with pytest.raises(ChildError):
+        await aretry_on_exceptions_with_backoff(
+            flaky,
+            [ErrorToRetry(ParentError, lambda e: False)],
+            max_tries=3,
+            min_backoff_secs=0.0,
+        )
+
+    assert attempts["count"] == 1
+
+
 def test_iter_batch() -> None:
     """Check iter_batch works as expected on regular, lazy and empty sequences."""
     lst = list(range(6))

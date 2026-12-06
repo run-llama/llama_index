@@ -277,7 +277,10 @@ def retry_on_exceptions_with_backoff(
             tries += 1
             if tries >= max_tries:
                 raise
-            check_fn = error_checks.get(e.__class__)
+            check_fn = next(
+                (error_checks[cls] for cls in type(e).__mro__ if cls in error_checks),
+                None,
+            )
             if check_fn and not check_fn(e):
                 raise
             time.sleep(backoff_secs)
@@ -325,7 +328,11 @@ async def aretry_on_exceptions_with_backoff(
             tries += 1
             if tries >= max_tries:
                 raise
-            check_fn = error_checks.get(e.__class__)
+            check_fn = next(
+                (error_checks[cls] for cls in type(e).__mro__ if cls in error_checks),
+                None,
+            )
+
             if check_fn and not check_fn(e):
                 raise
             await asyncio.sleep(backoff_secs)
