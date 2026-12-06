@@ -174,6 +174,11 @@ class PandasExcelReader(BaseReader):
         self._key_value_separator = key_value_separator
         self._pandas_config = pandas_config
 
+    @staticmethod
+    def _format_cell(value: Any) -> str:
+        """Render a cell as text, with missing markers (NaN, NA, None) as ''."""
+        return "" if pd.isna(value) else str(value)
+
     def load_data(
         self,
         file: Path,
@@ -200,7 +205,7 @@ class PandasExcelReader(BaseReader):
 
         # Handle the case where only a single DataFrame is returned
         if isinstance(dfs, pd.DataFrame):
-            df = dfs.fillna("")
+            df = dfs
             # Get the headers/column names
             headers = df.columns.tolist()
 
@@ -213,7 +218,7 @@ class PandasExcelReader(BaseReader):
                 # Format each row as "header1: value1, header2: value2, ..."
                 formatted_row = self._field_separator.join(
                     [
-                        f"{header}{self._key_value_separator}{row[header]!s}"
+                        f"{header}{self._key_value_separator}{self._format_cell(row[header])}"
                         for header in headers
                     ]
                 )
@@ -233,14 +238,13 @@ class PandasExcelReader(BaseReader):
         else:
             # Handle multiple sheets
             for df in dfs.values():
-                df = df.fillna("")
                 headers = df.columns.tolist()
 
                 text_list = []
                 for _, row in df.iterrows():
                     formatted_row = self._field_separator.join(
                         [
-                            f"{header}{self._key_value_separator}{row[header]!s}"
+                            f"{header}{self._key_value_separator}{self._format_cell(row[header])}"
                             for header in headers
                         ]
                     )
