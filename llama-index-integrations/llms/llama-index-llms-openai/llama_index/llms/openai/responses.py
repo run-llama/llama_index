@@ -1066,4 +1066,3 @@ class OpenAIResponses(FunctionCallingLLM):
         return await super().astream_structured_predict(
             output_cls, prompt, llm_kwargs=llm_kwargs, **prompt_args
         )
-

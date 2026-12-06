@@ -93,7 +93,9 @@ def test_get_model_kwargs(default_responses_llm):
 
 
 @pytest.mark.asyncio
-async def test_achat_preserves_reasoning_items_when_store_enabled(default_responses_llm):
+async def test_achat_preserves_reasoning_items_when_store_enabled(
+    default_responses_llm,
+):
     """Async Responses requests must match sync reasoning-item serialization."""
     response = MagicMock(output=[], usage=MagicMock())
     default_responses_llm._aclient.responses.create = AsyncMock(return_value=response)
@@ -1053,4 +1055,3 @@ def test__parse_response_output(response_output: List[ResponseOutputItem]):
     assert [
         block for block in result.message.blocks if isinstance(block, ThinkingBlock)
     ][3].content == "hello\nworld"
-
