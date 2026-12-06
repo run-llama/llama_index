@@ -7,6 +7,36 @@ from sqlalchemy import MetaData, create_engine, insert, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
+# SQL functions whose own syntax uses FROM, e.g. EXTRACT(YEAR FROM col),
+# SUBSTRING(col FROM 2), TRIM(LEADING 'x' FROM col), OVERLAY(col PLACING 'x' FROM 2).
+_FUNCTIONS_WITH_FROM = {"extract", "substring", "trim", "overlay"}
+
+
+def _is_expression_from(command: str, from_pos: int) -> bool:
+    """
+    Return True if the FROM keyword at ``from_pos`` is not a table clause.
+
+    That is the case for ``a IS [NOT] DISTINCT FROM b`` and for FROM used
+    inside the arguments of a function such as EXTRACT or TRIM.
+    """
+    before = command[:from_pos]
+    if re.search(r"\bDISTINCT\s*$", before, re.IGNORECASE):
+        return True
+
+    # Find the innermost parenthesis that is still open at from_pos and check
+    # whether it belongs to a function that takes FROM in its arguments.
+    depth = 0
+    for i in range(len(before) - 1, -1, -1):
+        if before[i] == ")":
+            depth += 1
+        elif before[i] == "(":
+            if depth == 0:
+                match = re.search(r"(\w+)\s*$", before[:i])
+                func = match.group(1).lower() if match else ""
+                return func in _FUNCTIONS_WITH_FROM
+            depth -= 1
+    return False
+
 
 class SQLDatabase:
     """
@@ -236,6 +266,11 @@ class SQLDatabase:
             table_ref = match.group(2)
             # Skip CTE references and already schema-qualified names
             if table_ref.lower() in cte_names or "." in table_ref:
+                return match.group(0)
+            # Skip FROM that belongs to an expression rather than a table clause
+            if keyword.strip().upper() == "FROM" and _is_expression_from(
+                command, match.start()
+            ):
                 return match.group(0)
             return f"{keyword}{self._schema}.{table_ref}"
 
