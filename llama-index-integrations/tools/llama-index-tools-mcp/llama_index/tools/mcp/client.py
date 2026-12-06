@@ -65,23 +65,46 @@ def enable_sse(command_or_url: str) -> bool:
     return False
 
 
+# Same page cap as the MCP TypeScript SDK (listMaxPages).
+MCP_LIST_MAX_PAGES = 64
+
+
 async def _list_all_pages(client: Any, method: str, items_field: str) -> Any:
     """Follow next_cursor on the same connection and return the first page with all items."""
     list_method = getattr(client, method)
     first = page = await list_method()
-    items = list(getattr(first, items_field))
+    items = list(getattr(first, items_field, []))
     seen_cursors = set()
-    # A missing next_cursor marks the last page; stop on a repeated cursor too.
-    while page.next_cursor and page.next_cursor not in seen_cursors:
-        cursor = page.next_cursor
+    # next_cursor is None on the last page; "" is a valid cursor.
+    for _ in range(MCP_LIST_MAX_PAGES - 1):
+        cursor = getattr(page, "next_cursor", None)
+        if cursor is None or cursor in seen_cursors:
+            break
         seen_cursors.add(cursor)
-        if isinstance(client, ClientSession):
-            params = types.PaginatedRequestParams(cursor=cursor)
-            page = await list_method(params=params)
-        else:
-            # mcp.client.Client takes the cursor directly
-            page = await list_method(cursor=cursor)
-        items.extend(getattr(page, items_field))
+        try:
+            if isinstance(client, ClientSession):
+                params = types.PaginatedRequestParams(cursor=cursor)
+                page = await list_method(params=params)
+            else:
+                # mcp.client.Client takes the cursor directly
+                page = await list_method(cursor=cursor)
+        except TypeError:
+            logging.warning(
+                "%s.%s does not accept a cursor; using its first page only.",
+                type(client).__name__,
+                method,
+            )
+            break
+        items.extend(getattr(page, items_field, []))
+    else:
+        if getattr(page, "next_cursor", None) is not None:
+            logging.warning(
+                "Stopped listing MCP %s after %d pages.",
+                items_field,
+                MCP_LIST_MAX_PAGES,
+            )
+    if not hasattr(first, items_field):
+        return first
     return first.model_copy(update={items_field: items, "next_cursor": None})
 
 
@@ -380,7 +403,7 @@ class BasicMCPClient(ClientSession):
     async def list_prompts(self) -> List[types.Prompt]:
         """List all available prompts on the MCP server."""
         async with self._run_session() as session:
-            return await session.list_prompts()
+            return await _list_all_pages(session, "list_prompts", "prompts")
 
     async def get_prompt(
         self, prompt_name: str, arguments: Optional[Dict[str, str]] = None
