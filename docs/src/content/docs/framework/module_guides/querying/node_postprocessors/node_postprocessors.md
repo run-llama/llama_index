@@ -356,7 +356,6 @@ Hosted API rerankers:
 - [Mixedbread AI Rerank](/python/examples/node_postprocessor/mixedbreadairerank)
 - [VoyageAI Rerank](/python/examples/node_postprocessor/voyageairerank)
 - [NVIDIA Rerank (NIM)](/python/examples/node_postprocessor/nvidiarerank)
-- [AIMon Rerank](/python/examples/node_postprocessor/aimonrerank)
 - [IBM watsonx.ai](/python/examples/node_postprocessor/ibm_watsonx)
 
 LLM-as-reranker:
