@@ -216,7 +216,8 @@ def test_schema_prefix_skips_from_inside_functions(sql_database: SQLDatabase) ->
     sql_database._schema = "myschema"
     cmd = (
         "SELECT EXTRACT(YEAR FROM created_at), SUBSTRING(name FROM 1 FOR 3), "
-        "TRIM(LEADING 'x' FROM name), EXTRACT(MONTH FROM MAX(created_at)) "
+        "TRIM(LEADING 'x' FROM name), EXTRACT(MONTH FROM MAX(created_at)), "
+        "OVERLAY(name PLACING 'x' FROM 2) "
         "FROM orders WHERE id IN (SELECT EXTRACT(DAY FROM d) FROM days)"
     )
     result = sql_database._add_schema_prefix(cmd)
@@ -225,6 +226,7 @@ def test_schema_prefix_skips_from_inside_functions(sql_database: SQLDatabase) ->
     assert "TRIM(LEADING 'x' FROM name)" in result
     assert "EXTRACT(MONTH FROM MAX(created_at))" in result
     assert "EXTRACT(DAY FROM d)" in result
+    assert "OVERLAY(name PLACING 'x' FROM 2)" in result
     assert "FROM myschema.orders" in result
     assert "FROM myschema.days" in result
 
