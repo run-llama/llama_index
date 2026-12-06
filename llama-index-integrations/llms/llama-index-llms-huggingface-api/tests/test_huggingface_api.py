@@ -135,7 +135,6 @@ class TestHuggingFaceInferenceAPI:
         )
         assert response.text == generated_text
 
-
     @pytest.mark.asyncio
     async def test_astream_chat_recreates_closed_client_and_supports_achat(
         self, hf_inference_api: HuggingFaceInferenceAPI
