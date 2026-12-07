@@ -3,6 +3,7 @@
 from typing import List
 
 import os
+import time
 import logging
 import requests
 from llama_index.core.readers.base import BaseReader
