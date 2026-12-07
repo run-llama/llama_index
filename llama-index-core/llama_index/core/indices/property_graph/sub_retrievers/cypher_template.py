@@ -46,7 +46,10 @@ class CypherTemplateRetriever(BasePGRetriever):
         self.cypher_query = cypher_query
 
         super().__init__(
-            graph_store=graph_store, include_text=False, include_properties=False
+            graph_store=graph_store,
+            include_text=False,
+            include_properties=False,
+            callback_manager=kwargs.get("callback_manager"),
         )
 
     def retrieve_from_graph(self, query_bundle: QueryBundle) -> List[NodeWithScore]:
