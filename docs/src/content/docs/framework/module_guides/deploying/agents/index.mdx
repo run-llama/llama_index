@@ -148,11 +148,12 @@ def select_song(song_name: str) -> str:
 
 
 tools = [FunctionTool.from_defaults(select_song)]
-tools_by_name = {t.metadata.name: t for t in [tool]}
+tools_by_name = {t.metadata.name: t for t in tools}
+llm = OpenAI(model="gpt-4o-mini")
 
 # call llm with initial tools + chat history
 chat_history = [ChatMessage(role="user", content="Pick a random song for me")]
-resp = llm.chat_with_tools([tool], chat_history=chat_history)
+resp = llm.chat_with_tools(tools, chat_history=chat_history)
 
 # parse tool calls from response
 tool_calls = llm.get_tool_calls_from_response(
@@ -170,7 +171,7 @@ while tool_calls:
         tool_kwargs = tool_call.tool_kwargs
 
         print(f"Calling {tool_name} with {tool_kwargs}")
-        tool_output = tool(**tool_kwargs)
+        tool_output = tools_by_name[tool_name](**tool_kwargs)
         chat_history.append(
             ChatMessage(
                 role="tool",
@@ -180,11 +181,11 @@ while tool_calls:
             )
         )
 
-        # check if the LLM can write a final response or calls more tools
-        resp = llm.chat_with_tools([tool], chat_history=chat_history)
-        tool_calls = llm.get_tool_calls_from_response(
-            resp, error_on_no_tool_call=False
-        )
+    # check if the LLM can write a final response or calls more tools
+    resp = llm.chat_with_tools(tools, chat_history=chat_history)
+    tool_calls = llm.get_tool_calls_from_response(
+        resp, error_on_no_tool_call=False
+    )
 
 # print the final response
 print(resp.message.content)
