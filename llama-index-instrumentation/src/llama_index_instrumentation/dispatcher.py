@@ -383,7 +383,17 @@ class Dispatcher(BaseModel):
                 context: Context,
             ) -> None:
                 try:
-                    result = None if future.exception() else future.result()
+                    error = future.exception()
+                    if error is not None:
+                        self.event(SpanDropEvent(span_id=span_id, err_str=str(error)))
+                        self.span_drop(
+                            id_=span_id,
+                            bound_args=bound_args,
+                            instance=instance,
+                            err=error,
+                        )
+                        return None
+                    result = future.result()
 
                     self.span_exit(
                         id_=span_id,
