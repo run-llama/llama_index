@@ -65,7 +65,7 @@ class AgentStreamStructuredOutput(Event):
             return None
 
     def __str__(self) -> str:
-        return json.dumps(self.output, indent=4)
+        return json.dumps(self.model_dump(mode="json")["output"], indent=4)
 
 
 class AgentOutput(Event):
