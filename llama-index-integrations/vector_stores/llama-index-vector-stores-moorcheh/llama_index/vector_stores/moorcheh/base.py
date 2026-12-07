@@ -3,6 +3,7 @@ import logging
 from typing import Any, List, Optional, Callable, ClassVar, Literal
 import uuid
 import os
+import warnings
 
 # LlamaIndex internals for schema and vector store support
 from llama_index.core.schema import BaseNode, MetadataMode, TextNode
@@ -16,7 +17,9 @@ from llama_index.core.vector_stores.types import (
 )
 
 # Moorcheh SDK for backend vector storage
-from moorcheh_sdk import MoorchehClient, MoorchehError
+from moorcheh_sdk import MoorchehClient
+
+from llama_index.vector_stores.moorcheh.utils import DefaultMoorchehSparseEmbedding, MoorchehError
 from moorcheh_sdk import MoorchehClient
 
 ID_KEY = "id"
@@ -197,15 +200,15 @@ class MoorchehVectorStore(BasePydanticVectorStore):
 
             documents.append(document)
 
-            if sparse_inputs:
-                sparse_vectors = self._sparse_embedding_model.get_text_embedding_batch(
-                    sparse_inputs
-                )
-                for i, sparse_vector in enumerate(sparse_vectors):
-                    documents[i][SPARSE_VECTOR_KEY] = {
-                        "indices": list(sparse_vector.keys()),
-                        "values": list(sparse_vector.values()),
-                    }
+        if sparse_inputs:
+            sparse_vectors = self._sparse_embedding_model.get_text_embedding_batch(
+                sparse_inputs
+            )
+            for i, sparse_vector in enumerate(sparse_vectors):
+                documents[i][SPARSE_VECTOR_KEY] = {
+                    "indices": list(sparse_vector.keys()),
+                    "values": list(sparse_vector.values()),
+                }
 
         # Process in batches
         for i in range(0, len(documents), self.batch_size):
@@ -259,15 +262,15 @@ class MoorchehVectorStore(BasePydanticVectorStore):
 
             vectors.append(vector)
 
-            if sparse_inputs:
-                sparse_vectors = self._sparse_embedding_model.get_text_embedding_batch(
-                    sparse_inputs
-                )
-                for i, sparse_vector in enumerate(sparse_vectors):
-                    documents[i][SPARSE_VECTOR_KEY] = {
-                        "indices": list(sparse_vector.keys()),
-                        "values": list(sparse_vector.values()),
-                    }
+        if sparse_inputs:
+            sparse_vectors = self._sparse_embedding_model.get_text_embedding_batch(
+                sparse_inputs
+            )
+            for i, sparse_vector in enumerate(sparse_vectors):
+                vectors[i][SPARSE_VECTOR_KEY] = {
+                    "indices": list(sparse_vector.keys()),
+                    "values": list(sparse_vector.values()),
+                }
         # Process in batches
         for i in range(0, len(vectors), self.batch_size):
             batch = vectors[i : i + self.batch_size]
