@@ -1,3 +1,4 @@
+import asyncio
 import warnings
 import logging
 import io
@@ -96,20 +97,17 @@ class DefaultInMemoryTokenStorage(TokenStorage):
 
 
 def _single_exception(group: BaseExceptionGroup) -> BaseException:
-    """Return the only leaf exception of a nested group, or the group itself.
+    """
+    Return the only leaf exception of a nested group, or the group itself.
 
     When a task group cancels sibling tasks after one fails, the group often
     contains [RealError, CancelledError, CancelledError]. Filter out the
     secondary CancelledError leaves so the user sees the real cause.
     """
-    import asyncio
-
     while True:
         # Filter out CancelledError leaves if other exceptions remain
         non_cancelled = [
-            e
-            for e in group.exceptions
-            if not isinstance(e, (asyncio.CancelledError, type(None)))
+            e for e in group.exceptions if not isinstance(e, asyncio.CancelledError)
         ]
         if non_cancelled and len(non_cancelled) < len(group.exceptions):
             if len(non_cancelled) == 1:
