@@ -1,5 +1,6 @@
 """Tool mapping."""
 
+import hashlib
 from typing import Any, Dict, Optional, Sequence
 
 from llama_index.core.objects.base_node_mapping import (
@@ -26,7 +27,7 @@ def convert_tool_to_node(tool: BaseTool) -> TextNode:
     )
 
     return TextNode(
-        id_=str(hash(tool_identity)),
+        id_=hashlib.sha256(tool_identity.encode("utf-8")).hexdigest(),
         text=node_text,
         metadata={"name": tool.metadata.name},
         excluded_embed_metadata_keys=["name"],
