@@ -1251,7 +1251,7 @@ class ChatMessage(BaseRecursiveContentBlock):
     def _recursive_serialization(self, value: Any) -> Any:
         if isinstance(value, BaseModel):
             value.model_rebuild()  # ensures all fields are initialized and serializable
-            return value.model_dump()  # type: ignore
+            return self._recursive_serialization(value.model_dump())
         if isinstance(value, dict):
             return {
                 key: self._recursive_serialization(value)
@@ -1259,6 +1259,8 @@ class ChatMessage(BaseRecursiveContentBlock):
             }
         if isinstance(value, list):
             return [self._recursive_serialization(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(self._recursive_serialization(item) for item in value)
 
         if isinstance(value, bytes):
             return base64.b64encode(value).decode("utf-8")
