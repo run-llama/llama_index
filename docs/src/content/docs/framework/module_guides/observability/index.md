@@ -751,6 +751,130 @@ print(f"Response: {response}")
 
 ![tracing](https://cdn.getmaxim.ai/public/images/llamaindex.gif)
 
+### Agnost AI
+
+[Agnost AI](https://agnost.ai/) is a conversation analytics and evals platform for chat and voice agents. It ingests OpenTelemetry traces, groups them into users and conversations, and shows where agents fail in production, such as failed tool calls, frustrated users, and slow responses.
+
+#### Usage Pattern
+
+Install the [OpenInference LlamaIndex instrumentation](https://github.com/Arize-ai/openinference/tree/main/python/instrumentation/openinference-instrumentation-llama-index) and the OTLP exporter:
+
+```bash
+pip install llama-index openinference-instrumentation-llama-index opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
+```
+
+Copy your project ID from **Settings > General** in the [Agnost AI dashboard](https://app.agnost.ai) and set it alongside your model provider key:
+
+```bash
+export AGNOST_PROJECT_ID="<your-project-id>"
+export OPENAI_API_KEY="<your-openai-key>"
+```
+
+Send spans to Agnost AI over OTLP and wrap each turn in a short `agent_turn` span that carries the user's message and the agent's answer. `using_attributes` writes the user and session IDs onto every span LlamaIndex emits, and turns with the same `session_id` land in the same conversation:
+
+```python
+import asyncio
+import json
+import os
+
+from openinference.instrumentation import using_attributes
+from openinference.instrumentation.llama_index import LlamaIndexInstrumentor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
+    OTLPSpanExporter,
+)
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+from llama_index.core.agent.workflow import FunctionAgent
+from llama_index.llms.openai import OpenAI
+
+provider = TracerProvider(
+    resource=Resource.create({"service.name": "my-llamaindex-agent"})
+)
+provider.add_span_processor(
+    BatchSpanProcessor(
+        OTLPSpanExporter(
+            endpoint="https://otel.agnost.ai/v1/traces",
+            headers={"X-Agnost-Project-ID": os.environ["AGNOST_PROJECT_ID"]},
+        )
+    )
+)
+LlamaIndexInstrumentor().instrument(tracer_provider=provider)
+tracer = provider.get_tracer("agnost")
+
+
+def get_order_status(order_id: str) -> str:
+    """Look up the shipping status of an order."""
+    return "shipped"
+
+
+agent = FunctionAgent(
+    name="support-agent",
+    tools=[get_order_status],
+    llm=OpenAI(
+        model="gpt-4o-mini",
+        additional_kwargs={"stream_options": {"include_usage": True}},
+    ),
+    system_prompt="You are a support agent for an online store.",
+)
+
+
+async def run_turn(message: str, user_id: str, session_id: str) -> str:
+    with using_attributes(user_id=user_id, session_id=session_id):
+        with tracer.start_as_current_span(
+            "agent_turn",
+            attributes={
+                "gen_ai.operation.name": "invoke_agent",
+                "gen_ai.agent.name": agent.name,
+                "user.id": user_id,
+                "session.id": session_id,
+                "gen_ai.input.messages": json.dumps(
+                    [
+                        {
+                            "role": "user",
+                            "parts": [{"type": "text", "content": message}],
+                        }
+                    ]
+                ),
+            },
+        ) as span:
+            answer = str(await agent.run(message))
+            span.set_attribute(
+                "gen_ai.output.messages",
+                json.dumps(
+                    [
+                        {
+                            "role": "assistant",
+                            "parts": [{"type": "text", "content": answer}],
+                        }
+                    ]
+                ),
+            )
+            return answer
+
+
+async def main():
+    print(
+        await run_turn(
+            "Where is my order A-1042?",
+            user_id="user-42",
+            session_id="session-abc",
+        )
+    )
+
+
+asyncio.run(main())
+provider.shutdown()  # flush spans before the script exits
+```
+
+Each conversation shows the user's messages and the agent's answers, with the agent run, workflow steps, model calls (model, messages, token counts), and tool calls (name, arguments, result) as nested events. In a long-running server, create the `TracerProvider` and call `instrument()` once at startup, and call `provider.shutdown()` on graceful shutdown.
+
+#### Guides
+
+- [Agnost AI LlamaIndex integration guide](https://docs.agnost.ai/llamaindex)
+- [Agnost AI documentation](https://docs.agnost.ai/)
+
 ## Other Partner `One-Click` Integrations (Legacy Modules)
 
 These partner integrations use our legacy `CallbackManager` or third-party calls.
