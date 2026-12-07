@@ -225,7 +225,11 @@ class QueryPlanTool(BaseTool):
         # should be a QueryPlan object
         query_plan = QueryPlan(**kwargs)
 
-        nodes_dict = {node.id: node for node in query_plan.nodes}
+        nodes_dict: Dict[int, QueryNode] = {}
+        for node in query_plan.nodes:
+            if node.id in nodes_dict:
+                raise ValueError(f"Duplicate query node ID: {node.id}")
+            nodes_dict[node.id] = node
         root_nodes = self._find_root_nodes(nodes_dict)
         if len(root_nodes) > 1:
             raise ValueError("Query plan should have exactly one root node.")
