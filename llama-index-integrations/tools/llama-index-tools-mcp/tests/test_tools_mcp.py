@@ -1,9 +1,15 @@
 import os
+from contextlib import asynccontextmanager
 from typing import Literal, get_args
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
+from mcp import types
+from mcp.client.client import Client
+from mcp.client.session import ClientSession
 
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
+from llama_index.tools.mcp.client import MCP_LIST_MAX_PAGES, _list_all_pages
 from llama_index.tools.mcp import (
     BasicMCPClient,
     McpToolSpec,
@@ -777,3 +783,180 @@ async def test_aget_tools_from_mcp_url_propagates_combined_params(
     # Verify merged params
     assert add_tool.partial_params == {"a": 1.0, "user_id": "global", "b": 2.0}
     assert update_user_tool.partial_params == {"a": 1.0, "user_id": "global"}
+
+
+def _resource_session(spec: type = ClientSession) -> MagicMock:
+    """A session whose resources/list and resources/templates/list answer in two pages."""
+    session = MagicMock(spec=spec)
+    session.list_tools = AsyncMock(return_value=types.ListToolsResult(tools=[]))
+    session.list_resources = AsyncMock(
+        side_effect=[
+            types.ListResourcesResult(
+                resources=[types.Resource(uri="lab://first", name="first_resource")],
+                next_cursor="page2",
+            ),
+            types.ListResourcesResult(
+                resources=[types.Resource(uri="lab://second", name="second_resource")]
+            ),
+        ]
+    )
+    session.list_resource_templates = AsyncMock(
+        side_effect=[
+            types.ListResourceTemplatesResult(
+                resource_templates=[
+                    types.ResourceTemplate(
+                        uri_template="lab://first/{id}", name="first_template"
+                    )
+                ],
+                next_cursor="page2",
+            ),
+            types.ListResourceTemplatesResult(
+                resource_templates=[
+                    types.ResourceTemplate(
+                        uri_template="lab://second/{id}", name="second_template"
+                    )
+                ]
+            ),
+        ]
+    )
+    return session
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", ["basic", "session", "sdk_client"])
+async def test_resources_from_all_pages(client_type: str, mocker) -> None:
+    session = _resource_session(
+        Client if client_type == "sdk_client" else ClientSession
+    )
+    client = session
+    if client_type == "basic":
+        client = BasicMCPClient("unused")
+
+        @asynccontextmanager
+        async def run_session():
+            yield session
+
+        mocker.patch.object(client, "_run_session", side_effect=run_session)
+
+    tools = await McpToolSpec(client, include_resources=True).to_tool_list_async()
+
+    assert [tool.metadata.name for tool in tools] == [
+        "first_resource",
+        "second_resource",
+        "first_template",
+        "second_template",
+    ]
+    if client_type == "sdk_client":
+        page2 = call(cursor="page2")
+    else:
+        page2 = call(params=types.PaginatedRequestParams(cursor="page2"))
+    assert session.list_resources.await_args_list == [call(), page2]
+    assert session.list_resource_templates.await_args_list == [call(), page2]
+
+
+@pytest.mark.asyncio
+async def test_resource_pagination_stops_on_repeated_cursor() -> None:
+    session = MagicMock(spec=ClientSession)
+    session.list_resources = AsyncMock(
+        return_value=types.ListResourcesResult(resources=[], next_cursor="same")
+    )
+    session.list_resource_templates = AsyncMock(
+        return_value=types.ListResourceTemplatesResult(resource_templates=[])
+    )
+
+    assert await McpToolSpec(session).fetch_resources() == []
+    assert session.list_resources.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_pagination_follows_empty_string_cursor() -> None:
+    session = MagicMock(spec=ClientSession)
+    session.list_resources = AsyncMock(
+        side_effect=[
+            types.ListResourcesResult(
+                resources=[types.Resource(uri="lab://first", name="first")],
+                next_cursor="",
+            ),
+            types.ListResourcesResult(
+                resources=[types.Resource(uri="lab://second", name="second")]
+            ),
+        ]
+    )
+
+    result = await _list_all_pages(session, "list_resources", "resources")
+
+    assert [r.name for r in result.resources] == ["first", "second"]
+    assert session.list_resources.await_args_list[1] == call(
+        params=types.PaginatedRequestParams(cursor="")
+    )
+
+
+@pytest.mark.asyncio
+async def test_pagination_stops_after_max_pages(caplog) -> None:
+    session = MagicMock(spec=ClientSession)
+    session.list_resources = AsyncMock(
+        side_effect=[
+            types.ListResourcesResult(resources=[], next_cursor=str(i))
+            for i in range(MCP_LIST_MAX_PAGES)
+        ]
+    )
+
+    await _list_all_pages(session, "list_resources", "resources")
+
+    assert session.list_resources.await_count == MCP_LIST_MAX_PAGES
+    assert f"after {MCP_LIST_MAX_PAGES} pages" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_pagination_keeps_first_page_if_list_method_takes_no_cursor() -> None:
+    class NoCursorSession(ClientSession):
+        async def list_resources(self) -> types.ListResourcesResult:
+            return types.ListResourcesResult(
+                resources=[types.Resource(uri="lab://first", name="first")],
+                next_cursor="page2",
+            )
+
+    session = NoCursorSession.__new__(NoCursorSession)
+
+    result = await _list_all_pages(session, "list_resources", "resources")
+
+    assert [r.name for r in result.resources] == ["first"]
+
+
+@pytest.mark.asyncio
+async def test_pagination_does_not_hide_a_type_error_from_a_later_page() -> None:
+    session = MagicMock(spec=ClientSession)
+    session.list_resources = AsyncMock(
+        side_effect=[
+            types.ListResourcesResult(resources=[], next_cursor="page2"),
+            TypeError("bad page"),
+        ]
+    )
+
+    with pytest.raises(TypeError, match="bad page"):
+        await _list_all_pages(session, "list_resources", "resources")
+
+
+@pytest.mark.asyncio
+async def test_basic_client_lists_prompts_from_all_pages(mocker) -> None:
+    session = MagicMock(spec=ClientSession)
+    session.list_prompts = AsyncMock(
+        side_effect=[
+            types.ListPromptsResult(
+                prompts=[types.Prompt(name="first_prompt")], next_cursor="page2"
+            ),
+            types.ListPromptsResult(prompts=[types.Prompt(name="second_prompt")]),
+        ]
+    )
+    client = BasicMCPClient("unused")
+
+    @asynccontextmanager
+    async def run_session():
+        yield session
+
+    mocker.patch.object(client, "_run_session", side_effect=run_session)
+
+    result = await client.list_prompts()
+
+    assert [p.name for p in result.prompts] == ["first_prompt", "second_prompt"]
+    assert result.next_cursor is None
