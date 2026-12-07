@@ -200,7 +200,9 @@ class PandasExcelReader(BaseReader):
 
         # Handle the case where only a single DataFrame is returned
         if isinstance(dfs, pd.DataFrame):
-            df = dfs.fillna("")
+            # astype(object) first so fillna("") works on nullable extension
+            # dtypes (e.g. Int64), which reject non-numeric fill values
+            df = dfs.astype(object).fillna("")
             # Get the headers/column names
             headers = df.columns.tolist()
 
@@ -233,7 +235,7 @@ class PandasExcelReader(BaseReader):
         else:
             # Handle multiple sheets
             for df in dfs.values():
-                df = df.fillna("")
+                df = df.astype(object).fillna("")
                 headers = df.columns.tolist()
 
                 text_list = []
