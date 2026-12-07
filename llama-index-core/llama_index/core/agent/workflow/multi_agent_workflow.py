@@ -138,6 +138,9 @@ class AgentWorkflow(Workflow, PromptMixin, metaclass=AgentWorkflowMeta):
                 "Initial state is not supported per-agent in AgentWorkflow"
             )
 
+        if len({agent.name for agent in agents}) != len(agents):
+            raise ValueError("Agent names must be unique in a multi-agent workflow")
+
         self.agents = {cfg.name: cfg for cfg in agents}
         if len(agents) == 1:
             root_agent = agents[0].name
