@@ -261,20 +261,18 @@ class TextBlock(BaseContentBlock):
     ) -> Sequence["TextBlock"]:
         merged_blocks = []
         current_block_texts = []
-        current_block_tokens = 0
 
         # TODO: Think about separators when merging, since correctly joining them requires us to understand how they
         #  were previously split. For now, we just universally join with spaces.
         for split in splits:
-            split_tokens = await split.aestimate_tokens(tokenizer=tokenizer)
+            candidate = TextBlock(text=" ".join([*current_block_texts, split.text]))
+            candidate_tokens = await candidate.aestimate_tokens(tokenizer=tokenizer)
 
-            if current_block_tokens + split_tokens <= chunk_size:
+            if candidate_tokens <= chunk_size:
                 current_block_texts.append(split.text)
-                current_block_tokens += split_tokens
             else:
                 merged_blocks.append(TextBlock(text=" ".join(current_block_texts)))
                 current_block_texts = [split.text]
-                current_block_tokens = split_tokens
 
         if current_block_texts:
             merged_blocks.append(TextBlock(text=" ".join(current_block_texts)))
