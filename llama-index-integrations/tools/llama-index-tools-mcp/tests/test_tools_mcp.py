@@ -777,3 +777,25 @@ async def test_aget_tools_from_mcp_url_propagates_combined_params(
     # Verify merged params
     assert add_tool.partial_params == {"a": 1.0, "user_id": "global", "b": 2.0}
     assert update_user_tool.partial_params == {"a": 1.0, "user_id": "global"}
+
+
+def test_json_schema_type_array_preserves_all_alternatives():
+    from unittest.mock import Mock
+
+    spec = McpToolSpec(Mock())
+    model = spec.create_model_from_json_schema(
+        {
+            "type": "object",
+            "properties": {
+                "value": {"type": ["integer", "null"]},
+                "data": {"type": ["array", "boolean"], "items": {"type": "integer"}},
+            },
+            "required": ["value", "data"],
+        }
+    )
+    assert model(value=None, data=False).data is False
+    assert model(value=2, data=[3]).data == [3]
+    with pytest.raises(ValueError):
+        model(value=2, data=["invalid integer"])
+    with pytest.raises(ValueError):
+        model(data=False)
