@@ -4,7 +4,7 @@ import json
 from typing import Any, Generic, List, Optional, Type
 
 from llama_index.core.output_parsers import BaseOutputParser
-from llama_index.core.output_parsers.utils import extract_json_str
+from llama_index.core.output_parsers.utils import extract_json_str, _marshal_llm_to_json
 from llama_index.core.types import Model
 
 PYDANTIC_FORMAT_TMPL = """
@@ -59,7 +59,13 @@ class PydanticOutputParser(BaseOutputParser, Generic[Model]):
 
     def parse(self, text: str) -> Any:
         """Parse, validate, and correct errors programmatically."""
-        json_str = extract_json_str(text)
+        if (
+            self._output_cls.__pydantic_root_model__
+            and self._output_cls.model_json_schema().get("type") == "array"
+        ):
+            json_str = _marshal_llm_to_json(text)
+        else:
+            json_str = extract_json_str(text)
         return self._output_cls.model_validate_json(json_str)
 
     def format(self, query: str) -> str:
