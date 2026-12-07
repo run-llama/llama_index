@@ -57,6 +57,7 @@ as the storage backend for `VectorStoreIndex`.
 - Volcengine MySQL (VolcengineMySQLVectorStore). [Quickstart](https://www.volcengine.com/docs/6313/1978527?lang=en)
 - Weaviate (`WeaviateVectorStore`). [Installation](https://weaviate.io/developers/weaviate/installation). [Python Client](https://weaviate.io/developers/weaviate/client-libraries/python).
 - WordLift (`WordliftVectorStore`). [Quickstart](https://docs.wordlift.io/llm-connectors/wordlift-vector-store/). [Python Client](https://pypi.org/project/wordlift-client/).
+- YDB (`YDBVectorStore`). [Quickstart](/python/framework/integrations/vector_stores/ydbvectorstoredemo).
 - Zep (`ZepVectorStore`). [Installation](https://docs.getzep.com/deployment/quickstart/). [Python Client](https://docs.getzep.com/sdk/).
 - Zilliz (`MilvusVectorStore`). [Quickstart](https://zilliz.com/doc/quick_start)
 
@@ -1255,4 +1256,5 @@ documents = reader.load_data(
 - [Weaviate](/python/examples/vector_stores/weaviateindexdemo)
 - [Weaviate Hybrid Search](/python/examples/vector_stores/weaviateindexdemo-hybrid)
 - [WordLift](/python/examples/vector_stores/wordliftdemo)
+- [YDB](/python/framework/integrations/vector_stores/ydbvectorstoredemo)
 - [Zep](/python/examples/vector_stores/zepindexdemo)
