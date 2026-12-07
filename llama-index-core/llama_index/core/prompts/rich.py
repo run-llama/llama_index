@@ -78,7 +78,10 @@ class RichPromptTemplate(BasePromptTemplate):  # type: ignore[no-redef]
                 **kwargs,
             }
             mapped_all_kwargs = self._map_all_vars(all_kwargs)
-            return Prompt(self.template_str).text(data=mapped_all_kwargs)
+            prompt = Prompt(self.template_str).text(data=mapped_all_kwargs)
+            if self.output_parser is not None:
+                prompt = self.output_parser.format(prompt)
+            return prompt
 
     def format_messages(
         self, llm: Optional[BaseLLM] = None, **kwargs: Any
