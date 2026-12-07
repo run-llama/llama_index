@@ -35,3 +35,4 @@ With LlamaIndex, there are a number of ways you can use MCP servers, which allow
 - [Using MCP Tools with LlamaIndex](/python/framework/module_guides/mcp/llamaindex_mcp)
 - [Use LlamaParse (formerly LlamaCloud) APIs as MCP Tools/Servers](/python/framework/module_guides/mcp/llamacloud_mcp)
 - [Use any existing LlamaIndex workflow/tool as an MCP Tool/Server](/python/framework/module_guides/mcp/convert_existing)
+- [Company Research with Call402 (Pay-Per-Call MCP Tools)](/python/framework/module_guides/mcp/call402/index.md)
