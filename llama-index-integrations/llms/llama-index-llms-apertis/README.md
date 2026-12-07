@@ -99,7 +99,7 @@ Apertis supports models from multiple providers:
 | Provider  | Example Models                     |
 | --------- | ---------------------------------- |
 | OpenAI    | `gpt-5.2`, `gpt-5-mini-2025-08-07` |
-| Anthropic | `claude-sonnet-4.5`                |
+| Anthropic | `claude-sonnet-4-6`                |
 | Google    | `gemini-3-flash-preview`           |
 
 ### Using Different Models
@@ -108,7 +108,7 @@ Apertis supports models from multiple providers:
 # Using Claude
 llm = Apertis(
     api_key="<your-api-key>",
-    model="claude-sonnet-4.5",
+    model="claude-sonnet-4-6",
 )
 
 # Using Gemini
