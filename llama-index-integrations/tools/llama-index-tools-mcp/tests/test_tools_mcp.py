@@ -924,6 +924,20 @@ async def test_pagination_keeps_first_page_if_list_method_takes_no_cursor() -> N
 
 
 @pytest.mark.asyncio
+async def test_pagination_does_not_hide_a_type_error_from_a_later_page() -> None:
+    session = MagicMock(spec=ClientSession)
+    session.list_resources = AsyncMock(
+        side_effect=[
+            types.ListResourcesResult(resources=[], next_cursor="page2"),
+            TypeError("bad page"),
+        ]
+    )
+
+    with pytest.raises(TypeError, match="bad page"):
+        await _list_all_pages(session, "list_resources", "resources")
+
+
+@pytest.mark.asyncio
 async def test_basic_client_lists_prompts_from_all_pages(mocker) -> None:
     session = MagicMock(spec=ClientSession)
     session.list_prompts = AsyncMock(

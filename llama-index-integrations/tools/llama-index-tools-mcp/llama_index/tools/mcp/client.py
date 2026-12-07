@@ -1,4 +1,5 @@
 import warnings
+import inspect
 import logging
 import io
 
@@ -27,6 +28,9 @@ from mcp import types
 from pydantic import AnyUrl
 
 from llama_index.core.llms import ChatMessage, TextBlock, ImageBlock
+
+
+logger = logging.getLogger(__name__)
 
 
 class StreamingHandler(logging.Handler):
@@ -69,6 +73,16 @@ def enable_sse(command_or_url: str) -> bool:
 MCP_LIST_MAX_PAGES = 64
 
 
+def _accepts_keyword(func: Any, name: str) -> bool:
+    try:
+        parameters = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.name == name or p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters
+    )
+
+
 async def _list_all_pages(client: Any, method: str, items_field: str) -> Any:
     """Follow next_cursor on the same connection and return the first page with all items."""
     list_method = getattr(client, method)
@@ -81,24 +95,23 @@ async def _list_all_pages(client: Any, method: str, items_field: str) -> Any:
         if cursor is None or cursor in seen_cursors:
             break
         seen_cursors.add(cursor)
-        try:
-            if isinstance(client, ClientSession):
-                params = types.PaginatedRequestParams(cursor=cursor)
-                page = await list_method(params=params)
-            else:
-                # mcp.client.Client takes the cursor directly
-                page = await list_method(cursor=cursor)
-        except TypeError:
-            logging.warning(
+        # mcp.client.Client takes the cursor directly, ClientSession takes params.
+        keyword = "params" if isinstance(client, ClientSession) else "cursor"
+        if not _accepts_keyword(list_method, keyword):
+            logger.warning(
                 "%s.%s does not accept a cursor; using its first page only.",
                 type(client).__name__,
                 method,
             )
             break
+        if keyword == "params":
+            page = await list_method(params=types.PaginatedRequestParams(cursor=cursor))
+        else:
+            page = await list_method(cursor=cursor)
         items.extend(getattr(page, items_field, []))
     else:
         if getattr(page, "next_cursor", None) is not None:
-            logging.warning(
+            logger.warning(
                 "Stopped listing MCP %s after %d pages.",
                 items_field,
                 MCP_LIST_MAX_PAGES,
