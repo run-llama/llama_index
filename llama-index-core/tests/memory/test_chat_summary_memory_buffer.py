@@ -437,3 +437,29 @@ def test_pickle() -> None:
     memory = ChatSummaryMemoryBuffer.from_defaults()
     bytes_ = pickle.dumps(memory)
     assert isinstance(pickle.loads(bytes_), ChatSummaryMemoryBuffer)
+
+
+def test_get_keeps_history_when_summarizer_fails() -> None:
+    """get() must not pop messages out of the store before summarization succeeds."""
+
+    class BoomLLM(MockLLM):
+        def chat(self, messages: Sequence[ChatMessage], **kwargs: Any) -> ChatResponse:
+            raise RuntimeError("summarizer down")
+
+    history = [
+        ChatMessage(role=MessageRole.USER, content="alpha " * 40),
+        ChatMessage(role=MessageRole.ASSISTANT, content="beta " * 40),
+        ChatMessage(role=MessageRole.USER, content="gamma"),
+    ]
+    memory = ChatSummaryMemoryBuffer.from_defaults(
+        chat_history=history,
+        llm=BoomLLM(),
+        token_limit=5,
+    )
+    before = [(message.role, message.content) for message in memory.get_all()]
+
+    with pytest.raises(RuntimeError, match="summarizer down"):
+        memory.get()
+
+    after = [(message.role, message.content) for message in memory.get_all()]
+    assert after == before
