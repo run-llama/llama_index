@@ -42,6 +42,7 @@ from llama_index.core.bridge.pydantic import (
 )
 from llama_index.core.prompts import PromptTemplate
 from llama_index.core.agent.utils import generate_structured_response
+from llama_index.core.base.llms.types import MessageRole
 from llama_index.core.llms import ChatMessage, ChatResponse, LLM, TextBlock
 from llama_index.core.memory import BaseMemory, ChatMemoryBuffer
 from llama_index.core.prompts.base import BasePromptTemplate, PromptTemplate
@@ -78,6 +79,24 @@ WORKFLOW_KWARGS = (
 
 def get_default_llm() -> LLM:
     return Settings.llm
+
+
+async def _build_retry_input(
+    ctx: Context, history: List[ChatMessage], retry_messages: List[ChatMessage]
+) -> List[ChatMessage]:
+    """
+    Build the LLM input used to retry after an output the agent could not parse.
+
+    The user message of the current run is already in memory (``init_run`` puts it
+    there), so it must not be appended again. It is only added back when memory
+    holds no user message at all.
+    """
+    retry_input = [*history]
+    if not any(message.role == MessageRole.USER for message in history):
+        user_msg_str = await ctx.store.get("user_msg_str", default=None)
+        if user_msg_str:
+            retry_input.append(ChatMessage(role=MessageRole.USER, content=user_msg_str))
+    return [*retry_input, *retry_messages]
 
 
 class BaseWorkflowAgentMeta(WorkflowMeta, ModelMetaclass):
@@ -556,14 +575,10 @@ class BaseWorkflowAgent(
         if ev.retry_messages:
             # Retry with the given messages to let the LLM fix potential errors
             history = await memory.aget()
-            user_msg_str = await ctx.store.get("user_msg_str")
+            retry_input = await _build_retry_input(ctx, history, ev.retry_messages)
 
             return AgentInput(
-                input=[
-                    *history,
-                    ChatMessage(role="user", content=user_msg_str),
-                    *ev.retry_messages,
-                ],
+                input=retry_input,
                 current_agent_name=self.name,
             )
 

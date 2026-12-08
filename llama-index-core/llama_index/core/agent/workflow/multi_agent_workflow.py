@@ -24,6 +24,7 @@ from llama_index.core.agent.workflow.base_agent import (
     DEFAULT_AGENT_NAME,
     DEFAULT_AGENT_DESCRIPTION,
     DEFAULT_MAX_ITERATIONS,
+    _build_retry_input,
     _get_waiting_for_event_exception,
 )
 from llama_index.core.agent.workflow.prompts import DEFAULT_EARLY_STOPPING_PROMPT
@@ -551,15 +552,11 @@ class AgentWorkflow(Workflow, PromptMixin, metaclass=AgentWorkflowMeta):
         if ev.retry_messages:
             # Retry with the given messages to let the LLM fix potential errors
             history = await memory.aget()
-            user_msg_str = await ctx.store.get("user_msg_str")
             agent_name: str = await ctx.store.get("current_agent_name")
+            retry_input = await _build_retry_input(ctx, history, ev.retry_messages)
 
             return AgentInput(
-                input=[
-                    *history,
-                    ChatMessage(role="user", content=user_msg_str),
-                    *ev.retry_messages,
-                ],
+                input=retry_input,
                 current_agent_name=agent_name,
             )
 

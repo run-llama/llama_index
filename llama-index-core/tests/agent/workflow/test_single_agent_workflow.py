@@ -560,3 +560,40 @@ async def test_run_id_default(function_agent: FunctionAgent) -> None:
     assert handler.run_id is not None
     assert isinstance(handler.run_id, str)
     handler.cancel()
+
+
+@pytest.mark.asyncio
+async def test_react_agent_retry_does_not_duplicate_user_message():
+    """After an output parsing error, the retry must send the user message once."""
+    responses = [
+        'Thought: I need to add these numbers\nAction: add\n{"a": 5 "b": 3}\n',
+        "Thought: The result is 8\nAnswer: The sum is 8",
+    ]
+    llm_inputs: List[List[ChatMessage]] = []
+
+    def generator(messages: List[ChatMessage], **kwargs) -> ChatMessage:
+        llm_inputs.append(list(messages))
+        return ChatMessage(
+            role=MessageRole.ASSISTANT, content=responses[len(llm_inputs) - 1]
+        )
+
+    agent = ReActAgent(
+        name="calculator",
+        description="Performs basic arithmetic operations",
+        tools=[FunctionTool.from_defaults(fn=add)],
+        llm=MockFunctionCallingLLM(response_generator=generator),
+    )
+
+    response = await agent.run(
+        user_msg="Can you add 5 and 3?", memory=ChatMemoryBuffer.from_defaults()
+    )
+
+    assert "8" in str(response.response)
+    assert len(llm_inputs) == 2
+    retry_user_messages = [
+        m.content
+        for m in llm_inputs[1]
+        if m.role == MessageRole.USER and m.content == "Can you add 5 and 3?"
+    ]
+    assert len(retry_user_messages) == 1
+    assert "Error while parsing the output" in llm_inputs[1][-1].content
