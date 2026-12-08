@@ -485,3 +485,133 @@ def test_from_namespaced_persist_dir(persist_dir: str) -> None:
         persist_dir=persist_dir
     )
     assert vector_store is not None
+
+
+def _store_bool_and_int_nodes() -> SimpleVectorStore:
+    store = SimpleVectorStore()
+    store.add(
+        [
+            TextNode(
+                id_="bool-false",
+                text="false node",
+                embedding=[1.0, 0.0],
+                metadata={"flag": False, "tags": [False]},
+            ),
+            TextNode(
+                id_="bool-true",
+                text="true node",
+                embedding=[1.0, 0.0],
+                metadata={"flag": True, "tags": [True]},
+            ),
+            TextNode(
+                id_="int-zero",
+                text="zero node",
+                embedding=[1.0, 0.0],
+                metadata={"flag": 0, "tags": [0]},
+            ),
+            TextNode(
+                id_="int-one",
+                text="one node",
+                embedding=[1.0, 0.0],
+                metadata={"flag": 1, "tags": [1]},
+            ),
+        ]
+    )
+    return store
+
+
+@pytest.mark.parametrize(
+    ("operator", "query_value", "expected_ids"),
+    [
+        (FilterOperator.EQ, 0, ["int-zero"]),
+        (FilterOperator.EQ, 1, ["int-one"]),
+        (FilterOperator.EQ, 0.0, ["int-zero"]),
+        (FilterOperator.EQ, 1.0, ["int-one"]),
+        (FilterOperator.NE, 0, ["bool-false", "bool-true", "int-one"]),
+        (FilterOperator.NE, 1, ["bool-false", "bool-true", "int-zero"]),
+        (FilterOperator.IN, [0], ["int-zero"]),
+        (FilterOperator.IN, [1], ["int-one"]),
+        (FilterOperator.IN, [0, 1], ["int-zero", "int-one"]),
+        (FilterOperator.NIN, [0], ["bool-false", "bool-true", "int-one"]),
+        (FilterOperator.NIN, [1], ["bool-false", "bool-true", "int-zero"]),
+        (FilterOperator.GT, 0, ["int-one"]),
+        (FilterOperator.GTE, 0, ["int-zero", "int-one"]),
+        (FilterOperator.LT, 1, ["int-zero"]),
+        (FilterOperator.LTE, 1, ["int-zero", "int-one"]),
+    ],
+)
+def test_bool_metadata_not_conflated_with_int_or_float(
+    operator: FilterOperator,
+    query_value: object,
+    expected_ids: List[str],
+) -> None:
+    store = _store_bool_and_int_nodes()
+    query = VectorStoreQuery(
+        query_embedding=[1.0, 0.0],
+        similarity_top_k=10,
+        filters=MetadataFilters(
+            filters=[MetadataFilter(key="flag", operator=operator, value=query_value)]
+        ),
+    )
+    result = store.query(query)
+    assert sorted(result.ids or []) == sorted(expected_ids)
+
+
+def test_bool_metadata_matches_bool_and_membership_operators() -> None:
+    store = _store_bool_and_int_nodes()
+
+    res_false = store.query(
+        VectorStoreQuery(
+            query_embedding=[1.0, 0.0],
+            similarity_top_k=10,
+            filters=MetadataFilters(
+                filters=[
+                    MetadataFilter.model_construct(
+                        key="flag", operator=FilterOperator.EQ, value=False
+                    )
+                ]
+            ),
+        )
+    )
+    assert res_false.ids == ["bool-false"]
+
+    res_contains_zero = store.query(
+        VectorStoreQuery(
+            query_embedding=[1.0, 0.0],
+            similarity_top_k=10,
+            filters=MetadataFilters(
+                filters=[
+                    MetadataFilter(
+                        key="tags", operator=FilterOperator.CONTAINS, value=0
+                    )
+                ]
+            ),
+        )
+    )
+    assert res_contains_zero.ids == ["int-zero"]
+
+    res_any_one = store.query(
+        VectorStoreQuery(
+            query_embedding=[1.0, 0.0],
+            similarity_top_k=10,
+            filters=MetadataFilters(
+                filters=[
+                    MetadataFilter(key="tags", operator=FilterOperator.ANY, value=[1])
+                ]
+            ),
+        )
+    )
+    assert res_any_one.ids == ["int-one"]
+
+    res_all_zero = store.query(
+        VectorStoreQuery(
+            query_embedding=[1.0, 0.0],
+            similarity_top_k=10,
+            filters=MetadataFilters(
+                filters=[
+                    MetadataFilter(key="tags", operator=FilterOperator.ALL, value=[0])
+                ]
+            ),
+        )
+    )
+    assert res_all_zero.ids == ["int-zero"]

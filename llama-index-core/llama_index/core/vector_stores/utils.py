@@ -98,6 +98,20 @@ def metadata_dict_to_node(metadata: dict, text: Optional[str] = None) -> BaseNod
     return node
 
 
+def _values_equal(a: Any, b: Any) -> bool:
+    """Compare two values without conflating bool with int/float."""
+    if isinstance(a, bool) != isinstance(b, bool):
+        return False
+    return a == b
+
+
+def _contains_value(container: Any, target: Any) -> bool:
+    """Check membership without conflating bool with int/float."""
+    if isinstance(container, str):
+        return target in container
+    return any(_values_equal(item, target) for item in container)
+
+
 def build_metadata_filter_fn(
     metadata_lookup_fn: Callable[[str], Mapping[str, Any]],
     metadata_filters: Optional[MetadataFilters] = None,
@@ -118,9 +132,16 @@ def build_metadata_filter_fn(
                 return operator in (FilterOperator.NE, FilterOperator.NIN)
 
             if operator == FilterOperator.EQ:
-                return metadata_value == value
+                return _values_equal(metadata_value, value)
             if operator == FilterOperator.NE:
-                return metadata_value != value
+                return not _values_equal(metadata_value, value)
+            if operator in (
+                FilterOperator.GT,
+                FilterOperator.GTE,
+                FilterOperator.LT,
+                FilterOperator.LTE,
+            ) and isinstance(metadata_value, bool) != isinstance(value, bool):
+                return False
             if operator == FilterOperator.GT:
                 return metadata_value > value
             if operator == FilterOperator.GTE:
@@ -130,11 +151,11 @@ def build_metadata_filter_fn(
             if operator == FilterOperator.LTE:
                 return metadata_value <= value
             if operator == FilterOperator.IN:
-                return metadata_value in value
+                return _contains_value(value, metadata_value)
             if operator == FilterOperator.NIN:
-                return metadata_value not in value
+                return not _contains_value(value, metadata_value)
             if operator == FilterOperator.CONTAINS:
-                return value in metadata_value
+                return _contains_value(metadata_value, value)
             if operator == FilterOperator.TEXT_MATCH:
                 if isinstance(value, str) and isinstance(metadata_value, str):
                     return value in metadata_value
@@ -150,9 +171,9 @@ def build_metadata_filter_fn(
                     "TEXT_MATCH_INSENSITIVE filter"
                 )
             if operator == FilterOperator.ALL:
-                return all(val in metadata_value for val in value)
+                return all(_contains_value(metadata_value, val) for val in value)
             if operator == FilterOperator.ANY:
-                return any(val in metadata_value for val in value)
+                return any(_contains_value(metadata_value, val) for val in value)
 
             raise ValueError(f"Invalid operator: {operator}")
 
