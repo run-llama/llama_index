@@ -665,3 +665,84 @@ async def test_docstore_strategy_not_mutated_on_arun_without_vector_store() -> N
             await pipeline.arun(documents=[Document.example()])
 
         assert pipeline.docstore_strategy is strategy
+
+
+def _chunks(*docs: str) -> list:
+    """Re-parse documents into fresh chunk nodes, as a new ingestion run would."""
+    return [
+        TextNode(
+            text=f"{text} chunk {i}",
+            relationships={
+                NodeRelationship.SOURCE: RelatedNodeInfo(node_id=doc_id),
+            },
+        )
+        for doc_id, text in (d.split(":") for d in docs)
+        for i in range(2)
+    ]
+
+
+def _chunk_pipeline(strategy: DocstoreStrategy) -> IngestionPipeline:
+    return IngestionPipeline(
+        transformations=[MockEmbedding(embed_dim=1)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+        docstore_strategy=strategy,
+        disable_cache=True,
+    )
+
+
+def _assert_stored(pipeline: IngestionPipeline, *texts: str) -> None:
+    expected = sorted(f"{text} chunk {i}" for text in texts for i in range(2))
+    assert sorted(n.get_content() for n in pipeline.docstore.docs.values()) == expected
+    assert len(pipeline.vector_store.data.embedding_dict) == len(expected)
+
+
+UPSERT_STRATEGIES = [DocstoreStrategy.UPSERTS, DocstoreStrategy.UPSERTS_AND_DELETE]
+
+
+@pytest.mark.parametrize("strategy", UPSERT_STRATEGIES)
+def test_pipeline_upserts_chunked_nodes(strategy: DocstoreStrategy) -> None:
+    pipeline = _chunk_pipeline(strategy)
+
+    assert len(pipeline.run(nodes=_chunks("1:old", "2:other"))) == 4
+    for _ in range(2):
+        assert len(pipeline.run(nodes=_chunks("1:old", "2:other"))) == 0
+    _assert_stored(pipeline, "old", "other")
+
+    assert len(pipeline.run(nodes=_chunks("1:new", "2:other"))) == 2
+    _assert_stored(pipeline, "new", "other")
+
+
+def test_pipeline_upserts_and_delete_removes_missing_chunked_doc() -> None:
+    pipeline = _chunk_pipeline(DocstoreStrategy.UPSERTS_AND_DELETE)
+
+    pipeline.run(nodes=_chunks("1:old", "2:other"))
+    pipeline.run(nodes=_chunks("1:old"))
+
+    _assert_stored(pipeline, "old")
+
+
+def test_pipeline_upserts_replaces_chunks_stored_without_doc_hash() -> None:
+    pipeline = _chunk_pipeline(DocstoreStrategy.UPSERTS)
+    stale = _chunks("1:old")
+    pipeline.docstore.add_documents(stale)
+    pipeline.vector_store.add(MockEmbedding(embed_dim=1)(stale))
+
+    pipeline.run(nodes=_chunks("1:new"))
+
+    _assert_stored(pipeline, "new")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strategy", UPSERT_STRATEGIES)
+async def test_async_pipeline_upserts_chunked_nodes(
+    strategy: DocstoreStrategy,
+) -> None:
+    pipeline = _chunk_pipeline(strategy)
+
+    assert len(await pipeline.arun(nodes=_chunks("1:old", "2:other"))) == 4
+    for _ in range(2):
+        assert len(await pipeline.arun(nodes=_chunks("1:old", "2:other"))) == 0
+
+    assert len(await pipeline.arun(nodes=_chunks("1:new", "2:other"))) == 2
+    _assert_stored(pipeline, "new", "other")
