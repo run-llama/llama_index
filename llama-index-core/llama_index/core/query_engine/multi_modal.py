@@ -85,7 +85,7 @@ class SimpleMultiModalQueryEngine(BaseQueryEngine):
                 )  # pants: no-infer-dep
 
                 self._multi_modal_llm = OpenAIResponses(
-                    model="gpt-4.1", max_output_tokens=1000
+                    model="gpt-6-luna", max_output_tokens=1000
                 )
             except ImportError as e:
                 raise ImportError(

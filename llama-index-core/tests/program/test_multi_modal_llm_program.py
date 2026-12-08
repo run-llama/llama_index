@@ -46,3 +46,15 @@ def test_multi_modal_llm_program(image_url: str) -> None:
     obj_output = multi_modal_llm_program(test_input="hello")
     assert isinstance(obj_output, TestModel)
     assert obj_output.hello == "world"
+
+
+def test_default_multi_modal_llm_is_not_a_retired_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The OpenAI fallback must not be a model OpenAI is retiring (gpt-4.1)."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    program = MultiModalLLMCompletionProgram.from_defaults(
+        output_cls=TestModel,
+        prompt_template_str="This is a test prompt with a {test_input}.",
+    )
+    assert program._multi_modal_llm.model == "gpt-6-luna"
