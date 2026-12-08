@@ -986,6 +986,20 @@ client = weaviate.Client(
 vector_store = WeaviateVectorStore(weaviate_client=client)
 ```
 
+**YDB**
+
+```python
+from llama_index.vector_stores.ydb import YDBVectorStore
+
+vector_store = YDBVectorStore(
+    host="localhost",
+    port=2136,
+    database="/local",
+    table_name="llamaindex_paul_graham_example",
+    embed_dim=384,
+)
+```
+
 **Zep**
 
 Zep stores texts, metadata, and embeddings. All are returned in search results.

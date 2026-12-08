@@ -69,6 +69,7 @@ We are actively adding more integrations and improving feature coverage for each
 | Vertex AI Vector Search    | cloud                   | ✓                  |               | ✓      | ✓               |                               |
 | Weaviate                   | self-hosted / cloud     | ✓                  | ✓             | ✓      | ✓               |                               |
 | WordLift                   | cloud                   | ✓                  | ✓             | ✓      | ✓               | ✓                             |
+| YDB                        | self-hosted / cloud     | ✓                  | ✓             | ✓      | ✓               | ✓                             |
 
 For more details, see [Vector Store Integrations](/python/framework/community/integrations/vector_stores).
 
@@ -131,4 +132,5 @@ For more details, see [Vector Store Integrations](/python/framework/community/in
 - [Weaviate](/python/examples/vector_stores/weaviateindexdemo)
 - [Weaviate Hybrid Search](/python/examples/vector_stores/weaviateindexdemo-hybrid)
 - [WordLift](/python/examples/vector_stores/wordliftdemo)
+- [YDB](/python/framework/integrations/vector_stores/ydbvectorstoredemo)
 - [Zep](/python/examples/vector_stores/zepindexdemo)
