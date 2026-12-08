@@ -751,6 +751,57 @@ print(f"Response: {response}")
 
 ![tracing](https://cdn.getmaxim.ai/public/images/llamaindex.gif)
 
+### Execlave
+
+[Execlave](https://www.execlave.com) is an AI agent governance platform. The `execlave-sdk` package checks each tool call of a LlamaIndex agent against policies defined in Execlave before the tool runs (the policy can let it run and record it, refuse it, or hold it for a reviewer's approval), and records queries, model calls, retrievals and tool calls as traces through the `instrumentation` module.
+
+#### Usage Pattern
+
+- Install the SDK with `pip install "execlave-sdk[llamaindex]>=1.12.5"` (llama-index-core 0.11 or later)
+- Set your Execlave API key in the `EXECLAVE_API_KEY` environment variable
+
+```python
+from llama_index.core.agent.workflow import FunctionAgent
+from llama_index.core.instrumentation import get_dispatcher
+from llama_index.core.tools import FunctionTool
+from llama_index.llms.openai import OpenAI
+
+from execlave import Execlave
+from execlave.integrations.llamaindex import ExeclaveLlamaIndexHandler, guard_tools
+
+
+def issue_refund(order_id: str) -> str:
+    """Refund an order."""
+    return f"Refunded order {order_id}"
+
+
+exe = Execlave()  # reads EXECLAVE_API_KEY
+exe.register_agent(agent_id="support-bot", name="Support bot")
+
+# Tracing through the instrumentation module
+handler = ExeclaveLlamaIndexHandler(exe, agent_id="support-bot")
+get_dispatcher().add_event_handler(handler)
+get_dispatcher().add_span_handler(handler.span_handler())
+
+# Each guarded tool is checked against Execlave policies before it runs.
+# A refused call does not run; the agent receives an error ToolOutput instead.
+agent = FunctionAgent(
+    tools=guard_tools(
+        [FunctionTool.from_defaults(fn=issue_refund)], exe, agent_id="support-bot"
+    ),
+    llm=OpenAI(model="gpt-4o-mini"),
+)
+
+response = await agent.run(user_msg="Refund order A-1001")
+print(response)
+
+exe.shutdown()  # send queued spans before exit
+```
+
+#### Guides
+
+- [Execlave LlamaIndex integration guide](https://www.execlave.com/docs/integrations/llamaindex)
+
 ## Other Partner `One-Click` Integrations (Legacy Modules)
 
 These partner integrations use our legacy `CallbackManager` or third-party calls.
