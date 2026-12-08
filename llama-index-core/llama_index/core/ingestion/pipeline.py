@@ -4,13 +4,14 @@ import multiprocessing
 import os
 import re
 import warnings
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from enum import Enum
 from functools import partial
 from hashlib import sha256
 from itertools import repeat
 from pathlib import Path
-from typing import Any, Generator, List, Optional, Sequence, Union
+from typing import Any, Dict, Generator, List, Optional, Sequence, Union
 
 from fsspec import AbstractFileSystem
 
@@ -237,6 +238,28 @@ def _arun_transformations_worker(
         collection = cache_collection or cache.collection
         cache_entries = cache.cache.get_all(collection=collection)
     return list(result_nodes), cache_entries
+
+
+def _get_doc_hashes(nodes: Sequence[BaseNode]) -> Dict[str, str]:
+    """
+    Get one hash per source document, keyed the way upserts look it up.
+
+    Nodes with a ``ref_doc_id`` are chunks of one document, so their hashes are
+    combined. Other nodes are documents themselves.
+    """
+    doc_hashes: Dict[str, str] = {}
+    chunk_hashes: Dict[str, List[str]] = defaultdict(list)
+    for node in nodes:
+        if node.ref_doc_id:
+            chunk_hashes[node.ref_doc_id].append(node.hash)
+        else:
+            doc_hashes[node.id_] = node.hash
+
+    for ref_doc_id, hashes in chunk_hashes.items():
+        combined = "".join(sorted(hashes))
+        doc_hashes[ref_doc_id] = sha256(combined.encode()).hexdigest()
+
+    return doc_hashes
 
 
 class DocstoreStrategy(str, Enum):
@@ -473,33 +496,43 @@ class IngestionPipeline(BaseModel):
         """Handle docstore upserts by checking hashes and ids."""
         assert self.docstore is not None
 
-        doc_ids_from_nodes = set()
-        deduped_nodes_to_run = []
-        for node in nodes:
-            ref_doc_id = node.ref_doc_id if node.ref_doc_id else node.id_
-            doc_ids_from_nodes.add(ref_doc_id)
+        doc_hashes = _get_doc_hashes(nodes)
+        changed_doc_ids = set()
+        for ref_doc_id, doc_hash in doc_hashes.items():
             existing_hash = self.docstore.get_document_hash(ref_doc_id)
-            if not existing_hash:
-                # document doesn't exist, so add it
-                deduped_nodes_to_run.append(node)
-            elif existing_hash and existing_hash != node.hash:
+            if existing_hash == doc_hash:
+                continue  # document exists and is unchanged, so skip it
+
+            # the ref doc check covers chunks stored without a document hash
+            if existing_hash or (
+                self.docstore.get_ref_doc_info(ref_doc_id) is not None
+            ):
                 self.docstore.delete_ref_doc(ref_doc_id, raise_error=False)
 
                 if self.vector_store is not None:
                     self.vector_store.delete(ref_doc_id)
 
-                deduped_nodes_to_run.append(node)
-            else:
-                continue  # document exists and is unchanged, so skip it
+            changed_doc_ids.add(ref_doc_id)
+
+        deduped_nodes_to_run = [
+            n for n in nodes if (n.ref_doc_id or n.id_) in changed_doc_ids
+        ]
 
         if self.docstore_strategy == DocstoreStrategy.UPSERTS_AND_DELETE:
             # Identify missing docs and delete them from docstore and vector store
             existing_doc_ids_before = set(
                 self.docstore.get_all_document_hashes().values()
             )
-            doc_ids_to_delete = existing_doc_ids_before - doc_ids_from_nodes
-            for ref_doc_id in doc_ids_to_delete:
-                self.docstore.delete_document(ref_doc_id)
+            # chunks of an incoming document are not missing documents
+            ref_doc_infos = self.docstore.get_all_ref_doc_info() or {}
+            doc_ids_to_keep = set(doc_hashes)
+            for ref_doc_id in doc_hashes:
+                if ref_doc_id in ref_doc_infos:
+                    doc_ids_to_keep.update(ref_doc_infos[ref_doc_id].node_ids)
+
+            for ref_doc_id in existing_doc_ids_before - doc_ids_to_keep:
+                self.docstore.delete_ref_doc(ref_doc_id, raise_error=False)
+                self.docstore.delete_document(ref_doc_id, raise_error=False)
 
                 if self.vector_store is not None:
                     self.vector_store.delete(ref_doc_id)
@@ -528,7 +561,7 @@ class IngestionPipeline(BaseModel):
             DocstoreStrategy.UPSERTS,
             DocstoreStrategy.UPSERTS_AND_DELETE,
         ):
-            self.docstore.set_document_hashes({n.id_: n.hash for n in nodes})
+            self.docstore.set_document_hashes(_get_doc_hashes(nodes))
             self.docstore.add_documents(nodes, store_text=store_doc_text)
         elif effective_strategy == DocstoreStrategy.DUPLICATES_ONLY:
             self.docstore.add_documents(nodes, store_text=store_doc_text)
@@ -675,7 +708,7 @@ class IngestionPipeline(BaseModel):
             DocstoreStrategy.UPSERTS,
             DocstoreStrategy.UPSERTS_AND_DELETE,
         ):
-            await self.docstore.aset_document_hashes({n.id_: n.hash for n in nodes})
+            await self.docstore.aset_document_hashes(_get_doc_hashes(nodes))
             await self.docstore.async_add_documents(nodes, store_text=store_doc_text)
         elif effective_strategy == DocstoreStrategy.DUPLICATES_ONLY:
             await self.docstore.async_add_documents(nodes, store_text=store_doc_text)
@@ -709,33 +742,43 @@ class IngestionPipeline(BaseModel):
         """Handle docstore upserts by checking hashes and ids."""
         assert self.docstore is not None
 
-        doc_ids_from_nodes = set()
-        deduped_nodes_to_run = []
-        for node in nodes:
-            ref_doc_id = node.ref_doc_id if node.ref_doc_id else node.id_
-            doc_ids_from_nodes.add(ref_doc_id)
+        doc_hashes = _get_doc_hashes(nodes)
+        changed_doc_ids = set()
+        for ref_doc_id, doc_hash in doc_hashes.items():
             existing_hash = await self.docstore.aget_document_hash(ref_doc_id)
-            if not existing_hash:
-                # document doesn't exist, so add it
-                deduped_nodes_to_run.append(node)
-            elif existing_hash and existing_hash != node.hash:
+            if existing_hash == doc_hash:
+                continue  # document exists and is unchanged, so skip it
+
+            # the ref doc check covers chunks stored without a document hash
+            if existing_hash or (
+                await self.docstore.aget_ref_doc_info(ref_doc_id) is not None
+            ):
                 await self.docstore.adelete_ref_doc(ref_doc_id, raise_error=False)
 
                 if self.vector_store is not None:
                     await self.vector_store.adelete(ref_doc_id)
 
-                deduped_nodes_to_run.append(node)
-            else:
-                continue  # document exists and is unchanged, so skip it
+            changed_doc_ids.add(ref_doc_id)
+
+        deduped_nodes_to_run = [
+            n for n in nodes if (n.ref_doc_id or n.id_) in changed_doc_ids
+        ]
 
         if self.docstore_strategy == DocstoreStrategy.UPSERTS_AND_DELETE:
             # Identify missing docs and delete them from docstore and vector store
             existing_doc_ids_before = set(
                 (await self.docstore.aget_all_document_hashes()).values()
             )
-            doc_ids_to_delete = existing_doc_ids_before - doc_ids_from_nodes
-            for ref_doc_id in doc_ids_to_delete:
-                await self.docstore.adelete_document(ref_doc_id)
+            # chunks of an incoming document are not missing documents
+            ref_doc_infos = await self.docstore.aget_all_ref_doc_info() or {}
+            doc_ids_to_keep = set(doc_hashes)
+            for ref_doc_id in doc_hashes:
+                if ref_doc_id in ref_doc_infos:
+                    doc_ids_to_keep.update(ref_doc_infos[ref_doc_id].node_ids)
+
+            for ref_doc_id in existing_doc_ids_before - doc_ids_to_keep:
+                await self.docstore.adelete_ref_doc(ref_doc_id, raise_error=False)
+                await self.docstore.adelete_document(ref_doc_id, raise_error=False)
 
                 if self.vector_store is not None:
                     await self.vector_store.adelete(ref_doc_id)
