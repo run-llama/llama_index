@@ -11,7 +11,7 @@ dev = [
     "openai",
     "pandas",
     "pre-commit==4.7.0",
-    "pylint==4.1.4",
+    "pylint==4.1.5",
     "pytest-asyncio",
     "pytest-mock>=3.14.0",
     "pytest",
@@ -21,7 +21,7 @@ dev = [
     "types-protobuf>=4.24.0.4,<8",
     "types-redis==4.6.0.20241004",
     "types-requests==2.33.0.20261030",
-    "types-setuptools==84.2.0.20261122",
+    "types-setuptools==84.2.0.20261204",
     "tomli>=2.2.1",
 ]
 
