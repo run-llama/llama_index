@@ -1,14 +1,26 @@
 import asyncio
+import json
 from abc import abstractmethod
 import functools
 import inspect
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Type, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Type,
+    Union,
+)
 
 from llama_index.core.base.llms.types import (
     ChatMessage,
     ChatResponse,
     ChatResponseAsyncGen,
     ChatResponseGen,
+    ToolCallBlock,
 )
 from llama_index.core.llms.llm import LLM, ToolSelection
 
@@ -19,6 +31,228 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from llama_index.core.chat_engine.types import AgentChatResponse
     from llama_index.core.tools.types import BaseTool
+
+
+class IncompleteToolCallError(RuntimeError):
+    """
+    Raised when a model emits a tool call whose arguments are not complete JSON.
+
+    Streaming tool calls arrive incrementally. A provider connection can close
+    before the argument JSON is finished, and some integrations parse the
+    partial JSON instead of rejecting it. Running such a tool call would silently
+    replace the missing arguments with their defaults, so callers must stop
+    before execution.
+    """
+
+
+def _tool_call_key(
+    tool_call_id: Optional[str], tool_name: Optional[str], index: int
+) -> str:
+    """Build a stable key for a tool call across streaming chunks."""
+    if tool_call_id:
+        return f"id:{tool_call_id}"
+    if tool_name:
+        return f"name:{tool_name}:{index}"
+    return f"index:{index}"
+
+
+def _get_legacy_tool_call_fields(
+    tool_call: Any,
+) -> tuple[Optional[str], Optional[str], Any]:
+    """Extract id, name, and raw arguments from legacy tool-call payloads."""
+    if isinstance(tool_call, dict):
+        call_id = tool_call.get("id") or tool_call.get("tool_id")
+        function = tool_call.get("function")
+        if isinstance(function, dict):
+            return call_id, function.get("name"), function.get("arguments")
+        if function is not None:
+            return (
+                call_id,
+                getattr(function, "name", None),
+                getattr(function, "arguments", None),
+            )
+        return (
+            call_id,
+            tool_call.get("tool_name") or tool_call.get("name"),
+            tool_call.get("tool_kwargs", tool_call.get("arguments")),
+        )
+
+    call_id = getattr(tool_call, "id", None) or getattr(tool_call, "tool_id", None)
+    function = getattr(tool_call, "function", None)
+    if function is not None:
+        return (
+            call_id,
+            getattr(function, "name", None),
+            getattr(function, "arguments", None),
+        )
+    return (
+        call_id,
+        getattr(tool_call, "tool_name", None),
+        getattr(tool_call, "tool_kwargs", None),
+    )
+
+
+def _iter_tool_call_arguments(
+    message: ChatMessage,
+) -> Iterator[tuple[str, Optional[str], Optional[str]]]:
+    """
+    Yield ``(key, tool name, raw arguments)`` for every tool call in a message.
+
+    Raw arguments are only returned when the provider kept them as a string.
+    A value of ``None`` means the arguments were already parsed into a mapping
+    (or no tool call has arguments), so there is nothing partial to validate.
+    """
+    tool_call_blocks = [
+        block for block in message.blocks if isinstance(block, ToolCallBlock)
+    ]
+    if tool_call_blocks:
+        for index, block in enumerate(tool_call_blocks):
+            raw_arguments = (
+                block.tool_kwargs if isinstance(block.tool_kwargs, str) else None
+            )
+            yield (
+                _tool_call_key(block.tool_call_id, block.tool_name, index),
+                block.tool_name,
+                raw_arguments,
+            )
+        return
+
+    legacy_tool_calls = message.additional_kwargs.get("tool_calls") or []
+    for index, tool_call in enumerate(legacy_tool_calls):
+        call_id, tool_name, raw_arguments = _get_legacy_tool_call_fields(tool_call)
+        yield (
+            _tool_call_key(call_id, tool_name, index),
+            tool_name,
+            raw_arguments if isinstance(raw_arguments, str) else None,
+        )
+
+
+def _is_complete_tool_call_arguments(raw_arguments: str) -> bool:
+    """Return True when raw tool-call arguments form a complete JSON object."""
+    if not raw_arguments.strip():
+        # Some providers represent a no-argument call with an empty string.
+        return True
+    try:
+        parsed_arguments = json.loads(raw_arguments)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(parsed_arguments, dict)
+
+
+def _finish_reason_state(response: ChatResponse) -> tuple[bool, bool]:
+    """
+    Return ``(saw finish_reason field, saw a terminal finish_reason)``.
+
+    This is a no-op for providers that do not expose a ``finish_reason`` in
+    ``ChatResponse.raw``. When they do, a tool-call stream ending with only
+    ``None`` values means the connection closed prematurely.
+    """
+    raw = response.raw
+    if raw is None:
+        return False, False
+    model_dump = getattr(raw, "model_dump", None)
+    if callable(model_dump):
+        raw = model_dump()
+
+    choices = (
+        raw.get("choices") if isinstance(raw, dict) else getattr(raw, "choices", None)
+    )
+    if not isinstance(choices, list):
+        return False, False
+
+    reasons = []
+    for choice in choices:
+        if isinstance(choice, dict) and "finish_reason" in choice:
+            reasons.append(choice["finish_reason"])
+        elif hasattr(choice, "finish_reason"):
+            reasons.append(choice.finish_reason)
+    return bool(reasons), any(reason is not None for reason in reasons)
+
+
+class _ToolCallValidationState:
+    """Accumulate streamed tool-call arguments and validate them at stream end."""
+
+    def __init__(self) -> None:
+        self._arguments: Dict[str, tuple[Optional[str], str]] = {}
+        self._saw_tool_calls = False
+        self._saw_finish_reason_field = False
+        self._saw_terminal_finish_reason = False
+
+    def observe(self, response: ChatResponse) -> None:
+        for key, tool_name, raw_arguments in _iter_tool_call_arguments(
+            response.message
+        ):
+            self._saw_tool_calls = True
+            if raw_arguments is None:
+                continue
+
+            previous_arguments = self._arguments.get(key)
+            if previous_arguments is not None and not tool_name:
+                tool_name = previous_arguments[0]
+            self._arguments[key] = (tool_name, raw_arguments)
+
+        saw_field, saw_terminal = _finish_reason_state(response)
+        self._saw_finish_reason_field = self._saw_finish_reason_field or saw_field
+        self._saw_terminal_finish_reason = (
+            self._saw_terminal_finish_reason or saw_terminal
+        )
+
+    def validate(self, *, require_finish_reason: bool) -> None:
+        for tool_name, raw_arguments in self._arguments.values():
+            if not _is_complete_tool_call_arguments(raw_arguments):
+                preview = (
+                    raw_arguments
+                    if len(raw_arguments) <= 200
+                    else f"{raw_arguments[:200]}..."
+                )
+                name = tool_name or "<unknown>"
+                raise IncompleteToolCallError(
+                    f"Tool call {name!r} has incomplete JSON arguments: {preview!r}. "
+                    "The model stream may have ended before the tool call was "
+                    "complete; refusing to run the tool with partial arguments."
+                )
+
+        if (
+            require_finish_reason
+            and self._saw_tool_calls
+            and self._saw_finish_reason_field
+            and not self._saw_terminal_finish_reason
+        ):
+            raise IncompleteToolCallError(
+                "Model stream ended without a terminal finish_reason after "
+                "emitting tool calls; refusing to run a tool from an incomplete "
+                "response."
+            )
+
+
+def _validate_tool_call_response(response: ChatResponse) -> None:
+    state = _ToolCallValidationState()
+    state.observe(response)
+    state.validate(require_finish_reason=False)
+
+
+def _validate_tool_call_stream(stream: ChatResponseGen) -> ChatResponseGen:
+    def gen() -> ChatResponseGen:
+        state = _ToolCallValidationState()
+        for response in stream:
+            state.observe(response)
+            yield response
+        state.validate(require_finish_reason=True)
+
+    return gen()
+
+
+async def _avalidate_tool_call_stream(
+    stream: ChatResponseAsyncGen,
+) -> ChatResponseAsyncGen:
+    async def gen() -> ChatResponseAsyncGen:
+        state = _ToolCallValidationState()
+        async for response in stream:
+            state.observe(response)
+            yield response
+        state.validate(require_finish_reason=True)
+
+    return gen()
 
 
 class FunctionCallingLLM(LLM):
@@ -53,12 +287,14 @@ class FunctionCallingLLM(LLM):
             **kwargs,
         )
         response = self.chat(**chat_kwargs)
-        return self._validate_chat_with_tools_response(
+        response = self._validate_chat_with_tools_response(
             response,
             tools,
             allow_parallel_tool_calls=allow_parallel_tool_calls,
             **kwargs,
         )
+        _validate_tool_call_response(response)
+        return response
 
     async def achat_with_tools(
         self,
@@ -81,12 +317,14 @@ class FunctionCallingLLM(LLM):
             **kwargs,
         )
         response = await self.achat(**chat_kwargs)
-        return self._validate_chat_with_tools_response(
+        response = self._validate_chat_with_tools_response(
             response,
             tools,
             allow_parallel_tool_calls=allow_parallel_tool_calls,
             **kwargs,
         )
+        _validate_tool_call_response(response)
+        return response
 
     def stream_chat_with_tools(
         self,
@@ -108,8 +346,7 @@ class FunctionCallingLLM(LLM):
             tool_required=tool_required,
             **kwargs,
         )
-        # TODO: no validation for streaming outputs
-        return self.stream_chat(**chat_kwargs)
+        return _validate_tool_call_stream(self.stream_chat(**chat_kwargs))
 
     async def astream_chat_with_tools(
         self,
@@ -131,8 +368,7 @@ class FunctionCallingLLM(LLM):
             tool_required=tool_required,
             **kwargs,
         )
-        # TODO: no validation for streaming outputs
-        return await self.astream_chat(**chat_kwargs)
+        return await _avalidate_tool_call_stream(await self.astream_chat(**chat_kwargs))
 
     def _prepare_chat_with_tools_compat(
         self,
