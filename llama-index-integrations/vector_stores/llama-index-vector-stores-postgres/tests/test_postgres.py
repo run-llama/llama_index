@@ -3220,3 +3220,128 @@ async def test_mmr_query_filters_out_empty_embeddings_in_mixed_results(use_async
     assert "e1" not in result.ids
     assert "v1" in result.ids
     assert "v2" in result.ids
+
+
+# ================== Filter Clause Precision Tests ==================
+
+
+def _compile_pg_filter_clause(filter_: MetadataFilter) -> str:
+    """Compile PGVectorStore._build_filter_clause with the PostgreSQL dialect."""
+    from sqlalchemy.dialects import postgresql
+
+    mock_store = _create_mock_pg_vector_store()
+    mock_store._to_postgres_operator = PGVectorStore._to_postgres_operator.__get__(
+        mock_store
+    )
+    clause = PGVectorStore._build_filter_clause(mock_store, filter_)
+    return str(
+        clause.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("operator", "sql_op"),
+    [
+        (FilterOperator.EQ, "="),
+        (FilterOperator.NE, "!="),
+        (FilterOperator.GT, ">"),
+        (FilterOperator.GTE, ">="),
+        (FilterOperator.LT, "<"),
+        (FilterOperator.LTE, "<="),
+    ],
+)
+def test_build_filter_clause_64bit_int_precision(
+    operator: FilterOperator, sql_op: str
+) -> None:
+    """64-bit integers above 2^53 must not be cast to float or lose precision."""
+    sql_a = _compile_pg_filter_clause(
+        MetadataFilter(key="doc_id", value=9007199254740992, operator=operator)
+    )
+    sql_b = _compile_pg_filter_clause(
+        MetadataFilter(key="doc_id", value=9007199254740993, operator=operator)
+    )
+
+    assert "::float" not in sql_a.lower()
+    assert "double precision" not in sql_a.lower()
+    assert "::numeric" in sql_a.lower()
+    assert sql_a == f"(metadata_->>'doc_id')::numeric {sql_op} 9007199254740992"
+    assert sql_b == f"(metadata_->>'doc_id')::numeric {sql_op} 9007199254740993"
+    assert sql_a != sql_b
+
+
+def test_build_filter_clause_64bit_numeric_string_precision() -> None:
+    """Numeric string values above 2^53 should also preserve exact precision."""
+    sql = _compile_pg_filter_clause(
+        MetadataFilter(
+            key="doc_id", value="9007199254740993", operator=FilterOperator.EQ
+        )
+    )
+    assert sql == "(metadata_->>'doc_id')::numeric = 9007199254740993"
+
+
+def test_build_filter_clause_standard_int_and_float() -> None:
+    """Standard int and float filters compile cleanly with ::numeric."""
+    assert (
+        _compile_pg_filter_clause(
+            MetadataFilter(key="count", value=1, operator=FilterOperator.EQ)
+        )
+        == "(metadata_->>'count')::numeric = 1"
+    )
+    assert (
+        _compile_pg_filter_clause(
+            MetadataFilter(key="count", value=1.0, operator=FilterOperator.EQ)
+        )
+        == "(metadata_->>'count')::numeric = 1.0"
+    )
+    assert (
+        _compile_pg_filter_clause(
+            MetadataFilter(key="score", value=3.14, operator=FilterOperator.GT)
+        )
+        == "(metadata_->>'score')::numeric > 3.14"
+    )
+    assert (
+        _compile_pg_filter_clause(
+            MetadataFilter(key="score", value=-0.5, operator=FilterOperator.LT)
+        )
+        == "(metadata_->>'score')::numeric < -0.5"
+    )
+
+
+def test_build_filter_clause_bool_not_treated_as_numeric() -> None:
+    """Booleans (an int subclass in Python) must not be cast to numeric or float."""
+    sql_true = _compile_pg_filter_clause(
+        MetadataFilter.model_construct(
+            key="is_active", value=True, operator=FilterOperator.EQ
+        )
+    )
+    assert "::numeric" not in sql_true.lower()
+    assert "::float" not in sql_true.lower()
+    assert sql_true == "metadata_->>'is_active' = 'True'"
+
+
+def test_build_filter_clause_non_numeric_strings_and_in_64bit() -> None:
+    """Non-numeric strings use text comparison and IN/NIN preserve 64-bit ints."""
+    assert (
+        _compile_pg_filter_clause(
+            MetadataFilter(key="tag", value="alpha", operator=FilterOperator.EQ)
+        )
+        == "metadata_->>'tag' = 'alpha'"
+    )
+    assert (
+        _compile_pg_filter_clause(
+            MetadataFilter(key="tag", value="nan", operator=FilterOperator.EQ)
+        )
+        == "metadata_->>'tag' = 'nan'"
+    )
+    assert (
+        _compile_pg_filter_clause(
+            MetadataFilter(
+                key="doc_id",
+                value=[9007199254740992, 9007199254740993],
+                operator=FilterOperator.IN,
+            )
+        )
+        == "metadata_->>'doc_id' IN ('9007199254740992', '9007199254740993')"
+    )

@@ -1,5 +1,7 @@
 import logging
+import math
 import re
+from decimal import Decimal, InvalidOperation
 from typing import (
     Any,
     Dict,
@@ -735,21 +737,40 @@ class PGVectorStore(BasePydanticVectorStore):
                 f"{self._to_postgres_operator(filter_.operator)}"
             )
         else:
-            # Check if value is a number. If so, cast the metadata value to a float
-            # This is necessary because the metadata is stored as a string
-            try:
+            # Check if value is a number (excluding bool, which is an int subclass).
+            # Cast metadata text to numeric so 64-bit integers (> 2^53) keep exact precision.
+            numeric_value: Optional[str] = None
+            if isinstance(filter_.value, bool):
+                numeric_value = None
+            elif isinstance(filter_.value, int):
+                numeric_value = str(filter_.value)
+            elif isinstance(filter_.value, float):
+                if math.isfinite(filter_.value):
+                    numeric_value = str(filter_.value)
+            elif isinstance(filter_.value, Decimal):
+                if filter_.value.is_finite():
+                    numeric_value = str(filter_.value)
+            elif isinstance(filter_.value, str):
+                try:
+                    parsed = Decimal(filter_.value)
+                    if parsed.is_finite():
+                        numeric_value = str(parsed)
+                except InvalidOperation:
+                    pass
+
+            if numeric_value is not None:
                 return text(
-                    f"(metadata_->>'{filter_.key}')::float "
+                    f"(metadata_->>'{filter_.key}')::numeric "
                     f"{self._to_postgres_operator(filter_.operator)} "
-                    f"{float(filter_.value)}"
+                    f"{numeric_value}"
                 )
-            except ValueError:
-                # If not a number, then treat it as a string
-                return text(
-                    f"metadata_->>'{filter_.key}' "
-                    f"{self._to_postgres_operator(filter_.operator)} "
-                    f"'{filter_.value}'"
-                )
+
+            # If not a number, then treat it as a string
+            return text(
+                f"metadata_->>'{filter_.key}' "
+                f"{self._to_postgres_operator(filter_.operator)} "
+                f"'{filter_.value}'"
+            )
 
     def _recursively_apply_filters(self, filters: List[MetadataFilters]) -> Any:
         """
