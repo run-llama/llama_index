@@ -1,7 +1,7 @@
 """Zendesk reader."""
 
 import json
-from typing import List
+from typing import List, Optional
 
 from llama_index.core.readers.base import BaseReader
 from llama_index.core.schema import Document
@@ -14,13 +14,20 @@ class ZendeskReader(BaseReader):
     Args:
         zendesk_subdomain (str): Zendesk subdomain
         locale (str): Locale of articles
+        timeout (Optional[float]): Request timeout in seconds. Defaults to 30.0.
 
     """
 
-    def __init__(self, zendesk_subdomain: str, locale: str = "en-us") -> None:
+    def __init__(
+        self,
+        zendesk_subdomain: str,
+        locale: str = "en-us",
+        timeout: Optional[float] = 30.0,
+    ) -> None:
         """Initialize Zendesk reader."""
         self.zendesk_subdomain = zendesk_subdomain
         self.locale = locale
+        self.timeout = timeout
 
     def load_data(self) -> List[Document]:
         """
@@ -83,7 +90,8 @@ class ZendeskReader(BaseReader):
         else:
             url = next_page
 
-        response = requests.get(url)
+        response = requests.get(url, timeout=self.timeout)
+        response.raise_for_status()
 
         response_json = json.loads(response.text)
 
