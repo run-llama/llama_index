@@ -79,6 +79,32 @@ def test_chart_extraction(pptx_file):
     assert "series_info" in chart
 
 
+def test_chart_with_missing_values(tmp_path):
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    data = CategoryChartData()
+    data.categories = ["Q1", "Q2", "Q3"]
+    data.add_series("Sales", (0, None, 6))
+    data.add_series("Forecast", (None, None, None))
+    slide.shapes.add_chart(XL_CHART_TYPE.LINE, 0, 0, Inches(5), Inches(3), data)
+    path = tmp_path / "chart-with-gaps.pptx"
+    presentation.save(path)
+
+    [doc] = PptxReader().load_data(path)
+    chart = doc.metadata["charts"][0]
+    sales, forecast = chart["series_info"][0]["series"]
+    assert sales["values"] == [0, None, 6]
+    assert forecast["values"] == [None, None, None]
+    assert "Q1=0.0, Q2=N/A, Q3=6.0" in doc.text
+    assert "Series 'Sales' Range: 0.00 to 6.00, Average: 3.00" in doc.text
+    assert "Series 'Forecast' Range" not in doc.text
+
+
 def test_speaker_notes_extraction(pptx_file):
     """Test speaker notes extraction."""
     reader = PptxReader()
