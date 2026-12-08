@@ -27,7 +27,7 @@ dev = [
 
 [project]
 name = "llama-index-readers-web"
-version = "0.8.0"
+version = "0.8.1"
 description = "llama-index readers web integration"
 authors = [{name = "Your Name", email = "you@example.com"}]
 requires-python = ">=3.11,<4.0"
@@ -112,6 +112,7 @@ AgentQLWebReader = "jayfish0"
 AsyncWebPageReader = "Hironsan"
 BeautifulSoupWebReader = "thejessezhang"
 BrowserbaseWebReader = "llama-index"
+BrowserUseWebReader = "gregpr07"
 FireCrawlWebReader = "llama-index"
 HyperbrowserWebReader = "NikhilShahi"
 KnowledgeBaseWebReader = "jasonwcfan"
