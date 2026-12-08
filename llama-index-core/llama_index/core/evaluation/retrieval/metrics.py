@@ -1,6 +1,6 @@
 import math
 import os
-from typing import Any, Callable, ClassVar, Dict, List, Literal, Optional, Type
+from typing import Any, Callable, ClassVar, Dict, List, Literal, Mapping, Optional, Type
 
 import numpy as np
 from llama_index.core.bridge.pydantic import Field, PrivateAttr
@@ -427,6 +427,56 @@ class NDCG(BaseRetrievalMetric):
         return RetrievalMetricResult(score=ndcg_score)
 
 
+class GradedNDCG(BaseRetrievalMetric):
+    """Linear-gain NDCG at a fixed cutoff for explicit relevance judgments.
+
+    Unjudged IDs and repeated retrieved IDs earn zero gain. Repeated IDs
+    retain their ranking positions. A query with no positive judgments scores
+    zero. The default cutoff is 10; instantiate with cutoff=k to change it.
+    """
+
+    metric_name: ClassVar[str] = "graded_ndcg"
+    cutoff: int = Field(default=10, gt=0, strict=True, validate_default=True)
+
+    def compute(
+        self,
+        query: Optional[str] = None,
+        expected_ids: Optional[List[str]] = None,
+        retrieved_ids: Optional[List[str]] = None,
+        expected_texts: Optional[List[str]] = None,
+        retrieved_texts: Optional[List[str]] = None,
+        *,
+        expected_relevance: Optional[Mapping[str, float]] = None,
+        **kwargs: Any,
+    ) -> RetrievalMetricResult:
+        """Compute graded NDCG from nonnegative, finite relevance judgments."""
+        if expected_relevance is None or retrieved_ids is None:
+            raise ValueError("Expected relevance and retrieved ids must be provided")
+        if self.cutoff <= 0:
+            raise ValueError("cutoff must be positive")
+        if any(
+            not math.isfinite(grade) or grade < 0
+            for grade in expected_relevance.values()
+        ):
+            raise ValueError("Relevance grades must be finite and nonnegative")
+
+        # Linear gain is invariant under scaling. Normalize first to avoid
+        # overflow when summing very large but finite relevance grades.
+        scale = max(expected_relevance.values(), default=0.0)
+        if scale == 0:
+            return RetrievalMetricResult(score=0.0)
+        grades = {doc_id: grade / scale for doc_id, grade in expected_relevance.items()}
+        ideal = sorted(grades.values(), reverse=True)[: self.cutoff]
+        idcg = math.fsum(grade / math.log2(i + 1) for i, grade in enumerate(ideal, 1))
+        seen = set()
+        gains = []
+        for i, doc_id in enumerate(retrieved_ids[: self.cutoff], 1):
+            if doc_id not in seen:
+                gains.append(grades.get(doc_id, 0.0) / math.log2(i + 1))
+                seen.add(doc_id)
+        return RetrievalMetricResult(score=math.fsum(gains) / idcg)
+
+
 class CohereRerankRelevancyMetric(BaseRetrievalMetric):
     """Cohere rerank relevancy metric."""
 
@@ -500,6 +550,7 @@ METRIC_REGISTRY: Dict[str, Type[BaseRetrievalMetric]] = {
     "recall": Recall,
     "ap": AveragePrecision,
     "ndcg": NDCG,
+    "graded_ndcg": GradedNDCG,
     "cohere_rerank_relevancy": CohereRerankRelevancyMetric,
 }
 
