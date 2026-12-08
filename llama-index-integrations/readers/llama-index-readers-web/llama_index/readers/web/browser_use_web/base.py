@@ -56,7 +56,12 @@ class BrowserUseWebReader(BaseReader):
         if self.timeout is not None:
             body["timeout"] = self.timeout
         response = client.post(f"{self.api_url}/browsers", json=body)
-        response.raise_for_status()
+        if response.is_error:
+            raise httpx.HTTPStatusError(
+                f"Failed to create Browser Use browser: HTTP {response.status_code}: {response.text}",
+                request=response.request,
+                response=response,
+            )
         return response.json()
 
     def _stop_browser(self, client: httpx.Client, browser_id: str) -> None:
@@ -66,7 +71,10 @@ class BrowserUseWebReader(BaseReader):
             )
             response.raise_for_status()
         except httpx.HTTPError as e:
-            logger.warning(f"Failed to stop Browser Use browser {browser_id}: {e}")
+            logger.warning(
+                f"Failed to stop Browser Use browser {browser_id}: {e}. "
+                "It keeps running until its session timeout."
+            )
 
     def lazy_load_data(
         self,
@@ -100,16 +108,20 @@ class BrowserUseWebReader(BaseReader):
                         if browser.contexts
                         else browser.new_context()
                     )
-                    page = context.pages[0] if context.pages else context.new_page()
-                    for url in urls:
-                        page.goto(url)
-                        text = (
-                            page.inner_text("body") if text_content else page.content()
-                        )
-                        yield Document(
-                            text=text,
-                            metadata={"url": url, "title": page.title()},
-                        )
-                    browser.close()
+                    try:
+                        page = context.pages[0] if context.pages else context.new_page()
+                        for url in urls:
+                            page.goto(url)
+                            text = (
+                                page.inner_text("body")
+                                if text_content
+                                else page.content()
+                            )
+                            yield Document(
+                                text=text,
+                                metadata={"url": url, "title": page.title()},
+                            )
+                    finally:
+                        browser.close()
             finally:
                 self._stop_browser(client, session["id"])

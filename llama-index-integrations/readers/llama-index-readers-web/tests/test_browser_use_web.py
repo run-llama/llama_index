@@ -85,3 +85,21 @@ def test_browser_is_stopped_when_page_load_fails(api_requests, mock_page):
         reader.load_data(urls=["https://example.com"])
 
     assert [r.method for r in api_requests] == ["POST", "PATCH"]
+    browser = mock_page[1].__enter__.return_value.chromium.connect_over_cdp.return_value
+    browser.close.assert_called_once()
+
+
+def test_create_error_includes_api_message(monkeypatch, mock_page):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"detail": "Too many concurrent sessions"})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        base.httpx,
+        "Client",
+        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+    )
+    reader = BrowserUseWebReader(api_key="test-key")
+
+    with pytest.raises(httpx.HTTPStatusError, match="Too many concurrent sessions"):
+        reader.load_data(urls=["https://example.com"])
