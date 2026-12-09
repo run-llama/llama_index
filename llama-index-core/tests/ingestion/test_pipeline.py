@@ -1,3 +1,4 @@
+import asyncio
 from multiprocessing import cpu_count
 from pathlib import Path
 from typing import Sequence, Any
@@ -315,6 +316,103 @@ def test_pipeline_upserts_keep_all_nodes_per_doc() -> None:
     assert {n.id_ for n in result} == {n.id_ for n in nodes}, (
         "all nodes sharing a ref_doc_id must be kept, not collapsed to one"
     )
+
+
+@pytest.mark.parametrize("use_async", [False, True])
+def test_pipeline_upserts_replace_changed_chunks(use_async: bool) -> None:
+    pipeline = IngestionPipeline(
+        transformations=[MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+        docstore_strategy=DocstoreStrategy.UPSERTS,
+        disable_cache=True,
+    )
+
+    def make_chunks(text: str, prefix: str) -> list[TextNode]:
+        nodes = [
+            TextNode(text=f"{text} chunk {i}", id_=f"{prefix}-{i}") for i in range(2)
+        ]
+        for node in nodes:
+            node.relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(
+                node_id="source-doc"
+            )
+        return nodes
+
+    def run(nodes: list[TextNode]) -> Sequence[BaseNode]:
+        if use_async:
+            return asyncio.run(pipeline.arun(nodes=nodes))
+        return pipeline.run(nodes=nodes)
+
+    first_nodes = make_chunks("same", "first")
+    run(first_nodes)
+    assert pipeline.vector_store is not None
+    assert len(pipeline.vector_store.data.embedding_dict) == 2
+
+    unchanged_nodes = make_chunks("same", "unchanged")
+    assert run(unchanged_nodes) == []
+    assert len(pipeline.vector_store.data.embedding_dict) == 2
+
+    changed_nodes = make_chunks("updated", "changed")
+    assert {node.id_ for node in run(changed_nodes)} == {
+        node.id_ for node in changed_nodes
+    }
+    assert set(pipeline.vector_store.data.embedding_dict) == {
+        node.id_ for node in changed_nodes
+    }
+    assert pipeline.docstore is not None
+    ref_doc_info = pipeline.docstore.get_ref_doc_info("source-doc")
+    assert ref_doc_info is not None
+    assert set(ref_doc_info.node_ids) == {node.id_ for node in changed_nodes}
+
+
+@pytest.mark.parametrize("use_async", [False, True])
+def test_pipeline_upserts_and_delete_tracks_ref_doc_ids(use_async: bool) -> None:
+    pipeline = IngestionPipeline(
+        transformations=[MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+        docstore_strategy=DocstoreStrategy.UPSERTS_AND_DELETE,
+        disable_cache=True,
+    )
+
+    def make_nodes(
+        ref_doc_id: str, text: str, prefix: str, count: int
+    ) -> list[TextNode]:
+        nodes = [
+            TextNode(text=f"{text} chunk {i}", id_=f"{prefix}-{i}")
+            for i in range(count)
+        ]
+        for node in nodes:
+            node.relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(
+                node_id=ref_doc_id
+            )
+        return nodes
+
+    first_nodes = make_nodes("source-doc", "same", "first", 2)
+    other_nodes = make_nodes("other-doc", "other", "other", 1)
+    all_nodes = first_nodes + other_nodes
+
+    def run(nodes: list[BaseNode]) -> Sequence[BaseNode]:
+        if use_async:
+            return asyncio.run(pipeline.arun(nodes=nodes))
+        return pipeline.run(nodes=nodes)
+
+    run(all_nodes)
+    assert pipeline.docstore is not None
+    assert set((pipeline.docstore.get_all_ref_doc_info() or {}).keys()) == {
+        "source-doc",
+        "other-doc",
+    }
+
+    replacement_nodes = make_nodes("source-doc", "same", "replacement", 2)
+    assert run(replacement_nodes) == []
+    assert set((pipeline.docstore.get_all_ref_doc_info() or {}).keys()) == {
+        "source-doc"
+    }
+    assert pipeline.vector_store is not None
+    assert set(pipeline.vector_store.data.embedding_dict) == {
+        node.id_ for node in first_nodes
+    }
 
 
 @pytest.mark.skipif(cpu_count() < 2, reason="requires at least 2 CPUs")
