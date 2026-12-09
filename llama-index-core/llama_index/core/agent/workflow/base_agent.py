@@ -42,6 +42,7 @@ from llama_index.core.bridge.pydantic import (
 )
 from llama_index.core.prompts import PromptTemplate
 from llama_index.core.agent.utils import generate_structured_response
+from llama_index.core.base.llms.types import MessageRole
 from llama_index.core.llms import ChatMessage, ChatResponse, LLM, TextBlock
 from llama_index.core.memory import BaseMemory, ChatMemoryBuffer
 from llama_index.core.prompts.base import BasePromptTemplate, PromptTemplate
@@ -78,6 +79,40 @@ WORKFLOW_KWARGS = (
 
 def get_default_llm() -> LLM:
     return Settings.llm
+
+
+def _message_text(message: ChatMessage) -> str:
+    """Join the text blocks of a message, the same way ``init_run`` builds ``user_msg_str``."""
+    return "\n".join(
+        block.text for block in message.blocks if isinstance(block, TextBlock)
+    )
+
+
+async def _build_retry_input(
+    ctx: Context, history: List[ChatMessage], retry_messages: List[ChatMessage]
+) -> List[ChatMessage]:
+    """
+    Build the LLM input used to retry after an output the agent could not parse.
+
+    The user message of the current run is already in memory (``init_run`` puts it
+    there), so it must not be appended again. It is only added back when the latest
+    user message in memory is not this run's message, e.g. when a small
+    ``token_limit`` trimmed it away.
+    """
+    retry_input = [*history]
+    # A missing key is tolerated on purpose: without a stored message there is
+    # nothing to re-add, and the retry should still go ahead instead of raising.
+    user_msg_str = await ctx.store.get("user_msg_str", default=None)
+    if user_msg_str:
+        last_user_msg = next(
+            (m for m in reversed(history) if m.role == MessageRole.USER), None
+        )
+        # Containment rather than equality: memory may prepend memory-block
+        # content to the latest user message (``InsertMethod.USER``), and the
+        # memory copy can also carry non-text blocks such as images.
+        if last_user_msg is None or user_msg_str not in _message_text(last_user_msg):
+            retry_input.append(ChatMessage(role=MessageRole.USER, content=user_msg_str))
+    return [*retry_input, *retry_messages]
 
 
 class BaseWorkflowAgentMeta(WorkflowMeta, ModelMetaclass):
@@ -556,14 +591,10 @@ class BaseWorkflowAgent(
         if ev.retry_messages:
             # Retry with the given messages to let the LLM fix potential errors
             history = await memory.aget()
-            user_msg_str = await ctx.store.get("user_msg_str")
+            retry_input = await _build_retry_input(ctx, history, ev.retry_messages)
 
             return AgentInput(
-                input=[
-                    *history,
-                    ChatMessage(role="user", content=user_msg_str),
-                    *ev.retry_messages,
-                ],
+                input=retry_input,
                 current_agent_name=self.name,
             )
 
