@@ -757,8 +757,8 @@ print(f"Response: {response}")
 
 #### Usage Pattern
 
-- Install the SDK with `pip install "execlave-sdk[llamaindex]>=1.12.5"` (llama-index-core 0.11 or later)
-- Set your Execlave API key in the `EXECLAVE_API_KEY` environment variable
+- Install the SDK and the OpenAI LLM integration the example uses: `pip install "execlave-sdk[llamaindex]>=1.12.5" llama-index-llms-openai` (llama-index-core 0.11 or later)
+- Set your Execlave API key in the `EXECLAVE_API_KEY` environment variable, and your OpenAI key in `OPENAI_API_KEY`
 
 ```python
 from llama_index.core.agent.workflow import FunctionAgent
