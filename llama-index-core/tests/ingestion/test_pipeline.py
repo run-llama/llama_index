@@ -284,9 +284,11 @@ def test_pipeline_dedup_within_single_batch() -> None:
     )
 
 
-def _nodes_sharing_ref_doc(ref_doc_id: str, count: int) -> list[BaseNode]:
+def _nodes_sharing_ref_doc(
+    ref_doc_id: str, count: int, id_prefix: str = "node"
+) -> list[BaseNode]:
     nodes: list[BaseNode] = [
-        TextNode(text=f"chunk {i}", id_=f"node-{i}") for i in range(count)
+        TextNode(text=f"chunk {i}", id_=f"{id_prefix}-{i}") for i in range(count)
     ]
     for node in nodes:
         node.relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(
@@ -315,6 +317,132 @@ def test_pipeline_upserts_keep_all_nodes_per_doc() -> None:
     assert {n.id_ for n in result} == {n.id_ for n in nodes}, (
         "all nodes sharing a ref_doc_id must be kept, not collapsed to one"
     )
+
+
+@pytest.mark.parametrize(
+    "strategy", [DocstoreStrategy.UPSERTS, DocstoreStrategy.UPSERTS_AND_DELETE]
+)
+def test_pipeline_upserts_replace_chunks_by_ref_doc_id(
+    strategy: DocstoreStrategy,
+) -> None:
+    pipeline = IngestionPipeline(
+        transformations=[MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+        docstore_strategy=strategy,
+        disable_cache=True,
+    )
+
+    first_run = pipeline.run(
+        nodes=_nodes_sharing_ref_doc("source-doc", 2, id_prefix="first")
+    )
+    unchanged_run = pipeline.run(
+        nodes=_nodes_sharing_ref_doc("source-doc", 2, id_prefix="second")
+    )
+    changed_nodes = [
+        TextNode(text=f"updated chunk {i}", id_=f"updated-node-{i}") for i in range(2)
+    ]
+    for node in changed_nodes:
+        node.relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(
+            node_id="source-doc"
+        )
+    changed_run = pipeline.run(nodes=changed_nodes)
+
+    assert len(first_run) == 2
+    assert unchanged_run == []
+    assert len(changed_run) == 2
+    assert len(pipeline.vector_store.data.embedding_dict) == 2
+    assert {node.get_content() for node in pipeline.docstore.docs.values()} == {
+        "updated chunk 0",
+        "updated chunk 1",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "strategy", [DocstoreStrategy.UPSERTS, DocstoreStrategy.UPSERTS_AND_DELETE]
+)
+async def test_async_pipeline_upserts_replace_chunks_by_ref_doc_id(
+    strategy: DocstoreStrategy,
+) -> None:
+    pipeline = IngestionPipeline(
+        transformations=[MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+        docstore_strategy=strategy,
+        disable_cache=True,
+    )
+
+    first_run = await pipeline.arun(
+        nodes=_nodes_sharing_ref_doc("source-doc", 2, id_prefix="first")
+    )
+    unchanged_run = await pipeline.arun(
+        nodes=_nodes_sharing_ref_doc("source-doc", 2, id_prefix="second")
+    )
+    changed_nodes = [
+        TextNode(text=f"updated chunk {i}", id_=f"updated-node-{i}") for i in range(2)
+    ]
+    for node in changed_nodes:
+        node.relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(
+            node_id="source-doc"
+        )
+    changed_run = await pipeline.arun(nodes=changed_nodes)
+
+    assert len(first_run) == 2
+    assert unchanged_run == []
+    assert len(changed_run) == 2
+    assert len(pipeline.vector_store.data.embedding_dict) == 2
+    assert {node.get_content() for node in pipeline.docstore.docs.values()} == {
+        "updated chunk 0",
+        "updated chunk 1",
+    }
+
+
+def test_pipeline_upserts_and_delete_removes_missing_chunked_docs() -> None:
+    pipeline = IngestionPipeline(
+        transformations=[MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+        docstore_strategy=DocstoreStrategy.UPSERTS_AND_DELETE,
+        disable_cache=True,
+    )
+
+    pipeline.run(
+        nodes=[
+            *_nodes_sharing_ref_doc("source-1", 2, id_prefix="first-1"),
+            *_nodes_sharing_ref_doc("source-2", 2, id_prefix="first-2"),
+        ]
+    )
+    pipeline.run(nodes=_nodes_sharing_ref_doc("source-1", 2, id_prefix="second-1"))
+
+    assert len(pipeline.vector_store.data.embedding_dict) == 2
+    assert set(pipeline.docstore.docs) == {"first-1-0", "first-1-1"}
+    assert pipeline.docstore.get_ref_doc_info("source-2") is None
+
+
+@pytest.mark.asyncio
+async def test_async_pipeline_upserts_and_delete_removes_missing_chunked_docs() -> None:
+    pipeline = IngestionPipeline(
+        transformations=[MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+        docstore_strategy=DocstoreStrategy.UPSERTS_AND_DELETE,
+        disable_cache=True,
+    )
+
+    await pipeline.arun(
+        nodes=[
+            *_nodes_sharing_ref_doc("source-1", 2, id_prefix="first-1"),
+            *_nodes_sharing_ref_doc("source-2", 2, id_prefix="first-2"),
+        ]
+    )
+    await pipeline.arun(
+        nodes=_nodes_sharing_ref_doc("source-1", 2, id_prefix="second-1")
+    )
+
+    assert len(pipeline.vector_store.data.embedding_dict) == 2
+    assert set(pipeline.docstore.docs) == {"first-1-0", "first-1-1"}
+    assert pipeline.docstore.get_ref_doc_info("source-2") is None
 
 
 @pytest.mark.skipif(cpu_count() < 2, reason="requires at least 2 CPUs")
