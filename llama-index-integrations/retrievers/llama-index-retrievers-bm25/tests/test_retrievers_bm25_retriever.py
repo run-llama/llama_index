@@ -35,6 +35,45 @@ def test_scores():
         assert node.score > 0.0
 
 
+def test_cjk_bigram_tokenization_preserves_english_search():
+    documents = [
+        Document(text="床前明月光疑是地上霜举头望明月低头思故乡"),
+        Document(text="春眠不觉晓处处闻啼鸟夜来风雨声花落知多少"),
+        Document(text="The quick brown fox jumps over the lazy dog"),
+    ]
+    retriever = BM25Retriever.from_defaults(
+        nodes=documents, similarity_top_k=3, cjk_bigram=True
+    )
+
+    chinese_results = retriever.retrieve("故乡")
+    assert chinese_results[0].node.get_content() == documents[0].text
+    assert chinese_results[0].score is not None
+    assert chinese_results[0].score > 0.0
+
+    english_results = retriever.retrieve("quick fox")
+    assert english_results[0].node.get_content() == documents[2].text
+
+
+def test_cjk_bigram_options_are_persisted(tmp_path):
+    documents = [
+        Document(text="床前明月光疑是地上霜举头望明月低头思故乡"),
+        Document(text="春眠不觉晓处处闻啼鸟夜来风雨声花落知多少"),
+    ]
+    retriever = BM25Retriever.from_defaults(
+        nodes=documents,
+        similarity_top_k=2,
+        token_pattern=r"(?u)\b\w+\b",
+        cjk_bigram=True,
+    )
+    retriever.persist(str(tmp_path))
+
+    loaded = BM25Retriever.from_persist_dir(str(tmp_path))
+
+    assert loaded.cjk_bigram is True
+    assert loaded.token_pattern == r"(?u)\b\w+\b"
+    assert loaded.retrieve("故乡")[0].node.get_content() == documents[0].text
+
+
 def test_large_value_of_top_k():
     documents = [Document.example()]
 
