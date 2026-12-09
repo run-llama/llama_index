@@ -10,7 +10,7 @@ from llama_index.core.evaluation.retrieval.base import (
 )
 from llama_index.core.indices.base_retriever import BaseRetriever
 from llama_index.core.postprocessor.types import BaseNodePostprocessor
-from llama_index.core.schema import ImageNode, TextNode
+from llama_index.core.schema import BaseNode, ImageNode, Node, TextNode
 
 
 class RetrieverEvaluator(BaseRetrievalEvaluator):
@@ -73,8 +73,8 @@ class MultiModalRetrieverEvaluator(BaseRetrievalEvaluator):
     ) -> Tuple[List[str], List[str]]:
         """Get retrieved ids."""
         retrieved_nodes = await self.retriever.aretrieve(query)
-        image_nodes: List[ImageNode] = []
-        text_nodes: List[TextNode] = []
+        image_nodes: List[BaseNode] = []
+        text_nodes: List[BaseNode] = []
 
         if self.node_postprocessors:
             for node_postprocessor in self.node_postprocessors:
@@ -88,16 +88,24 @@ class MultiModalRetrieverEvaluator(BaseRetrievalEvaluator):
                 image_nodes.append(node)
             if isinstance(node, TextNode):
                 text_nodes.append(node)
+            elif isinstance(node, Node):
+                # Modern unified nodes are neither TextNode nor ImageNode;
+                # classify them by the content they actually carry, so
+                # they are not silently dropped from the evaluation.
+                if node.text_resource is not None:
+                    text_nodes.append(node)
+                if node.image_resource is not None:
+                    image_nodes.append(node)
 
         if mode == "text":
             return (
                 [node.node_id for node in text_nodes],
-                [node.text for node in text_nodes],
+                [node.get_content() for node in text_nodes],
             )
         elif mode == "image":
             return (
                 [node.node_id for node in image_nodes],
-                [node.text for node in image_nodes],
+                [node.get_content() for node in image_nodes],
             )
         else:
             raise ValueError("Unsupported mode.")
