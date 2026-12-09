@@ -122,6 +122,22 @@ def pg(db: None) -> Any:
 
 
 @pytest.fixture()
+def pg_jsonb(db: None) -> Any:
+    pg = PGVectorStore.from_params(
+        **PARAMS,  # type: ignore
+        database=TEST_DB,
+        table_name=TEST_TABLE_NAME,
+        schema_name=TEST_SCHEMA_NAME,
+        embed_dim=TEST_EMBED_DIM,
+        use_jsonb=True,
+    )
+
+    yield pg
+
+    asyncio.run(pg.close())
+
+
+@pytest.fixture()
 def pg_hybrid(db: None) -> Any:
     pg = PGVectorStore.from_params(
         **PARAMS,  # type: ignore
@@ -822,21 +838,35 @@ async def test_add_to_db_and_query_with_metadata_filters_with_contains_operator(
 
 @pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pg_fixture", ["pg", "pg_halfvec"], indirect=True)
+@pytest.mark.parametrize("pg_fixture", ["pg", "pg_jsonb", "pg_halfvec"], indirect=True)
 @pytest.mark.parametrize("use_async", [True, False])
 async def test_add_to_db_and_query_with_metadata_filters_with_is_empty(
-    pg_fixture: PGVectorStore, node_embeddings: List[TextNode], use_async: bool
+    pg_fixture: PGVectorStore, use_async: bool
 ) -> None:
+    nodes = [
+        TextNode(
+            text="metadata test",
+            id_=node_id,
+            extra_info=metadata,
+            embedding=_get_sample_vector(0.5),
+        )
+        for node_id, metadata in [
+            ("missing", {}),
+            ("null", {"tenant": None}),
+            ("empty_string", {"tenant": ""}),
+            ("empty_array", {"tenant": []}),
+            ("literal_array", {"tenant": "[]"}),
+            ("non_empty", {"tenant": "tenant-a"}),
+        ]
+    ]
     if use_async:
-        await pg_fixture.async_add(node_embeddings)
+        await pg_fixture.async_add(nodes)
     else:
-        pg_fixture.add(node_embeddings)
-    assert isinstance(pg_fixture, PGVectorStore)
-    assert hasattr(pg_fixture, "_engine")
+        pg_fixture.add(nodes)
     filters = MetadataFilters(
         filters=[
             MetadataFilter(
-                key="nonexistent_key", value=None, operator=FilterOperator.IS_EMPTY
+                key="tenant", value=None, operator=FilterOperator.IS_EMPTY
             )
         ]
     )
@@ -847,9 +877,24 @@ async def test_add_to_db_and_query_with_metadata_filters_with_is_empty(
         res = await pg_fixture.aquery(q)
     else:
         res = pg_fixture.query(q)
-    assert res.nodes
-    # All nodes should match since none have the nonexistent_key
-    assert len(res.nodes) == len(node_embeddings)
+    assert {node.node_id for node in res.nodes} == {
+        "missing",
+        "null",
+        "empty_string",
+        "empty_array",
+    }
+
+
+def test_is_empty_filter_clause_checks_json_empty_values() -> None:
+    store = PGVectorStore.__new__(PGVectorStore)
+    clause = store._build_filter_clause(
+        MetadataFilter(key="tenant", value=None, operator=FilterOperator.IS_EMPTY)
+    )
+
+    assert str(clause) == (
+        "(metadata_->>'tenant' IS NULL OR metadata_->>'tenant' = '' "
+        "OR metadata_::jsonb->'tenant' = '[]'::jsonb)"
+    )
 
 
 @pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
