@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Optional, Sequence
 
 from llama_index.core.base.response.schema import Response
@@ -53,6 +54,16 @@ def get_eval_results(key, eval_results):
         if result.passing:
             correct += 1
     return correct / len(results)
+
+
+class DelayedMockEvaluator(MockEvaluator):
+    def __init__(self, delay: float = 0.01) -> None:
+        super().__init__()
+        self.delay = delay
+
+    async def aevaluate(self, *args: Any, **kwargs: Any) -> EvaluationResult:
+        await asyncio.sleep(self.delay)
+        return await super().aevaluate(*args, **kwargs)
 
 
 def test_batch_runner() -> None:
@@ -119,3 +130,61 @@ def test_batch_runner() -> None:
     assert get_eval_results("evaluator2", results) == 1.0
     assert get_eval_results("evaluator1", results) == 0.5
     assert get_eval_results("evaluator2", results) == 1.0
+
+
+def test_batch_runner_can_be_reused_across_event_loops() -> None:
+    runner = BatchEvalRunner({"evaluator": DelayedMockEvaluator()}, workers=1)
+
+    async def evaluate_batch() -> None:
+        results = await runner.aevaluate_response_strs(response_strs=["one", "two"])
+        assert len(results["evaluator"]) == 2
+
+    asyncio.run(evaluate_batch())
+    asyncio.run(evaluate_batch())
+
+
+def test_batch_runner_responses_can_be_reused_across_event_loops() -> None:
+    runner = BatchEvalRunner({"evaluator": DelayedMockEvaluator()}, workers=1)
+    responses = [
+        Response(response="one", source_nodes=[]),
+        Response(response="two", source_nodes=[]),
+    ]
+
+    async def evaluate_batch() -> None:
+        results = await runner.aevaluate_responses(responses=responses)
+        assert len(results["evaluator"]) == 2
+
+    asyncio.run(evaluate_batch())
+    asyncio.run(evaluate_batch())
+
+
+def test_batch_runner_shares_worker_limit_within_event_loop() -> None:
+    class TrackingEvaluator(DelayedMockEvaluator):
+        active = 0
+        peak_active = 0
+
+        async def aevaluate(self, *args: Any, **kwargs: Any) -> EvaluationResult:
+            self.active += 1
+            self.peak_active = max(self.peak_active, self.active)
+            try:
+                await asyncio.sleep(self.delay)
+                return await MockEvaluator.aevaluate(self, *args, **kwargs)
+            finally:
+                self.active -= 1
+
+    evaluator = TrackingEvaluator()
+    runner = BatchEvalRunner({"evaluator": evaluator}, workers=1)
+
+    async def evaluate_batches() -> None:
+        await asyncio.gather(
+            runner.aevaluate_response_strs(response_strs=["one", "two"]),
+            runner.aevaluate_responses(
+                responses=[
+                    Response(response="three", source_nodes=[]),
+                    Response(response="four", source_nodes=[]),
+                ]
+            ),
+        )
+
+    asyncio.run(evaluate_batches())
+    assert evaluator.peak_active == 1

@@ -1,6 +1,8 @@
 import asyncio
+from threading import Lock
 from tenacity import retry, stop_after_attempt, wait_exponential
 from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
+from weakref import WeakValueDictionary
 
 from llama_index.core.async_utils import asyncio_module, asyncio_run
 from llama_index.core.base.base_query_engine import BaseQueryEngine
@@ -92,9 +94,22 @@ class BatchEvalRunner:
     ):
         self.evaluators = evaluators
         self.workers = workers
-        self.semaphore = asyncio.Semaphore(self.workers)
+        self._semaphore_lock = Lock()
+        self._semaphores: WeakValueDictionary[
+            asyncio.AbstractEventLoop, asyncio.Semaphore
+        ] = WeakValueDictionary()
         self.show_progress = show_progress
         self.asyncio_mod = asyncio_module(show_progress=self.show_progress)
+
+    def _get_semaphore(self) -> asyncio.Semaphore:
+        """Return the worker semaphore for the current event loop."""
+        loop = asyncio.get_running_loop()
+        with self._semaphore_lock:
+            semaphore = self._semaphores.get(loop)
+            if semaphore is None:
+                semaphore = asyncio.Semaphore(self.workers)
+                self._semaphores[loop] = semaphore
+            return semaphore
 
     def _format_results(
         self, results: List[Tuple[str, EvaluationResult]]
@@ -244,7 +259,7 @@ class BatchEvalRunner:
                 eval_kwargs = self._get_eval_kwargs(kwargs, idx)
                 eval_jobs.append(
                     eval_worker(
-                        self.semaphore,
+                        self._get_semaphore(),
                         evaluator,
                         name,
                         query=query,
@@ -303,7 +318,7 @@ class BatchEvalRunner:
                 eval_kwargs = self._get_eval_kwargs(kwargs, idx)
                 eval_jobs.append(
                     eval_response_worker(
-                        self.semaphore,
+                        self._get_semaphore(),
                         evaluator,
                         name,
                         query=query,
@@ -338,7 +353,9 @@ class BatchEvalRunner:
         # gather responses
         response_jobs = []
         for query in queries:
-            response_jobs.append(response_worker(self.semaphore, query_engine, query))
+            response_jobs.append(
+                response_worker(self._get_semaphore(), query_engine, query)
+            )
         responses = await self.asyncio_mod.gather(*response_jobs)
 
         return await self.aevaluate_responses(
