@@ -969,6 +969,39 @@ from llama_index.core import set_global_handler
 set_global_handler("agentops")
 ```
 
+### cetra
+
+[cetra](https://cetra.sh) is an open-source (MIT core), OpenTelemetry-native LLM and agent observability platform that runs as a single Rust binary (self-hosted or cloud). It captures LlamaIndex queries, retrievers, rerankers, embeddings, and model calls (with tokens and automatic cost calculation) via OpenInference instrumentation.
+
+#### Install
+
+```shell
+pip install "cetra-sdk[llama-index]" llama-index
+```
+
+#### Usage Pattern
+
+Set `CETRA_API_KEY` (and `CETRA_BASE_URL=http://localhost:8080` when self-hosting via `cetra serve`), then call `cetra.init`:
+
+```python
+import cetra
+from llama_index.core import Document, VectorStoreIndex
+
+cetra.init(instrument=["llama-index"])
+
+index = VectorStoreIndex.from_documents(
+    [Document(text="cetra runs as a single binary with embedded storage.")]
+)
+response = index.as_query_engine().query("How does cetra deploy?")
+print(response)
+
+cetra.flush()
+```
+
+#### Guides
+
+- [cetra LlamaIndex Integration Guide](https://cetra.sh/docs/integrations/llama-index/)
+
 ### Simple (LLM Inputs/Outputs)
 
 This simple observability tool prints every LLM input/output pair to the terminal. Most useful for when you need to quickly enable debug logging on your LLM application.
