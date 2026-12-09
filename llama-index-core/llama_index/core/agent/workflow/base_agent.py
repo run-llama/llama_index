@@ -81,6 +81,13 @@ def get_default_llm() -> LLM:
     return Settings.llm
 
 
+def _message_text(message: ChatMessage) -> str:
+    """Join the text blocks of a message, the same way ``init_run`` builds ``user_msg_str``."""
+    return "\n".join(
+        block.text for block in message.blocks if isinstance(block, TextBlock)
+    )
+
+
 async def _build_retry_input(
     ctx: Context, history: List[ChatMessage], retry_messages: List[ChatMessage]
 ) -> List[ChatMessage]:
@@ -88,13 +95,22 @@ async def _build_retry_input(
     Build the LLM input used to retry after an output the agent could not parse.
 
     The user message of the current run is already in memory (``init_run`` puts it
-    there), so it must not be appended again. It is only added back when memory
-    holds no user message at all.
+    there), so it must not be appended again. It is only added back when the latest
+    user message in memory is not this run's message, e.g. when a small
+    ``token_limit`` trimmed it away.
     """
     retry_input = [*history]
-    if not any(message.role == MessageRole.USER for message in history):
-        user_msg_str = await ctx.store.get("user_msg_str", default=None)
-        if user_msg_str:
+    # A missing key is tolerated on purpose: without a stored message there is
+    # nothing to re-add, and the retry should still go ahead instead of raising.
+    user_msg_str = await ctx.store.get("user_msg_str", default=None)
+    if user_msg_str:
+        last_user_msg = next(
+            (m for m in reversed(history) if m.role == MessageRole.USER), None
+        )
+        # Containment rather than equality: memory may prepend memory-block
+        # content to the latest user message (``InsertMethod.USER``), and the
+        # memory copy can also carry non-text blocks such as images.
+        if last_user_msg is None or user_msg_str not in _message_text(last_user_msg):
             retry_input.append(ChatMessage(role=MessageRole.USER, content=user_msg_str))
     return [*retry_input, *retry_messages]
 
