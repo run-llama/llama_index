@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 
 from typing import Any, Callable, Dict, List, Optional, cast
 
@@ -33,9 +34,20 @@ DEFAULT_PERSIST_ARGS = {
     "similarity_top_k": "similarity_top_k",
     "_verbose": "verbose",
     "corpus_weight_mask": "corpus_weight_mask",
+    "token_pattern": "token_pattern",
+    "cjk_bigram": "cjk_bigram",
 }
 
 DEFAULT_PERSIST_FILENAME = "retriever.json"
+
+# Han, Hiragana, Katakana and Hangul runs. These scripts are written without
+# spaces between words, so the default token_pattern turns a whole sentence
+# into a single token that a query term can never match.
+_CJK_RUN = re.compile(
+    "[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"  # Han
+    "\u3040-\u309f\u30a0-\u30ff"  # Hiragana, Katakana
+    "\uac00-\ud7a3]+"  # Hangul
+)
 
 
 class BM25Retriever(BaseRetriever):
@@ -63,6 +75,19 @@ class BM25Retriever(BaseRetriever):
             The token pattern to use. Defaults to (?u)\\b\\w\\w+\\b.
         skip_stemming (bool, optional):
             Whether to skip stemming. Defaults to False.
+        cjk_bigram (bool, optional):
+            Whether to tokenize runs of CJK characters (Han, Hiragana,
+            Katakana, Hangul) into character bigrams. CJK text has no spaces
+            between words, so with the default token pattern a whole sentence
+            becomes a single token and CJK queries score 0.0 against every
+            document. When enabled, CJK runs are split into bigrams while
+            non-CJK text keeps going through bm25s tokenization (token
+            pattern, stopwords and stemming still apply to it). This is a
+            zero-dependency fallback that makes CJK text retrievable, not a
+            substitute for a real segmenter such as jieba. Indexes built
+            without this option must be rebuilt after enabling it, since
+            index-time and query-time tokenization have to agree.
+            Defaults to False.
         verbose (bool, optional):
             Whether to show progress. Defaults to False.
 
@@ -81,6 +106,7 @@ class BM25Retriever(BaseRetriever):
         verbose: bool = False,
         skip_stemming: bool = False,
         token_pattern: str = r"(?u)\b\w\w+\b",
+        cjk_bigram: bool = False,
         filters: Optional[MetadataFilters] = None,
         corpus_weight_mask: Optional[List[int]] = None,
     ) -> None:
@@ -88,6 +114,8 @@ class BM25Retriever(BaseRetriever):
         self.similarity_top_k = similarity_top_k
         self.token_pattern = token_pattern
         self.skip_stemming = skip_stemming
+        self.cjk_bigram = cjk_bigram
+        self._language = language
 
         if existing_bm25 is not None:
             self.bm25 = existing_bm25
@@ -101,13 +129,19 @@ class BM25Retriever(BaseRetriever):
                 for node in nodes
             ]
 
-            corpus_tokens = bm25s.tokenize(
-                [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes],
-                stopwords=language,
-                stemmer=self.stemmer if not skip_stemming else None,
-                token_pattern=self.token_pattern,
-                show_progress=verbose,
-            )
+            texts = [
+                node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes
+            ]
+            if self.cjk_bigram:
+                corpus_tokens = [self._tokenize_cjk_bigram(text) for text in texts]
+            else:
+                corpus_tokens = bm25s.tokenize(
+                    texts,
+                    stopwords=language,
+                    stemmer=self.stemmer if not skip_stemming else None,
+                    token_pattern=self.token_pattern,
+                    show_progress=verbose,
+                )
             self.bm25 = bm25s.BM25()
             self.bm25.index(corpus_tokens, show_progress=verbose)
 
@@ -153,6 +187,42 @@ class BM25Retriever(BaseRetriever):
             verbose=verbose,
         )
 
+    def _tokenize_cjk_bigram(
+        self, text: str, apply_stopwords: bool = True
+    ) -> List[str]:
+        """
+        Tokenize text with CJK runs split into character bigrams.
+
+        Non-CJK segments go through bm25s tokenization unchanged, so the
+        token pattern, stopwords and stemming still apply to them. A CJK run
+        of length n yields its n-1 overlapping bigrams; a lone CJK character
+        stays a unigram.
+        """
+        tokens: List[str] = []
+        pos = 0
+        for match in _CJK_RUN.finditer(text):
+            tokens += self._tokenize_non_cjk(text[pos : match.start()], apply_stopwords)
+            run = match.group()
+            if len(run) == 1:
+                tokens.append(run)
+            else:
+                tokens += [run[i : i + 2] for i in range(len(run) - 1)]
+            pos = match.end()
+        tokens += self._tokenize_non_cjk(text[pos:], apply_stopwords)
+        return tokens
+
+    def _tokenize_non_cjk(self, text: str, apply_stopwords: bool) -> List[str]:
+        if not text:
+            return []
+        return bm25s.tokenize(
+            text,
+            stopwords=self._language if apply_stopwords else None,
+            stemmer=self.stemmer if not self.skip_stemming else None,
+            token_pattern=self.token_pattern,
+            show_progress=False,
+            return_ids=False,
+        )[0]
+
     @classmethod
     def from_defaults(
         cls,
@@ -165,6 +235,7 @@ class BM25Retriever(BaseRetriever):
         verbose: bool = False,
         skip_stemming: bool = False,
         token_pattern: str = r"(?u)\b\w\w+\b",
+        cjk_bigram: bool = False,
         filters: Optional[MetadataFilters] = None,
         # deprecated
         tokenizer: Optional[Callable[[str], List[str]]] = None,
@@ -197,6 +268,7 @@ class BM25Retriever(BaseRetriever):
             verbose=verbose,
             skip_stemming=skip_stemming,
             token_pattern=token_pattern,
+            cjk_bigram=cjk_bigram,
             filters=filters,
         )
 
@@ -228,12 +300,15 @@ class BM25Retriever(BaseRetriever):
 
     def _retrieve(self, query_bundle: QueryBundle) -> List[NodeWithScore]:
         query = query_bundle.query_str
-        tokenized_query = bm25s.tokenize(
-            query,
-            stemmer=self.stemmer if not self.skip_stemming else None,
-            token_pattern=self.token_pattern,
-            show_progress=self._verbose,
-        )
+        if self.cjk_bigram:
+            tokenized_query = [self._tokenize_cjk_bigram(query, apply_stopwords=False)]
+        else:
+            tokenized_query = bm25s.tokenize(
+                query,
+                stemmer=self.stemmer if not self.skip_stemming else None,
+                token_pattern=self.token_pattern,
+                show_progress=self._verbose,
+            )
         indexes, scores = self.bm25.retrieve(
             tokenized_query,
             k=self.similarity_top_k,
