@@ -1,0 +1,62 @@
+from llama_index.core.node_parser import SentenceWindowNodeParser
+from llama_index.core.node_parser.text.utils import split_by_sentence_tokenizer
+from llama_index.core.schema import Document
+
+
+def test_chinese_sentences_split_without_spaces() -> None:
+    split = split_by_sentence_tokenizer()
+    text = "第一句讲机器学习。第二句讲深度学习！第三句讲大模型？第四句是总结。"
+    assert split(text) == [
+        "第一句讲机器学习。",
+        "第二句讲深度学习！",
+        "第三句讲大模型？",
+        "第四句是总结。",
+    ]
+
+
+def test_japanese_sentences_split_without_spaces() -> None:
+    split = split_by_sentence_tokenizer()
+    text = "これは一文目です。これは二文目です！三文目ですか？"
+    assert split(text) == [
+        "これは一文目です。",
+        "これは二文目です！",
+        "三文目ですか？",
+    ]
+
+
+def test_english_sentences_unchanged() -> None:
+    split = split_by_sentence_tokenizer()
+    text = "First sentence here. Second sentence! Third one? Done."
+    assert split(text) == [
+        "First sentence here. ",
+        "Second sentence! ",
+        "Third one? ",
+        "Done.",
+    ]
+
+
+def test_mixed_chinese_english_text() -> None:
+    split = split_by_sentence_tokenizer()
+    text = "机器学习很重要。Machine learning is important. 深度学习也一样！"
+    assert split(text) == [
+        "机器学习很重要。",
+        "Machine learning is important. ",
+        "深度学习也一样！",
+    ]
+
+
+def test_cjk_terminator_with_closing_quote() -> None:
+    split = split_by_sentence_tokenizer()
+    text = "他说：「好。」然后离开了。"
+    assert split(text) == ["他说：「好。」", "然后离开了。"]
+
+
+def test_sentence_window_chinese() -> None:
+    document = Document(
+        text="第一句讲机器学习。第二句讲深度学习！第三句讲大模型？第四句是总结。"
+    )
+    node_parser = SentenceWindowNodeParser.from_defaults(window_size=1)
+    nodes = node_parser.get_nodes_from_documents([document])
+    assert len(nodes) == 4
+    assert nodes[0].get_content() == "第一句讲机器学习。"
+    assert "第二句讲深度学习！" in nodes[0].metadata["window"]
