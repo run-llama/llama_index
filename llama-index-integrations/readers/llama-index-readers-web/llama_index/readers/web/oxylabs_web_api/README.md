@@ -4,7 +4,7 @@
 pip install llama-index-readers-web
 ```
 
-`OxylabsWebAPIReader` loads web pages through the [Oxylabs Web API](https://oxylabs.io), including JavaScript-heavy and bot-protected pages, and returns them as Markdown (default) or HTML. It authenticates with a single API key: create a Web API instance in the [Oxylabs dashboard](https://dashboard.oxylabs.io) and set its key as `OXYLABS_WEB_API_KEY`. Keys from other Oxylabs products don't work.
+`OxylabsWebAPIReader` loads web pages through the [Oxylabs Web API](https://oxylabs.io), including JavaScript-heavy and complex pages, and returns them as Markdown (default) or HTML. It authenticates with a single API key: create a Web API instance in the [Oxylabs dashboard](https://dashboard.oxylabs.io) and set its key as `OXYLABS_WEB_API_KEY`. Keys from other Oxylabs products don't work.
 
 For the Oxylabs Web Scraper API, which uses a username and password, see `OxylabsWebReader`.
 

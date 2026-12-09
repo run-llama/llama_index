@@ -120,7 +120,7 @@ class OxylabsWebAPIReader(BasePydanticReader):
     """
     Load web pages with the Oxylabs Web API, as Markdown or HTML.
 
-    The Web API opens JavaScript-heavy and bot-protected pages, and
+    The Web API opens JavaScript-heavy and complex pages, and
     authenticates with a single API key. Get one by creating a Web API instance
     in the [Oxylabs dashboard](https://dashboard.oxylabs.io).
 
