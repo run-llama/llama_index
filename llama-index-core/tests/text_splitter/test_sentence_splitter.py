@@ -2,6 +2,7 @@ from typing import List
 
 import tiktoken
 from llama_index.core.node_parser.text import SentenceSplitter
+from llama_index.core.node_parser.text.utils import split_by_phrase_regex
 from llama_index.core.schema import Document, MetadataMode, TextNode
 
 
@@ -197,3 +198,27 @@ def test_no_overflow_with_chinese_text_and_metadata() -> None:
             f"Node {i} has {content_length} tokens, exceeds chunk_size of 512. "
             f"This indicates the overflow bug is not fixed."
         )
+
+
+def test_urdu_sentences() -> None:
+    """Urdu sentences end with the Urdu full stop or the Arabic question mark."""
+    text = (
+        "پاکستان ایک خوبصورت ملک ہے۔ یہاں بہت سے پہاڑ ہیں۔ "
+        "کیا آپ نے کبھی کراچی دیکھا ہے؟ لاہور اپنے کھانوں کے لیے مشہور ہے۔"
+    )
+    splitter = SentenceSplitter(chunk_size=40, chunk_overlap=0, tokenizer=list)
+    chunks = splitter.split_text(text)
+
+    assert len(chunks) == 4
+    assert all(chunk[-1] in ("۔", "؟") for chunk in chunks)
+    assert chunks[2] == "کیا آپ نے کبھی کراچی دیکھا ہے؟"
+
+
+def test_phrase_regex_urdu() -> None:
+    """The phrase regex splits on the Urdu comma and full stop."""
+    text = "صبح، دوپہر اور شام۔ رات"
+    assert split_by_phrase_regex()(text) == [
+        "صبح،",
+        " دوپہر اور شام۔",
+        " رات",
+    ]

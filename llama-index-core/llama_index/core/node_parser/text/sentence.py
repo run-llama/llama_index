@@ -20,7 +20,11 @@ from llama_index.core.node_parser.text.utils import (
 from llama_index.core.utils import get_tokenizer
 
 SENTENCE_CHUNK_OVERLAP = 200
-CHUNKING_REGEX = "[^,.;。？！]+[,.;。？！]?|[,.;。？！]"
+# Urdu: \u060c comma, \u061b semicolon, \u06d4 full stop, \u061f question mark
+CHUNKING_REGEX = (
+    "[^,.;。？！\u060c\u061b\u06d4\u061f]+[,.;。？！\u060c\u061b\u06d4\u061f]?"
+    "|[,.;。？！\u060c\u061b\u06d4\u061f]"
+)
 DEFAULT_PARAGRAPH_SEP = "\n\n\n"
 
 
