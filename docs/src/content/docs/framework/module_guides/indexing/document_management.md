@@ -37,7 +37,9 @@ You can "delete" a Document from most index data structures by specifying a docu
 index.delete_ref_doc("doc_id_0", delete_from_docstore=True)
 ```
 
-`delete_from_docstore` will default to `False` in case you are sharing nodes between indexes using the same docstore. However, these nodes will not be used when querying when this is set to `False` as they will be deleted from the `index_struct` of the index, which keeps track of which nodes can be used for querying.
+For `VectorStoreIndex`, `delete_ref_doc()` defaults to `delete_from_docstore=False`. It removes the document from that index's search results, but nodes kept in a separate document store remain there. A retriever built directly from that store can still see them after the store is saved and reloaded.
+
+Pass `delete_from_docstore=True`, as shown above, to also remove the document's nodes when this index keeps them in the document store. If other indexes share the store, make sure they no longer need those nodes before deleting them. In contrast, `update_ref_doc()` requests document-store cleanup before inserting the replacement.
 
 ## Update
 
