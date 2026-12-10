@@ -558,12 +558,20 @@ class BaseWorkflowAgent(
             history = await memory.aget()
             user_msg_str = await ctx.store.get("user_msg_str")
 
+            # Avoid duplicating the user message — history already has it from init_run
+            last_msg = history[-1] if history else None
+            if (
+                last_msg is not None
+                and hasattr(last_msg, "content")
+                and last_msg.content == user_msg_str
+            ):
+                retry_input = list(history)
+            else:
+                retry_input = list(history) + [ChatMessage(role="user", content=user_msg_str)]
+            retry_input.extend(ev.retry_messages)
+
             return AgentInput(
-                input=[
-                    *history,
-                    ChatMessage(role="user", content=user_msg_str),
-                    *ev.retry_messages,
-                ],
+                input=retry_input,
                 current_agent_name=self.name,
             )
 
