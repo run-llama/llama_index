@@ -67,6 +67,8 @@ def test_half_width_terminators_before_cjk() -> None:
     assert split("这很重要!下一句开始了?是的.") == ["这很重要!", "下一句开始了?", "是的."]
     # English abbreviations/decimals are not split by the half-width rule.
     assert "3.14" in split("Pi is 3.14 here. Done.")[-2]
+    # Half-width terminator before a closing quote still splits.
+    assert split("他说：「好!」然后离开了。") == ["他说：「好!」", "然后离开了。"]
 
 
 def test_sentence_splitter_cjk_chunking() -> None:

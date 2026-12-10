@@ -79,7 +79,7 @@ def split_by_char() -> Callable[[str], List[str]]:
 # Half-width terminators (!?.) only count when a CJK character follows,
 # so English text like "e.g." or "3.14" is never split by this.
 _CJK_SENTENCE_END = re.compile(
-    r"(?:[。！？｡．]+|[!?.]+(?=[\u3040-\u30ff\u4e00-\u9fff]))[」』）】》”’]*"
+    r"(?:[。！？｡．]+|[!?.]+(?=[」』）】》”’]*[\u3040-\u30ff\u4e00-\u9fff]))[」』）】》”’]*"
 )
 
 
