@@ -37,7 +37,7 @@ test_integration = [
 
 [project]
 name = "llama-index-embeddings-nvidia"
-version = "0.6.0"
+version = "0.7.0"
 description = "llama-index embeddings nvidia integration"
 authors = [{name = "Your Name", email = "you@example.com"}]
 requires-python = ">=3.11,<4.0"
@@ -77,6 +77,8 @@ markers = [
 ]
 
 [tool.uv]
+# 3-day supply-chain hold, as in the root pyproject (this table stops uv inheriting it).
+exclude-newer = "3 days"
 default-groups = [
     "dev",
     "test_integration",

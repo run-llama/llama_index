@@ -394,18 +394,20 @@ def messages_to_anthropic_messages(
                 type="tool_result",
                 content=anthropic_blocks,
             )
-            anth_message = MessageParam(
-                role=MessageRole.USER.value,
-                content=[content],
+            # MessageParam/BetaMessageParam are Unions in anthropic>=2 and cannot be
+            # called; build the TypedDict as a plain dict so every SDK version works.
+            anth_message = cast(
+                MessageParam,
+                {"role": MessageRole.USER.value, "content": [content]},
             )
             anthropic_messages.append(anth_message)
         else:
             content = blocks_to_anthropic_blocks(
                 message.blocks, message.additional_kwargs
             )
-            anth_message = MessageParam(
-                role=message.role.value,
-                content=content,
+            anth_message = cast(
+                MessageParam,
+                {"role": message.role.value, "content": content},
             )
             anthropic_messages.append(anth_message)
 
@@ -567,18 +569,20 @@ def messages_to_anthropic_beta_messages(
                 type="tool_result",
                 content=cast(Sequence[BetaContent], anthropic_blocks),
             )
-            anth_message = BetaMessageParam(
-                role=MessageRole.USER.value,
-                content=[content],
+            # MessageParam/BetaMessageParam are Unions in anthropic>=2 and cannot be
+            # called; build the TypedDict as a plain dict so every SDK version works.
+            anth_message = cast(
+                BetaMessageParam,
+                {"role": MessageRole.USER.value, "content": [content]},
             )
             anthropic_messages.append(anth_message)
         else:
             content = blocks_to_anthropic_beta_blocks(
                 message.blocks, message.additional_kwargs
             )
-            anth_message = BetaMessageParam(
-                role=cast(Literal["assistant", "user"], message.role.value),
-                content=content,
+            anth_message = cast(
+                BetaMessageParam,
+                {"role": message.role.value, "content": content},
             )
             anthropic_messages.append(anth_message)
     return cast(

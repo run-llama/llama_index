@@ -27,7 +27,7 @@ dev = [
 
 [project]
 name = "llama-index-embeddings-autoembeddings"
-version = "0.4.0"
+version = "0.5.0"
 description = "llama-index embeddings AutoEmbeddings integration"
 authors = [{name = "Clelia Astra Bertelli", email = "astraberte9@gmail.com"}]
 requires-python = ">=3.11,<4.0"
@@ -66,6 +66,8 @@ ignore_missing_imports = true
 python_version = "3.8"
 
 [tool.uv]
+# 3-day supply-chain hold, as in the root pyproject (this table stops uv inheriting it).
+exclude-newer = "3 days"
 override-dependencies = ["filelock>=4.2.1"]
 
 [[tool.uv.index]]
