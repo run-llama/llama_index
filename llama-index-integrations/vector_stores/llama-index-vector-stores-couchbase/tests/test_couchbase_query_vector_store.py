@@ -28,7 +28,7 @@ from datetime import timedelta
 from couchbase.auth import PasswordAuthenticator
 from couchbase.cluster import Cluster
 from couchbase.options import ClusterOptions
-from couchbase.logic.options import KnownConfigProfiles
+from couchbase.options import KnownConfigProfiles
 from couchbase.options import QueryOptions
 
 CONNECTION_STRING = os.getenv("COUCHBASE_CONNECTION_STRING", "")
