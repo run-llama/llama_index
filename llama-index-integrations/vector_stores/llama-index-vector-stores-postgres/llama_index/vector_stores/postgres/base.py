@@ -722,11 +722,21 @@ class PGVectorStore(BasePydanticVectorStore):
             filter_.operator == FilterOperator.TEXT_MATCH
             or filter_.operator == FilterOperator.TEXT_MATCH_INSENSITIVE
         ):
-            # Where the operator is text_match or ilike, we need to wrap the filter in '%' characters
+            # Where the operator is text_match or ilike, we need to wrap the filter in '%' characters.
+            # Escape the LIKE/ILIKE metacharacters so that the value is matched literally:
+            # otherwise '_' matches any single character and '%' matches any sequence, so a
+            # lookup for "a_b" would also return "aXb" (unlike SimpleVectorStore, which does
+            # literal substring matching).
+            escaped_value = (
+                str(filter_.value)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
             return text(
                 f"metadata_->>'{filter_.key}' "
                 f"{self._to_postgres_operator(filter_.operator)} "
-                f"'%{filter_.value}%'"
+                f"'%{escaped_value}%'"
             )
         elif filter_.operator == FilterOperator.IS_EMPTY:
             # Where the operator is is_empty, we need to check if the metadata is null
