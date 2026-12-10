@@ -513,3 +513,46 @@ def test_filter_fixes(tmp_path: Path, embed_model) -> None:
     assert len(res_int) == 2
     ids_int = sorted([n.text for n in res_int])
     assert ids_int == ["node1", "node3"]
+
+
+@pytest.mark.skipif(
+    deps is None,
+    reason="Need to install lancedb locally to run this test.",
+)
+def test_get_nodes_combines_node_ids_and_filters(
+    tmp_path: Path, embed_model
+) -> None:
+    vector_store = LanceDBVectorStore(
+        uri=str(tmp_path / "test_lancedb_ids_filters"), mode="overwrite"
+    )
+    nodes = [
+        TextNode(
+            text="node1",
+            id_="11111111-1111-1111-1111-111111111111",
+            metadata={"category": "book"},
+            embedding=embed_model.get_text_embedding("node1"),
+        ),
+        TextNode(
+            text="node2",
+            id_="22222222-2222-2222-2222-222222222222",
+            metadata={"category": "article"},
+            embedding=embed_model.get_text_embedding("node2"),
+        ),
+    ]
+    vector_store.add(nodes)
+    node_ids = [node.id_ for node in nodes]
+
+    filters = MetadataFilters(
+        filters=[
+            MetadataFilter(
+                key="category", value="book", operator=FilterOperator.EQ
+            )
+        ]
+    )
+    result = vector_store.get_nodes(node_ids=node_ids, filters=filters)
+    assert [node.text for node in result] == ["node1"]
+
+    result = vector_store.get_nodes(
+        node_ids=node_ids, where="metadata.category = 'article'"
+    )
+    assert [node.text for node in result] == ["node2"]

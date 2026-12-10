@@ -466,7 +466,8 @@ class LanceDBVectorStore(BasePydanticVectorStore):
             where = kwargs.pop("where", None)
 
         if node_ids is not None:
-            where = f"id in {_sql_in_list(node_ids)}"
+            id_clause = f"id in {_sql_in_list(node_ids)}"
+            where = f"({where}) AND ({id_clause})" if where else id_clause
 
         results = self.table.search().where(where).to_pandas()
 
