@@ -74,7 +74,13 @@ def split_by_char() -> Callable[[str], List[str]]:
 # added to ``sent_end_chars``: it also requires whitespace after the
 # terminator, and CJK text does not put spaces between sentences. They are
 # therefore handled by post-processing each punkt sentence below.
-_CJK_SENTENCE_END = re.compile(r"[。！？]+[」』）】》”’]*")
+# Ellipsis (……/…) is deliberately not a terminator: it ends a sentence
+# only about half the time, so splitting on it would break as much as fix.
+# Half-width terminators (!?.) only count when a CJK character follows,
+# so English text like "e.g." or "3.14" is never split by this.
+_CJK_SENTENCE_END = re.compile(
+    r"(?:[。！？｡．]+|[!?.]+(?=[\u3040-\u30ff\u4e00-\u9fff]))[」』）】》”’]*"
+)
 
 
 def _split_cjk_sentences(sentence: str) -> List[str]:
@@ -84,7 +90,7 @@ def _split_cjk_sentences(sentence: str) -> List[str]:
     The terminator (plus any closing quotes/brackets and trailing spaces)
     stays with the sentence it ends, mirroring how punkt sentences keep
     their trailing whitespace. Text without CJK terminators is returned
-    unchanged.
+    unchanged. Empty input returns ``[""]``.
     """
     parts = []
     start = 0

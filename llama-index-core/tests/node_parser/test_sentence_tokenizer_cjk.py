@@ -60,3 +60,20 @@ def test_sentence_window_chinese() -> None:
     assert len(nodes) == 4
     assert nodes[0].get_content() == "第一句讲机器学习。"
     assert "第二句讲深度学习！" in nodes[0].metadata["window"]
+
+
+def test_half_width_terminators_before_cjk() -> None:
+    split = split_by_sentence_tokenizer()
+    assert split("这很重要!下一句开始了?是的.") == ["这很重要!", "下一句开始了?", "是的."]
+    # English abbreviations/decimals are not split by the half-width rule.
+    assert "3.14" in split("Pi is 3.14 here. Done.")[-2]
+
+
+def test_sentence_splitter_cjk_chunking() -> None:
+    from llama_index.core.node_parser import SentenceSplitter
+
+    text = "第一句讲机器学习。第二句讲深度学习！第三句讲大模型？第四句是总结。"
+    splitter = SentenceSplitter(chunk_size=20, chunk_overlap=0)
+    chunks = splitter.split_text(text)
+    assert "".join(chunks) == text
+    assert all(chunk.endswith(("。", "！", "？")) for chunk in chunks)
