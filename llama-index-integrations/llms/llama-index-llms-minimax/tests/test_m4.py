@@ -46,10 +46,42 @@ def test_m4_request_options(effort: str | None) -> None:
 
 
 @pytest.mark.parametrize("effort", ["none", "minimal"])
-def test_m4_rejects_unsupported_effort(effort: str) -> None:
-    llm = MiniMax(model="MiniMax-M4", api_key="test-key", reasoning_effort=effort)
-    with pytest.raises(ValueError, match="supports low, medium, high, xhigh and max"):
-        llm._get_model_kwargs()
+def test_m4_rejects_unsupported_effort_at_construction(effort: str) -> None:
+    with pytest.raises(
+        ValueError, match="MiniMax-M4 supports low, medium, high, xhigh and max"
+    ):
+        MiniMax(model="MiniMax-M4", api_key="test-key", reasoning_effort=effort)
+    with pytest.raises(
+        ValueError, match="MiniMax-M4 supports low, medium, high, xhigh and max"
+    ):
+        MiniMax(
+            model="MiniMax-M4",
+            api_key="test-key",
+            additional_kwargs={"reasoning_effort": effort},
+        )
+
+
+@pytest.mark.parametrize("effort", ["none", "minimal", "unknown"])
+def test_m4_validates_request_overrides(effort: str) -> None:
+    llm = MiniMax(model="MiniMax-M4", api_key="test-key", reasoning_effort="high")
+    with pytest.raises(
+        ValueError, match="MiniMax-M4 supports low, medium, high, xhigh and max"
+    ):
+        llm._get_model_kwargs(reasoning_effort=effort)
+    assert llm._get_model_kwargs(reasoning_effort="low")["reasoning_effort"] == "low"
+
+
+def test_legacy_model_reports_unsupported_max_effort() -> None:
+    with pytest.raises(
+        ValueError, match="MiniMax-M2.7.*does not support reasoning_effort='max'"
+    ):
+        MiniMax(model="MiniMax-M2.7", api_key="test-key", reasoning_effort="max")
+    assert (
+        MiniMax(
+            model="MiniMax-M2.7", api_key="test-key", reasoning_effort="minimal"
+        ).reasoning_effort
+        == "minimal"
+    )
 
 
 def test_tool_history_keeps_thinking_and_call_id() -> None:

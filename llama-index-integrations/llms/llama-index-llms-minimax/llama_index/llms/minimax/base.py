@@ -54,7 +54,9 @@ class MiniMax(OpenAILike):
         **openai_llm_kwargs: Any,
     ) -> None:
         if model != "MiniMax-M4" and openai_llm_kwargs.get("reasoning_effort") == "max":
-            raise ValueError("The max reasoning effort is supported for MiniMax-M4")
+            raise ValueError(
+                f"The MiniMax integration for {model} does not support reasoning_effort='max'"
+            )
         api_key = api_key or os.environ.get("MINIMAX_API_KEY", None)
         if api_key is None:
             raise ValueError(
@@ -76,16 +78,18 @@ class MiniMax(OpenAILike):
             context_window=context_window,
             **openai_llm_kwargs,
         )
+        if self.model == "MiniMax-M4":
+            _validate_m4_reasoning_effort(self.reasoning_effort)
+            _validate_m4_reasoning_effort(
+                self.additional_kwargs.get("reasoning_effort")
+            )
 
     def _get_model_kwargs(self, **kwargs: Any) -> dict[str, Any]:
         request = super()._get_model_kwargs(**kwargs)
         if self.model == "MiniMax-M4":
             if self.reasoning_effort is not None:
                 request.setdefault("reasoning_effort", self.reasoning_effort)
-            if request.get("reasoning_effort") in ("none", "minimal"):
-                raise ValueError(
-                    "MiniMax-M4 supports low, medium, high, xhigh and max reasoning effort"
-                )
+            _validate_m4_reasoning_effort(request.get("reasoning_effort"))
             if "max_tokens" in request:
                 limit = request.pop("max_tokens")
                 request.setdefault("max_completion_tokens", limit)
@@ -127,6 +131,13 @@ class MiniMax(OpenAILike):
     def class_name(cls) -> str:
         """Get class name."""
         return "MiniMax"
+
+
+def _validate_m4_reasoning_effort(effort: object) -> None:
+    if effort is not None and effort not in ("low", "medium", "high", "xhigh", "max"):
+        raise ValueError(
+            "MiniMax-M4 supports low, medium, high, xhigh and max reasoning effort"
+        )
 
 
 def _video_part(block: VideoBlock) -> dict[str, Any]:
