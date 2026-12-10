@@ -1,7 +1,8 @@
+from hashlib import sha256
 from pathlib import Path
 
 from llama_index.core.bridge.pydantic import AnyUrl
-from llama_index.core.schema import MediaResource
+from llama_index.core.schema import Document, MediaResource
 
 
 def test_defaults():
@@ -53,3 +54,17 @@ def test_hash():
         == "04414a5f03ad7fa055229b4d3690d47427cb0b65bc7eb8f770d1ecbd54ab4909"
     )
     assert MediaResource().hash == ""
+
+
+def test_hash_with_lone_surrogate():
+    # json.loads turns an unpaired "\\ud800" escape into a lone surrogate.
+    # Hash it the same way Document.hash does, instead of raising
+    # UnicodeEncodeError.
+    assert (
+        MediaResource(text="a\ud800b").hash
+        == sha256("a\ud800b".encode("utf-8", "surrogatepass")).hexdigest()
+    )
+    # Document.hash includes its text resource's hash.
+    assert Document(text="a\ud800b").hash
+    # Text without surrogates encodes to the same bytes, so its hash is unchanged.
+    assert MediaResource(text="some text").hash == sha256(b"some text").hexdigest()
