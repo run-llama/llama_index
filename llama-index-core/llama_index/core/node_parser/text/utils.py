@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any, Callable, List
 
 from llama_index.core.node_parser.interface import TextSplitter
@@ -69,6 +70,42 @@ def split_by_char() -> Callable[[str], List[str]]:
     return lambda text: list(text)
 
 
+# CJK sentence terminators. Punkt cannot split on these even when they are
+# added to ``sent_end_chars``: it also requires whitespace after the
+# terminator, and CJK text does not put spaces between sentences. They are
+# therefore handled by post-processing each punkt sentence below.
+# Ellipsis (……/…) is deliberately not a terminator: it ends a sentence
+# only about half the time, so splitting on it would break as much as fix.
+# Half-width terminators (!?.) only count when a CJK character follows,
+# so English text like "e.g." or "3.14" is never split by this.
+_CJK_SENTENCE_END = re.compile(
+    r"(?:[。！？｡．]+|[!?.]+(?=[」』）】》”’]*[\u3040-\u30ff\u4e00-\u9fff]))[」』）】》”’]*"
+)
+
+
+def _split_cjk_sentences(sentence: str) -> List[str]:
+    """
+    Split a punkt sentence further on CJK sentence terminators.
+
+    The terminator (plus any closing quotes/brackets and trailing spaces)
+    stays with the sentence it ends, mirroring how punkt sentences keep
+    their trailing whitespace. Text without CJK terminators is returned
+    unchanged. Empty input returns ``[""]``.
+    """
+    parts = []
+    start = 0
+    for match in _CJK_SENTENCE_END.finditer(sentence):
+        end = match.end()
+        while end < len(sentence) and sentence[end] in " \t":
+            end += 1
+        if end < len(sentence):
+            parts.append(sentence[start:end])
+            start = end
+    if start < len(sentence):
+        parts.append(sentence[start:])
+    return parts or [sentence]
+
+
 def split_by_sentence_tokenizer_internal(text: str, tokenizer: Any) -> List[str]:
     """
     Get the spans and then return the sentences.
@@ -84,7 +121,7 @@ def split_by_sentence_tokenizer_internal(text: str, tokenizer: Any) -> List[str]
             end = spans[i + 1][0]
         else:
             end = len(text)
-        sentences.append(text[start:end])
+        sentences.extend(_split_cjk_sentences(text[start:end]))
     return sentences
 
 
