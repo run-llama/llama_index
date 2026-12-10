@@ -120,5 +120,5 @@ def split_by_phrase_regex() -> Callable[[str], List[str]]:
     period, or semicolon. The regular expression will also capture the
     delimiters themselves as separate items in the list of phrases.
     """
-    regex = "[^,.;。]+[,.;。]?"
+    regex = "[^,.;。\u060c\u061b\u06d4]+[,.;。\u060c\u061b\u06d4]?"
     return split_by_regex(regex)
