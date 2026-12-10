@@ -1,5 +1,4 @@
 import asyncio
-import os
 from llama_index.tools.signnow import SignNowMCPToolSpec
 from llama_index.core.agent.workflow import FunctionAgent
 
@@ -9,8 +8,7 @@ async def main():
     spec = SignNowMCPToolSpec.from_env(
         env_overrides={
             # Option 1: token-based auth
-            # "SIGNNOW_TOKEN": "your_signnow_token_here",
-
+            # "SIGNNOW_ACCESS_TOKEN": "your_signnow_token_here",
             # Option 2: credential-based auth
             "SIGNNOW_USER_EMAIL": "login",
             "SIGNNOW_PASSWORD": "password",

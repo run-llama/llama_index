@@ -104,6 +104,10 @@ def create_default_schema(client: Any, class_name: str) -> None:
         "class": class_name,
         "description": f"Class for {class_name}",
         "properties": NODE_SCHEMA,
+        # Newer Weaviate servers (e.g. 1.40) create collections without a
+        # vector index unless one is requested; we always bring our own vectors.
+        "vectorizer": "none",
+        "vectorIndexType": "hnsw",
     }
     client.collections.create_from_dict(class_schema)
 
@@ -115,6 +119,10 @@ async def acreate_default_schema(client: Any, class_name: str) -> None:
         "class": class_name,
         "description": f"Class for {class_name}",
         "properties": NODE_SCHEMA,
+        # Newer Weaviate servers (e.g. 1.40) create collections without a
+        # vector index unless one is requested; we always bring our own vectors.
+        "vectorizer": "none",
+        "vectorIndexType": "hnsw",
     }
     await client.collections.create_from_dict(class_schema)
 
