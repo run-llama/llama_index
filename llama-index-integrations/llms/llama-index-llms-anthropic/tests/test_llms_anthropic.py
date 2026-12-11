@@ -1,4 +1,5 @@
 import os
+import anthropic
 import httpx
 from unittest.mock import MagicMock
 from typing import List
@@ -7,8 +8,9 @@ import pytest
 from pathlib import Path
 from pydantic import BaseModel, ValidationError
 from anthropic.types.beta.parsed_beta_message import ParsedBetaMessage
+from anthropic.types import Message, Usage
 from anthropic.types.beta import BetaUsage
-from llama_index.core.prompts import PromptTemplate
+from llama_index.core.prompts import ChatPromptTemplate, PromptTemplate
 from llama_index.core.base.llms.base import BaseLLM
 from llama_index.core.base.llms.types import (
     ChatMessage,
@@ -1074,3 +1076,52 @@ def test_structured_output_failure_mock() -> None:
         match="It was not possible to produce a structured response because of max_tokens",
     ):
         sllm.chat(STRUCT_MESSAGES)
+
+
+def test_chat_omits_system_when_no_system_message() -> None:
+    mock_client = MagicMock()
+    mock_client.messages.create.return_value = Message(
+        id="1",
+        content=[],
+        model="claude-sonnet-4-5",
+        role="assistant",
+        stop_reason="end_turn",
+        type="message",
+        usage=Usage(input_tokens=0, output_tokens=0),
+    )
+    llm = Anthropic(model="claude-sonnet-4-5")
+    llm._client = mock_client
+
+    llm.chat([ChatMessage(role="user", content="hello")])
+    llm.chat(
+        [
+            ChatMessage(role="system", content="Be brief."),
+            ChatMessage(role="user", content="hello"),
+        ]
+    )
+
+    calls = mock_client.messages.create.call_args_list
+    assert calls[0].kwargs["system"] is anthropic.omit
+    assert calls[1].kwargs["system"] == "Be brief."
+
+
+def test_structured_predict_omits_system_when_no_system_message() -> None:
+    mock_client = MagicMock()
+    mock_client.beta.messages.parse.return_value.parsed_output = Note(content="note")
+    llm = Anthropic(model="claude-sonnet-4-5")
+    llm._client = mock_client
+
+    llm.structured_predict(Note, PromptTemplate("Write a note."))
+    llm.structured_predict(
+        Note,
+        ChatPromptTemplate(
+            [
+                ChatMessage(role="system", content="Be brief."),
+                ChatMessage(role="user", content="Write a note."),
+            ]
+        ),
+    )
+
+    calls = mock_client.beta.messages.parse.call_args_list
+    assert calls[0].kwargs["system"] is anthropic.omit
+    assert calls[1].kwargs["system"] == "Be brief."
