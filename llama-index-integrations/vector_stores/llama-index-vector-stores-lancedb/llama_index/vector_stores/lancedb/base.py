@@ -440,6 +440,8 @@ class LanceDBVectorStore(BasePydanticVectorStore):
             node_ids (List[str]): The list of node_ids to delete.
 
         """
+        if not node_ids:
+            return
         self.table.delete(f"id in {_sql_in_list(node_ids)}")
 
     def get_nodes(
@@ -464,6 +466,9 @@ class LanceDBVectorStore(BasePydanticVectorStore):
             where = _to_lance_filter(filters, self._metadata_keys)
         else:
             where = kwargs.pop("where", None)
+
+        if node_ids is not None and not node_ids:
+            return []
 
         if node_ids is not None:
             id_clause = f"id in {_sql_in_list(node_ids)}"

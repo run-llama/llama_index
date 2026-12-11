@@ -556,3 +556,11 @@ def test_get_nodes_combines_node_ids_and_filters(
         node_ids=node_ids, where="metadata.category = 'article'"
     )
     assert [node.text for node in result] == ["node2"]
+
+    # An empty id set matches nothing instead of rendering "id in ()",
+    # which DataFusion rejects as a parse error.
+    assert vector_store.get_nodes(node_ids=[]) == []
+    assert vector_store.get_nodes(node_ids=[], filters=filters) == []
+
+    vector_store.delete_nodes(node_ids=[])
+    assert len(vector_store.get_nodes(node_ids=node_ids)) == 2
