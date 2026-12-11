@@ -156,15 +156,13 @@ class TokenBucketRateLimiter(BaseRateLimiter, BaseModel):
                 wait,
                 (1.0 - self._request_tokens) / self._request_refill_rate,
             )
-        if (
-            self.tokens_per_minute is not None
-            and num_tokens > 0
-            and self._token_tokens < num_tokens
-        ):
-            wait = max(
-                wait,
-                (num_tokens - self._token_tokens) / self._token_refill_rate,
-            )
+        if self.tokens_per_minute is not None and num_tokens > 0:
+            required_tokens = min(float(num_tokens), self._token_max_tokens)
+            if self._token_tokens < required_tokens:
+                wait = max(
+                    wait,
+                    (required_tokens - self._token_tokens) / self._token_refill_rate,
+                )
         return wait
 
     def _consume(self, num_tokens: int = 0) -> None:
