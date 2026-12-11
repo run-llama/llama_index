@@ -1,3 +1,11 @@
+import json
+
+import httpx
+import pytest
+from ollama import AsyncClient, Client
+
+from llama_index.core.llms import ChatMessage
+from llama_index.llms.ollama import Ollama
 from llama_index.llms.ollama.base import get_additional_kwargs
 
 
@@ -10,3 +18,63 @@ def test_get_additional_kwargs():
     actual = get_additional_kwargs(response, exclude)
 
     assert actual == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("named_results", [False, True])
+async def test_tool_result_names_reach_ollama(
+    async_mode: bool, named_results: bool
+) -> None:
+    messages = [
+        ChatMessage(role="user", content="Compare the working tree and index."),
+        ChatMessage(
+            role="assistant",
+            additional_kwargs={
+                "tool_calls": [
+                    {"function": {"name": name, "arguments": {}}}
+                    for name in ("git_diff", "git_diff_cached")
+                ]
+            },
+        ),
+    ]
+    for name in ("git_diff", "git_diff_cached"):
+        messages.append(
+            ChatMessage(
+                role="tool",
+                content="No changes.",
+                additional_kwargs={"tool_name": name} if named_results else {},
+            )
+        )
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        expected_results = [
+            {"role": "tool", "content": "No changes.", "tool_name": name}
+            if named_results
+            else {"role": "tool", "content": "No changes."}
+            for name in ("git_diff", "git_diff_cached")
+        ]
+        assert payload["messages"][-2:] == expected_results
+        return httpx.Response(
+            200,
+            json={
+                "model": "local-model",
+                "message": {"role": "assistant", "content": "Both are clean."},
+                "done": True,
+            },
+        )
+
+    transport = httpx.MockTransport(handle_request)
+    if async_mode:
+        async_client = AsyncClient(transport=transport)
+        llm = Ollama(
+            model="local-model", context_window=4096, async_client=async_client
+        )
+        response = await llm.achat(messages)
+    else:
+        client = Client(transport=transport)
+        llm = Ollama(model="local-model", context_window=4096, client=client)
+        response = llm.chat(messages)
+
+    assert response.message.content == "Both are clean."

@@ -250,6 +250,11 @@ class Ollama(FunctionCallingLLM):
                 "role": message.role.value,
                 "content": "",
             }
+            if (
+                message.role == MessageRole.TOOL
+                and "tool_name" in message.additional_kwargs
+            ):
+                cur_ollama_message["tool_name"] = message.additional_kwargs["tool_name"]
             for block in message.blocks:
                 if isinstance(block, TextBlock):
                     cur_ollama_message["content"] += block.text

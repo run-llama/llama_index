@@ -52,6 +52,19 @@ resp = llm.chat(messages)
 print(resp)
 ```
 
+For tool results, include Ollama's `tool_name` in `additional_kwargs` so the model
+can associate each result with the executed tool:
+
+```python
+messages.append(
+    ChatMessage(
+        role="tool",
+        content="No changes.",
+        additional_kwargs={"tool_name": "git_diff"},
+    )
+)
+```
+
 ### Streaming Responses
 
 #### Stream Complete
