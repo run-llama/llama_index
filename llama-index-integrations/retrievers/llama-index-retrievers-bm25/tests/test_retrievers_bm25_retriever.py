@@ -3,6 +3,7 @@ import shutil
 
 from llama_index.core import Document
 from llama_index.core.base.base_retriever import BaseRetriever
+from llama_index.core.schema import TextNode
 from llama_index.retrievers.bm25.base import BM25Retriever
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.vector_stores.types import (
@@ -124,6 +125,64 @@ def _count_score_greater_than_zero(nodes):
         print(node.score)
         count = count + (node.score > 0)
     return count
+
+
+def test_cjk_bigram_retrieval():
+    docs = [
+        "床前明月光疑是地上霜举头望明月低头思故乡",
+        "春眠不觉晓处处闻啼鸟夜来风雨声花落知多少",
+        "白日依山尽黄河入海流欲穷千里目更上一层楼",
+        "The quick brown fox jumps over the lazy dog near the river bank",
+    ]
+    nodes = [TextNode(text=doc) for doc in docs]
+
+    # Without cjk_bigram, a whole CJK sentence becomes one token and no
+    # query can ever match it, so every score is 0.
+    plain_retriever = BM25Retriever(nodes=nodes, similarity_top_k=1)
+    result = plain_retriever.retrieve("故乡")[0]
+    assert result.score == 0.0
+
+    retriever = BM25Retriever(nodes=nodes, similarity_top_k=1, cjk_bigram=True)
+
+    result = retriever.retrieve("故乡")[0]
+    assert result.score > 0.0
+    assert result.node.get_content() == docs[0]
+
+    result = retriever.retrieve("黄河入海")[0]
+    assert result.score > 0.0
+    assert result.node.get_content() == docs[2]
+
+    # English queries are unaffected by the CJK bigram preprocessing.
+    result = retriever.retrieve("quick fox")[0]
+    assert result.score > 0.0
+    assert result.node.get_content() == docs[3]
+
+
+def test_persist_and_load_preserves_tokenization_config():
+    docs = [
+        "床前明月光疑是地上霜举头望明月低头思故乡",
+        "The quick brown fox jumps over the lazy dog",
+    ]
+    nodes = [TextNode(text=doc) for doc in docs]
+
+    retriever = BM25Retriever(
+        nodes=nodes, similarity_top_k=1, cjk_bigram=True, skip_stemming=True
+    )
+
+    try:
+        retriever.persist("test_retriever_cjk")
+        loaded = BM25Retriever.from_persist_dir("test_retriever_cjk")
+
+        assert loaded.cjk_bigram is True
+        assert loaded.skip_stemming is True
+        assert loaded.token_pattern == retriever.token_pattern
+
+        result = loaded.retrieve("故乡")[0]
+        assert result.score > 0.0
+        assert result.node.get_content() == docs[0]
+    finally:
+        if os.path.exists("test_retriever_cjk"):
+            shutil.rmtree("test_retriever_cjk")
 
 
 def test_persist_and_load():
