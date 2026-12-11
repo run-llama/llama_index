@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional, Sequence, overload
 
 import fsspec
-from dataclasses_json import DataClassJsonMixin
+from llama_index.core.schema import DataClassJsonMixin
 from llama_index.core.schema import BaseNode
 from llama_index.core.storage.kvstore.types import DEFAULT_BATCH_SIZE
 

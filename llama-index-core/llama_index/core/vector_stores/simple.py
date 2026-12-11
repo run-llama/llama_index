@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, cast
 
 import fsspec
-from dataclasses_json import DataClassJsonMixin
+from llama_index.core.schema import DataClassJsonMixin
 from llama_index.core.bridge.pydantic import Field, PrivateAttr
 from llama_index.core.indices.query.embedding_utils import (
     get_top_k_embeddings,
