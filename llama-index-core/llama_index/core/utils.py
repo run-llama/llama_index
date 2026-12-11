@@ -35,7 +35,7 @@ from typing import (
 
 import platformdirs
 import requests
-from urllib.parse import urlparse
+from urllib.parse import unquote_to_bytes, urlparse
 
 if TYPE_CHECKING:
     from nltk.tokenize import PunktSentenceTokenizer
@@ -668,17 +668,18 @@ def resolve_binary(
 
     elif url is not None:
         parsed_url = urlparse(url)
-        if parsed_url.scheme == "data":
+        if parsed_url.scheme.lower() == "data":
             # Parse data URL: data:[<mediatype>][;base64],<data>
-            # The path contains everything after "data:"
-            data_part = parsed_url.path
+            # Use the raw substring after "data:" so '?' and '#' in the payload
+            # are not truncated into query/fragment components by urlparse.
+            data_part = url.split(":", 1)[1]
 
             # Split on the first comma to separate metadata from data
             if "," not in data_part:
                 raise ValueError("Invalid data URL format: missing comma separator")
 
             metadata, url_data = data_part.split(",", 1)
-            is_base64_encoded = metadata.endswith(";base64")
+            is_base64_encoded = metadata.lower().endswith(";base64")
 
             if is_base64_encoded:
                 # Data is base64 encoded in the URL
@@ -690,13 +691,14 @@ def resolve_binary(
                     # Return decoded binary data
                     return BytesIO(decoded_data)
             else:
-                # Data is not base64 encoded in the URL (URL-encoded text)
+                # Data is not base64 encoded in the URL (percent-encoded text/bytes)
+                decoded_data = unquote_to_bytes(url_data)
                 if as_base64:
-                    # Encode the text data as base64
-                    return BytesIO(base64.b64encode(url_data.encode("utf-8")))
+                    # Encode the decoded data as base64
+                    return BytesIO(base64.b64encode(decoded_data))
                 else:
-                    # Return as text bytes
-                    return BytesIO(url_data.encode("utf-8"))
+                    # Return as decoded bytes
+                    return BytesIO(decoded_data)
 
         headers = {
             "User-Agent": "LlamaIndex/0.0 (https://llamaindex.ai; info@llamaindex.ai) llama-index-core/0.0"
