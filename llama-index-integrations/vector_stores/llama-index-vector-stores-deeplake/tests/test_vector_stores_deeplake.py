@@ -122,3 +122,45 @@ def test_delete_filter(vs_ids):
         )
     )
     assert [x.text for x in vs.get_nodes()] == ["Doc 1"]
+
+
+@pytest.mark.skipif(
+    os.getenv("GITHUB_ACTIONS") == "true", reason="tests are flaky on Github runners"
+)
+def test_get_nodes_empty_node_ids(vs_ids):
+    vs, _ = vs_ids
+    assert vs.get_nodes(node_ids=[]) == []
+
+
+@pytest.mark.skipif(
+    os.getenv("GITHUB_ACTIONS") == "true", reason="tests are flaky on Github runners"
+)
+def test_filters_skip_nodes_missing_key(vs_ids):
+    vs, ids = vs_ids
+    vs.add(nodes=[Document(text="Doc 4", embedding=[1, 2, 4], metadata={"c": "x"})])
+    filters = MetadataFilters(
+        filters=[MetadataFilter(key="b", value=10, operator=FilterOperator.GTE)]
+    )
+
+    assert [x.text for x in vs.get_nodes(filters=filters)] == [
+        "Doc 1",
+        "Doc 2",
+        "Doc 3",
+    ]
+    assert [x.text for x in vs.get_nodes(node_ids=[ids[0]], filters=filters)] == [
+        "Doc 1"
+    ]
+
+
+@pytest.mark.skipif(
+    os.getenv("GITHUB_ACTIONS") == "true", reason="tests are flaky on Github runners"
+)
+def test_delete_empty_node_ids_with_filter_deletes_nothing(vs_ids):
+    vs, _ = vs_ids
+    vs.delete_nodes(
+        node_ids=[],
+        filters=MetadataFilters(
+            filters=[MetadataFilter(key="b", value=10, operator=FilterOperator.GTE)]
+        ),
+    )
+    assert len(vs.get_nodes()) == 3

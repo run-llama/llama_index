@@ -441,6 +441,9 @@ class DeepLakeVectorStore(BasePydanticVectorStore):
         filters: Optional[MetadataFilters] = None,
     ) -> List[BaseNode]:
         """Get nodes from vector store."""
+        if node_ids is not None and not node_ids:
+            return []
+
         if node_ids:
             data = self.vectorstore.search(filter={"id": node_ids})
         else:
@@ -456,8 +459,11 @@ class DeepLakeVectorStore(BasePydanticVectorStore):
 
             found_one = False
             for f in filters.filters:
-                value = doc.metadata[f.key]
-                if f.operator == FilterOperator.EQ:
+                value = doc.metadata.get(f.key)
+                if f.key not in doc.metadata:
+                    # a node without the filtered key never matches
+                    result = False
+                elif f.operator == FilterOperator.EQ:
                     result = value == f.value
                 elif f.operator == FilterOperator.GT:
                     result = value > f.value
