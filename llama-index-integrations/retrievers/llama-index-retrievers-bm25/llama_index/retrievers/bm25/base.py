@@ -2,7 +2,7 @@ import json
 import logging
 import os
 
-from typing import Any, Callable, Dict, List, Optional, cast
+from typing import Any, Callable, Dict, List, Optional, Union, cast
 
 from llama_index.core.base.base_retriever import BaseRetriever
 from llama_index.core.callbacks.base import CallbackManager
@@ -36,6 +36,63 @@ DEFAULT_PERSIST_ARGS = {
 }
 
 DEFAULT_PERSIST_FILENAME = "retriever.json"
+
+# Unicode ranges covering CJK ideographs/syllables, which bm25s's default
+# word-boundary token_pattern cannot split since they contain no whitespace.
+_CJK_RANGES = (
+    (0x3400, 0x4DBF),  # CJK Unified Ideographs Extension A
+    (0x4E00, 0x9FFF),  # CJK Unified Ideographs
+    (0xF900, 0xFAFF),  # CJK Compatibility Ideographs
+    (0x3040, 0x30FF),  # Hiragana & Katakana
+    (0xAC00, 0xD7A3),  # Hangul Syllables
+)
+
+
+def _is_cjk_char(char: str) -> bool:
+    code = ord(char)
+    return any(start <= code <= end for start, end in _CJK_RANGES)
+
+
+def _cjk_bigram_join(run: List[str]) -> str:
+    if len(run) == 1:
+        return run[0]
+    bigrams = (run[i] + run[i + 1] for i in range(len(run) - 1))
+    return " " + " ".join(bigrams) + " "
+
+
+def _cjk_bigram_preprocess(text: str) -> str:
+    """
+    Split runs of CJK characters into overlapping, space-separated bigrams.
+
+    bm25s tokenizes with a word-boundary regex, so a whole CJK sentence
+    (no spaces) becomes a single token and queries never match. Splitting
+    CJK runs into bigrams first lets the existing tokenizer (and any custom
+    token_pattern) split them the same way whitespace-separated text is
+    split, without touching non-CJK text.
+    """
+    chunks: List[str] = []
+    run: List[str] = []
+    for char in text:
+        if _is_cjk_char(char):
+            run.append(char)
+            continue
+        if run:
+            chunks.append(_cjk_bigram_join(run))
+            run = []
+        chunks.append(char)
+    if run:
+        chunks.append(_cjk_bigram_join(run))
+    return "".join(chunks)
+
+
+def _maybe_cjk_bigram_preprocess(
+    texts: Union[str, List[str]], cjk_bigram: bool
+) -> Union[str, List[str]]:
+    if not cjk_bigram:
+        return texts
+    if isinstance(texts, str):
+        return _cjk_bigram_preprocess(texts)
+    return [_cjk_bigram_preprocess(text) for text in texts]
 
 
 class BM25Retriever(BaseRetriever):
