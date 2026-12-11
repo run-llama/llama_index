@@ -441,7 +441,10 @@ class DeepLakeVectorStore(BasePydanticVectorStore):
         filters: Optional[MetadataFilters] = None,
     ) -> List[BaseNode]:
         """Get nodes from vector store."""
-        if node_ids:
+        if node_ids is not None:
+            if not node_ids:
+                # An empty id list matches no node.
+                return []
             data = self.vectorstore.search(filter={"id": node_ids})
         else:
             data = self.vectorstore.search(filter={})
@@ -456,8 +459,12 @@ class DeepLakeVectorStore(BasePydanticVectorStore):
 
             found_one = False
             for f in filters.filters:
-                value = doc.metadata[f.key]
-                if f.operator == FilterOperator.EQ:
+                value = doc.metadata.get(f.key)
+                if value is None:
+                    # Same as the core vector stores: a node without the key
+                    # matches only the negative operators.
+                    result = f.operator in (FilterOperator.NE, FilterOperator.NIN)
+                elif f.operator == FilterOperator.EQ:
                     result = value == f.value
                 elif f.operator == FilterOperator.GT:
                     result = value > f.value
@@ -471,7 +478,7 @@ class DeepLakeVectorStore(BasePydanticVectorStore):
                     result = value != f.value
                 elif f.operator == FilterOperator.IN:
                     result = value in f.value
-                elif f.operator == FilterOperator.NOT_IN:
+                elif f.operator == FilterOperator.NIN:
                     result = value not in f.value
                 elif f.operator == FilterOperator.TEXT_MATCH:
                     result = f.value in value
@@ -500,14 +507,15 @@ class DeepLakeVectorStore(BasePydanticVectorStore):
         **delete_kwargs: Any,
     ) -> None:
         if filters:
-            self.vectorstore.delete(
-                ids=[
-                    x.node_id
-                    for x in self.get_nodes(node_ids=node_ids, filters=filters)
-                ]
-            )
+            ids = [
+                x.node_id for x in self.get_nodes(node_ids=node_ids, filters=filters)
+            ]
         else:
-            self.vectorstore.delete(ids=node_ids)
+            ids = node_ids
+        if ids is not None and not ids:
+            # Nothing matched; DeepLake rejects a delete with an empty id list.
+            return
+        self.vectorstore.delete(ids=ids)
 
     def clear(self) -> None:
         """Clear the vector store."""
