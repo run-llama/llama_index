@@ -33,6 +33,10 @@ DEFAULT_PERSIST_ARGS = {
     "similarity_top_k": "similarity_top_k",
     "_verbose": "verbose",
     "corpus_weight_mask": "corpus_weight_mask",
+    "language": "language",
+    "skip_stemming": "skip_stemming",
+    "token_pattern": "token_pattern",
+    "cjk_bigram": "cjk_bigram",
 }
 
 DEFAULT_PERSIST_FILENAME = "retriever.json"
@@ -148,6 +152,7 @@ class BM25Retriever(BaseRetriever):
         cjk_bigram: bool = False,
     ) -> None:
         self.stemmer = stemmer or Stemmer.Stemmer("english")
+        self.language = language
         self.similarity_top_k = similarity_top_k
         self.token_pattern = token_pattern
         self.skip_stemming = skip_stemming
