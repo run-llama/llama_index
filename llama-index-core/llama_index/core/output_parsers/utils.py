@@ -37,8 +37,9 @@ def _marshal_llm_to_json(output: str) -> str:
 
 
 def parse_json_markdown(text: str) -> Any:
-    if "```json" in text:
-        text = text.split("```json")[1].strip().strip("```").strip()
+    match = re.search(r"```json\b", text, re.IGNORECASE)
+    if match:
+        text = text[match.end() :].split("```", 1)[0].strip()
 
     json_string = _marshal_llm_to_json(text)
 
