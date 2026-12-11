@@ -2,7 +2,7 @@
 
 import heapq
 import math
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 from llama_index.core.base.embeddings.base import similarity as default_similarity_fn
@@ -111,6 +111,11 @@ def get_top_k_mmr_embeddings(
     Get top nodes by similarity to the query,
     discount by their similarity to previous results.
 
+    Each step selects the candidate maximizing
+    ``mmr_threshold * sim(query, d) - (1 - mmr_threshold) * max_s sim(d, s)``,
+    where ``s`` ranges over all results selected so far (Carbonell and
+    Goldstein, 1998).
+
     A mmr_threshold of 0 will strongly avoid similarity to previous results.
     A mmr_threshold of 1 will check similarity the query and ignore previous results.
 
@@ -134,6 +139,9 @@ def get_top_k_mmr_embeddings(
             score = similarity * threshold
 
     results: List[Tuple[Any, Any]] = []
+    # Largest similarity between each remaining candidate and the results
+    # selected so far: the redundancy term of MMR.
+    max_similarity_to_selected: Dict[Any, float] = {}
 
     embedding_length = len(embeddings or [])
     similarity_top_k_count = similarity_top_k or embedding_length
@@ -152,14 +160,16 @@ def get_top_k_mmr_embeddings(
                 embeddings[embed_map[embed_id]],
                 embeddings[full_embed_map[recent_embedding_id]],
             )
-            if (
-                threshold * embed_similarity[embed_id]
-                - ((1 - threshold) * overlap_with_recent)
-                > score
-            ):
-                score = threshold * embed_similarity[embed_id] - (
-                    (1 - threshold) * overlap_with_recent
-                )
+            redundancy = max(
+                max_similarity_to_selected.get(embed_id, -math.inf),
+                overlap_with_recent,
+            )
+            max_similarity_to_selected[embed_id] = redundancy
+            candidate_score = threshold * embed_similarity[embed_id] - (
+                (1 - threshold) * redundancy
+            )
+            if candidate_score > score:
+                score = candidate_score
                 high_score_id = embed_id
 
     result_similarities = [s for s, _ in results]
