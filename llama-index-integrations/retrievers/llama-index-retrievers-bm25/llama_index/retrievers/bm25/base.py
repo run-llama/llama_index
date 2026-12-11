@@ -122,6 +122,11 @@ class BM25Retriever(BaseRetriever):
             Whether to skip stemming. Defaults to False.
         verbose (bool, optional):
             Whether to show progress. Defaults to False.
+        cjk_bigram (bool, optional):
+            Whether to split runs of CJK (Chinese/Japanese/Korean) characters
+            into overlapping bigrams before tokenization, since those
+            languages have no whitespace for the default token_pattern to
+            split on. Defaults to False. Non-CJK text is unaffected.
 
     """
 
@@ -140,11 +145,13 @@ class BM25Retriever(BaseRetriever):
         token_pattern: str = r"(?u)\b\w\w+\b",
         filters: Optional[MetadataFilters] = None,
         corpus_weight_mask: Optional[List[int]] = None,
+        cjk_bigram: bool = False,
     ) -> None:
         self.stemmer = stemmer or Stemmer.Stemmer("english")
         self.similarity_top_k = similarity_top_k
         self.token_pattern = token_pattern
         self.skip_stemming = skip_stemming
+        self.cjk_bigram = cjk_bigram
 
         if existing_bm25 is not None:
             self.bm25 = existing_bm25
@@ -158,8 +165,12 @@ class BM25Retriever(BaseRetriever):
                 for node in nodes
             ]
 
-            corpus_tokens = bm25s.tokenize(
+            corpus_texts = _maybe_cjk_bigram_preprocess(
                 [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes],
+                self.cjk_bigram,
+            )
+            corpus_tokens = bm25s.tokenize(
+                corpus_texts,
                 stopwords=language,
                 stemmer=self.stemmer if not skip_stemming else None,
                 token_pattern=self.token_pattern,
@@ -223,6 +234,7 @@ class BM25Retriever(BaseRetriever):
         skip_stemming: bool = False,
         token_pattern: str = r"(?u)\b\w\w+\b",
         filters: Optional[MetadataFilters] = None,
+        cjk_bigram: bool = False,
         # deprecated
         tokenizer: Optional[Callable[[str], List[str]]] = None,
     ) -> "BM25Retriever":
@@ -255,6 +267,7 @@ class BM25Retriever(BaseRetriever):
             skip_stemming=skip_stemming,
             token_pattern=token_pattern,
             filters=filters,
+            cjk_bigram=cjk_bigram,
         )
 
     def get_persist_args(self) -> Dict[str, Any]:
@@ -284,7 +297,7 @@ class BM25Retriever(BaseRetriever):
         return cls(existing_bm25=bm25, **retriever_data)
 
     def _retrieve(self, query_bundle: QueryBundle) -> List[NodeWithScore]:
-        query = query_bundle.query_str
+        query = _maybe_cjk_bigram_preprocess(query_bundle.query_str, self.cjk_bigram)
         tokenized_query = bm25s.tokenize(
             query,
             stemmer=self.stemmer if not self.skip_stemming else None,
