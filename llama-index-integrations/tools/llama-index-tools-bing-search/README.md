@@ -14,7 +14,7 @@ Install the LlamaIndex and Foundry clients:
 pip install llama-index-core "azure-ai-projects>=2,<3" azure-identity
 ```
 
-The following LlamaIndex tool returns the answer and source links directly to the caller. You can also pass it in an agent's `tools` list while the project client is open.
+Wrap the Foundry request in a LlamaIndex `FunctionTool`. Its `ToolOutput.raw_output` retains the SDK response, including the answer, citation annotations, and tool-call details.
 
 ```python
 import os
@@ -22,6 +22,7 @@ import os
 from azure.ai.projects import AIProjectClient
 from azure.identity import DefaultAzureCredential
 from llama_index.core.tools import FunctionTool
+from openai.types.responses import Response
 
 with (
     DefaultAzureCredential() as credential,
@@ -30,9 +31,9 @@ with (
     ) as project,
     project.get_openai_client() as client,
 ):
-    def search_web(question: str) -> str:
-        """Answer a question using Bing web sources and return the citations."""
-        response = client.responses.create(
+    def search_web(question: str) -> Response:
+        """Answer a question using Bing web sources."""
+        return client.responses.create(
             model=os.environ["FOUNDRY_MODEL_DEPLOYMENT_NAME"],
             input=question,
             tool_choice="required",
@@ -45,14 +46,9 @@ with (
                 },
             }],
         )
-        links = [
-            citation.url
-            for item in response.output if item.type == "message"
-            for part in item.content if part.type == "output_text"
-            for citation in part.annotations if citation.type == "url_citation"
-        ]
-        return "\n".join([response.output_text, *links])
 
-    tool = FunctionTool.from_defaults(fn=search_web, return_direct=True)
-    print(tool.call(question="What is the latest Python release?").content)
+    tool = FunctionTool.from_defaults(fn=search_web)
+    response = tool.call(question="What is the latest Python release?").raw_output
 ```
+
+Read the answer from `response.output_text` and the structured items from `response.output`. When displaying results to users, retain the website citations and the Bing search query links. Microsoft describes how to render both in its [display requirements](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/bing-tools#how-to-display-search-results).
