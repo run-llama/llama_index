@@ -1520,7 +1520,7 @@ class QdrantVectorStore(BasePydanticVectorStore):
 
         # Point id is a "service" id, it is not stored in payload. There is 'HasId' condition to filter by point id
         # https://qdrant.tech/documentation/concepts/filtering/#has-id
-        if query.node_ids:
+        if query.node_ids is not None:
             must_conditions.append(
                 HasIdCondition(has_id=query.node_ids),
             )
