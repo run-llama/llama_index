@@ -401,7 +401,9 @@ class Ollama(FunctionCallingLLM):
         ollama_messages = self._convert_to_ollama_messages(messages)
 
         tools = kwargs.pop("tools", None)
-        think = kwargs.pop("think", None) or self.thinking
+        think = kwargs.pop("think", None)
+        if think is None:
+            think = self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
 
         response = self.client.chat(
@@ -451,7 +453,9 @@ class Ollama(FunctionCallingLLM):
         ollama_messages = self._convert_to_ollama_messages(messages)
 
         tools = kwargs.pop("tools", None)
-        think = kwargs.pop("think", None) or self.thinking
+        think = kwargs.pop("think", None)
+        if think is None:
+            think = self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
 
         def gen() -> ChatResponseGen:
@@ -535,7 +539,9 @@ class Ollama(FunctionCallingLLM):
         ollama_messages = self._convert_to_ollama_messages(messages)
 
         tools = kwargs.pop("tools", None)
-        think = kwargs.pop("think", None) or self.thinking
+        think = kwargs.pop("think", None)
+        if think is None:
+            think = self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
 
         async def gen() -> ChatResponseAsyncGen:
@@ -619,7 +625,9 @@ class Ollama(FunctionCallingLLM):
         ollama_messages = self._convert_to_ollama_messages(messages)
 
         tools = kwargs.pop("tools", None)
-        think = kwargs.pop("think", None) or self.thinking
+        think = kwargs.pop("think", None)
+        if think is None:
+            think = self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
 
         response = await self.async_client.chat(
@@ -833,4 +841,4 @@ class Ollama(FunctionCallingLLM):
             # Fall back to non-streaming structured predict
             return await super().astream_structured_predict(
                 output_cls, prompt, llm_kwargs, **prompt_args
-            )
+)
