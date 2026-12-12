@@ -1079,3 +1079,70 @@ async def test_aquery_falsy_shard_identifier_not_dropped() -> None:
         query = VectorStoreQuery(query_embedding=[1.0, 0.0], similarity_top_k=1)
         await store.aquery(query, shard_identifier=0)
         mock_gen.assert_called_once_with(0)
+
+
+def _tenant_store() -> QdrantVectorStore:
+    client = QdrantClient(":memory:")
+    vector_store = QdrantVectorStore("tenants", client=client)
+    vector_store.add(
+        [
+            TextNode(
+                text="a",
+                id_="11111111-1111-1111-1111-111111111111",
+                embedding=[1.0, 0.0],
+                metadata={"tenant": "A"},
+            ),
+            TextNode(
+                text="b",
+                id_="22222222-2222-2222-2222-222222222222",
+                embedding=[0.0, 1.0],
+                metadata={"tenant": "B"},
+            ),
+            TextNode(
+                text="missing",
+                id_="33333333-3333-3333-3333-333333333333",
+                embedding=[1.0, 1.0],
+                metadata={},
+            ),
+            TextNode(
+                text="none",
+                id_="44444444-4444-4444-4444-444444444444",
+                embedding=[0.5, 0.5],
+                metadata={"tenant": None},
+            ),
+        ]
+    )
+    return vector_store
+
+
+def _texts(nodes) -> list:
+    return sorted(node.get_content() for node in nodes)
+
+
+@pytest.mark.parametrize(
+    ("operator", "value"),
+    [(FilterOperator.NE, "B"), (FilterOperator.NIN, ["B"])],
+)
+def test_ne_nin_match_missing_and_null_keys(operator, value) -> None:
+    vector_store = _tenant_store()
+    filters = MetadataFilters(
+        filters=[MetadataFilter(key="tenant", value=value, operator=operator)]
+    )
+
+    results = vector_store.get_nodes(filters=filters)
+
+    assert _texts(results) == ["a", "missing", "none"]
+
+
+def test_not_ne_keeps_only_matching_value() -> None:
+    vector_store = _tenant_store()
+    filters = MetadataFilters(
+        filters=[
+            MetadataFilter(key="tenant", value="B", operator=FilterOperator.NE),
+        ],
+        condition=FilterCondition.NOT,
+    )
+
+    results = vector_store.get_nodes(filters=filters)
+
+    assert _texts(results) == ["b"]
