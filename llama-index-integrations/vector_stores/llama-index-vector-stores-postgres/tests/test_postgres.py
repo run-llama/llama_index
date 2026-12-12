@@ -3,6 +3,8 @@ from typing import Any, Dict, Generator, List, Union, Optional
 from unittest.mock import MagicMock, AsyncMock
 
 import pytest
+from llama_index.core import VectorStoreIndex
+from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.schema import (
     BaseNode,
     IndexNode,
@@ -1206,6 +1208,71 @@ async def test_add_to_db_and_hybrid_query_with_metadata_filters(
     assert len(res.nodes) == 2
     assert res.nodes[0].node_id == "bbb"
     assert res.nodes[1].node_id == "ddd"
+
+
+@pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [True, False])
+@pytest.mark.parametrize(
+    ("mode", "top_k"),
+    [
+        (VectorStoreQueryMode.DEFAULT, 1),
+        (VectorStoreQueryMode.SPARSE, 1),
+        (VectorStoreQueryMode.TEXT_SEARCH, 1),
+        (VectorStoreQueryMode.HYBRID, 1),
+        (VectorStoreQueryMode.MMR, 1),
+        pytest.param(VectorStoreQueryMode.MMR, 2, id="mmr-fallback"),
+    ],
+)
+async def test_retriever_restricts_documents_before_top_k(
+    pg_hybrid: PGVectorStore,
+    hybrid_node_embeddings: List[TextNode],
+    mode: VectorStoreQueryMode,
+    top_k: int,
+    use_async: bool,
+) -> None:
+    pg_hybrid.add(hybrid_node_embeddings)
+    index = VectorStoreIndex.from_vector_store(
+        pg_hybrid, embed_model=MockEmbedding(embed_dim=TEST_EMBED_DIM)
+    )
+    # Without the restriction, bbb is closest and ccc is the best text match.
+    retriever = index.as_retriever(
+        doc_ids=["ddd"], similarity_top_k=top_k, vector_store_query_mode=mode
+    )
+    if use_async:
+        try:
+            hits = await retriever.aretrieve("quick fox")
+        finally:
+            await pg_hybrid.close()
+    else:
+        hits = retriever.retrieve("quick fox")
+    assert [hit.node_id for hit in hits] == ["ddd"]
+
+
+@pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
+def test_query_doc_ids_and_metadata_filters(
+    pg: PGVectorStore, node_embeddings: List[TextNode]
+) -> None:
+    pg.add(node_embeddings)
+    index = VectorStoreIndex.from_vector_store(
+        pg, embed_model=MockEmbedding(embed_dim=TEST_EMBED_DIM)
+    )
+    hits = index.as_retriever(similarity_top_k=5).retrieve("lorem")
+    assert {hit.node_id for hit in hits} == {"aaa", "bbb", "ccc", "ddd"}
+
+    # Both chunks belong to document ccc, even though their node IDs differ.
+    query = VectorStoreQuery(
+        query_embedding=_get_sample_vector(1.0), similarity_top_k=5, doc_ids=["ccc"]
+    )
+    assert set(pg.query(query).ids) == {"ccc", "ddd"}
+    query.filters = MetadataFilters(
+        filters=[ExactMatchFilter(key="test_key_2", value="test_val_2")]
+    )
+    assert pg.query(query).ids == ["ddd"]
+    query.doc_ids = ["bbb"]
+    assert pg.query(query).ids == []
+    query.doc_ids = []
+    assert pg.query(query).ids == []
 
 
 @pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
