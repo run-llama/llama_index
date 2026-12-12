@@ -13,11 +13,12 @@ from llama_index.core.base.llms.types import (
 )
 from llama_index.core.bridge.pydantic import Field, PrivateAttr
 from llama_index.core.callbacks import CallbackManager
+from llama_index.core.constants import DEFAULT_CONTEXT_WINDOW
 from llama_index.core.llms.callbacks import llm_chat_callback, llm_completion_callback
 from llama_index.core.llms.llm import LLM
 from llama_index.core.types import BaseOutputParser, PydanticProgramMode
 from llama_index.llms.friendli.utils import (
-    friendli_modelname_to_contextsize,
+    ALL_AVAILABLE_MODELS,
     get_chat_request,
 )
 
@@ -44,6 +45,13 @@ class Friendli(LLM):
     temperature: Optional[float] = Field(
         description="The temperature to use for sampling."
     )
+    context_window: Optional[int] = Field(
+        default=None,
+        description=(
+            "The context window of the model. If not set, it is looked up for "
+            "known models and falls back to the default for other models."
+        ),
+    )
 
     additional_kwargs: Dict[str, Any] = Field(
         default_factory=dict, description="Additional kwargs for the Friendli API."
@@ -58,6 +66,7 @@ class Friendli(LLM):
         friendli_token: Optional[str] = None,
         max_tokens: int = 256,
         temperature: Optional[float] = 0.1,
+        context_window: Optional[int] = None,
         additional_kwargs: Optional[Dict[str, Any]] = None,
         callback_manager: Optional[CallbackManager] = None,
         system_prompt: Optional[str] = None,
@@ -73,6 +82,7 @@ class Friendli(LLM):
             model=model,
             max_tokens=max_tokens,
             temperature=temperature,
+            context_window=context_window,
             additional_kwargs=additional_kwargs,
             callback_manager=callback_manager,
             system_prompt=system_prompt,
@@ -98,7 +108,8 @@ class Friendli(LLM):
     @property
     def metadata(self) -> LLMMetadata:
         return LLMMetadata(
-            context_window=friendli_modelname_to_contextsize(self.model),
+            context_window=self.context_window
+            or ALL_AVAILABLE_MODELS.get(self.model, DEFAULT_CONTEXT_WINDOW),
             num_output=self.max_tokens,
             is_chat_model=True,
             model_name=self.model,
