@@ -230,6 +230,13 @@ def test_nl_query_engine_parser(
     response = "SELECT * FROM table; This is extra text."
     assert nl_query_engine._parse_response_to_sql(response) == "SELECT * FROM table;"
 
+    # A semicolon inside a quoted literal is part of the value, not the terminator.
+    response = "SQLQuery: SELECT * FROM table WHERE name = 'a;b'; extra"
+    assert (
+        nl_query_engine._parse_response_to_sql(response)
+        == "SELECT * FROM table WHERE name = 'a;b';"
+    )
+
     # Response with escaped single quotes
     response = "SELECT * FROM table WHERE name = \\'O\\'Reilly\\';"
     assert (
