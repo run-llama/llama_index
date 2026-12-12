@@ -55,6 +55,9 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
         embed_batch_size (int, optional): The batch size used for the computation.
             Defaults to DEFAULT_EMBED_BATCH_SIZE.
         cache_folder (Optional[str], optional): Path to store models. Defaults to None.
+        revision (Optional[str], optional): Model revision (branch, tag or commit) to load
+            from the Hugging Face Hub. Stored on the instance so it is part of ``to_dict()``
+            (and therefore of ingestion cache keys). Defaults to None.
         trust_remote_code (bool, optional): Whether or not to allow for custom models defined on the
             Hub in their own modeling files. This option should only be set to True for repositories
             you trust and in which you have read the code, as it will execute code present on the Hub
@@ -112,6 +115,10 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
     cache_folder: Optional[str] = Field(
         description="Cache folder for Hugging Face files.", default=None
     )
+    revision: Optional[str] = Field(
+        description="Model revision (branch, tag or commit) loaded from the Hugging Face Hub.",
+        default=None,
+    )
     show_progress_bar: bool = Field(
         description="Whether to show a progress bar.", default=False
     )
@@ -133,6 +140,7 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
         tokenizer: Optional[Any] = "deprecated",
         embed_batch_size: int = DEFAULT_EMBED_BATCH_SIZE,
         cache_folder: Optional[str] = None,
+        revision: Optional[str] = None,
         trust_remote_code: bool = False,
         device: Optional[str] = None,
         callback_manager: Optional[CallbackManager] = None,
@@ -161,6 +169,7 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
             model_name,
             device=device,
             cache_folder=cache_folder,
+            revision=revision,
             trust_remote_code=trust_remote_code,
             prompts={
                 "query": query_instruction
@@ -184,6 +193,7 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
             query_instruction=query_instruction,
             text_instruction=text_instruction,
             show_progress_bar=show_progress_bar,
+            revision=revision,
         )
         self._device = device
         self._model = model
