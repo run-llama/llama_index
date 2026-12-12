@@ -1079,3 +1079,92 @@ async def test_aquery_falsy_shard_identifier_not_dropped() -> None:
         query = VectorStoreQuery(query_embedding=[1.0, 0.0], similarity_top_k=1)
         await store.aquery(query, shard_identifier=0)
         mock_gen.assert_called_once_with(0)
+
+
+@pytest.mark.asyncio
+async def test_ne_and_nin_include_missing_and_null_keys() -> None:
+    """
+    Regression test for #24865: NE and NIN must match nodes missing the filtered key
+    or having None, matching SimpleVectorStore / build_metadata_filter_fn semantics.
+    """
+    client = QdrantClient(":memory:")
+    aclient = AsyncQdrantClient(":memory:")
+    store = QdrantVectorStore(
+        collection_name="test_ne_nin_missing",
+        client=client,
+        aclient=aclient,
+    )
+
+    nodes = [
+        TextNode(
+            id_="00000000-0000-0000-0000-000000000001",
+            text="A0",
+            embedding=[1.0, 0.0],
+            metadata={"tenant": "A", "kind": "doc"},
+        ),
+        TextNode(
+            id_="00000000-0000-0000-0000-000000000002",
+            text="B0",
+            embedding=[1.0, 0.0],
+            metadata={"tenant": "B", "kind": "doc"},
+        ),
+        TextNode(
+            id_="00000000-0000-0000-0000-000000000003",
+            text="missing",
+            embedding=[1.0, 0.0],
+            metadata={"kind": "doc"},
+        ),
+        TextNode(
+            id_="00000000-0000-0000-0000-000000000004",
+            text="none",
+            embedding=[1.0, 0.0],
+            metadata={"tenant": None, "kind": "doc"},
+        ),
+        TextNode(
+            id_="00000000-0000-0000-0000-000000000005",
+            text="other_kind",
+            embedding=[1.0, 0.0],
+            metadata={"tenant": "A", "kind": "note"},
+        ),
+    ]
+    store.add(nodes)
+    await store.async_add(nodes)
+
+    expected = {"A0", "missing", "none"}
+
+    for op, val in [(FilterOperator.NE, "B"), (FilterOperator.NIN, ["B", "C"])]:
+        filt = MetadataFilters(
+            filters=[
+                MetadataFilter(key="tenant", value=val, operator=op),
+                MetadataFilter(key="kind", value="doc", operator=FilterOperator.EQ),
+            ],
+            condition=FilterCondition.AND,
+        )
+        q_res = store.query(
+            VectorStoreQuery(
+                query_embedding=[1.0, 0.0], similarity_top_k=10, filters=filt
+            )
+        )
+        assert {n.text for n in q_res.nodes} == expected
+
+        aq_res = await store.aquery(
+            VectorStoreQuery(
+                query_embedding=[1.0, 0.0], similarity_top_k=10, filters=filt
+            )
+        )
+        assert {n.text for n in aq_res.nodes} == expected
+
+        assert {n.text for n in store.get_nodes(filters=filt)} == expected
+        assert {n.text for n in await store.aget_nodes(filters=filt)} == expected
+
+    # NOT wrapping NE must invert the full set (leaving only B0, not missing/none)
+    not_ne_filt = MetadataFilters(
+        filters=[MetadataFilter(key="tenant", value="B", operator=FilterOperator.NE)],
+        condition=FilterCondition.NOT,
+    )
+    not_res = store.query(
+        VectorStoreQuery(
+            query_embedding=[1.0, 0.0], similarity_top_k=10, filters=not_ne_filt
+        )
+    )
+    assert {n.text for n in not_res.nodes} == {"B0"}
