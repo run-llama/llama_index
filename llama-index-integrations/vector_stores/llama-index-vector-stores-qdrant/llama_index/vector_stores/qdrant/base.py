@@ -1450,11 +1450,24 @@ class QdrantVectorStore(BasePydanticVectorStore):
                         match=MatchText(text=subfilter.value),
                     )
                 )
-            elif subfilter.operator == FilterOperator.NE:
+            elif subfilter.operator in (FilterOperator.NE, FilterOperator.NIN):
+                # MatchExcept omits records where the field is missing or null, so OR with
+                # IsEmptyCondition to match SimpleVectorStore / build_metadata_filter_fn.
+                if subfilter.operator == FilterOperator.NE:
+                    values: List[Any] = [subfilter.value]
+                elif isinstance(subfilter.value, List):
+                    values = subfilter.value
+                else:
+                    values = str(subfilter.value).split(",")
                 conditions.append(
-                    FieldCondition(
-                        key=subfilter.key,
-                        match=MatchExcept(**{"except": [subfilter.value]}),
+                    Filter(
+                        should=[
+                            FieldCondition(
+                                key=subfilter.key,
+                                match=MatchExcept(**{"except": values}),
+                            ),
+                            IsEmptyCondition(is_empty=PayloadField(key=subfilter.key)),
+                        ]
                     )
                 )
             elif subfilter.operator == FilterOperator.IN:
@@ -1469,19 +1482,6 @@ class QdrantVectorStore(BasePydanticVectorStore):
                     FieldCondition(
                         key=subfilter.key,
                         match=MatchAny(any=values),
-                    )
-                )
-            elif subfilter.operator == FilterOperator.NIN:
-                # match none of the values
-                # https://qdrant.tech/documentation/concepts/filtering/#match-except
-                if isinstance(subfilter.value, List):
-                    values = subfilter.value
-                else:
-                    values = str(subfilter.value).split(",")
-                conditions.append(
-                    FieldCondition(
-                        key=subfilter.key,
-                        match=MatchExcept(**{"except": values}),
                     )
                 )
             elif subfilter.operator == FilterOperator.IS_EMPTY:
