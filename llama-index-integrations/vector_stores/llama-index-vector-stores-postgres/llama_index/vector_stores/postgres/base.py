@@ -796,12 +796,14 @@ class PGVectorStore(BasePydanticVectorStore):
             )
         return stmt.limit(limit)  # type: ignore
 
+    # Keep search arguments positional so customize_query_fn can use the same names.
     def _build_query(
         self,
         embedding: Optional[List[float]],
         limit: int = 10,
         metadata_filters: Optional[MetadataFilters] = None,
-        query_doc_ids: Optional[List[str]] = None,
+        doc_ids: Optional[List[str]] = None,
+        /,
         **kwargs: Any,
     ) -> Any:
         stmt = select(  # type: ignore
@@ -815,9 +817,7 @@ class PGVectorStore(BasePydanticVectorStore):
         if self._customize_query_fn is not None:
             stmt = self._customize_query_fn(stmt, self._table_class, **kwargs)
 
-        return self._apply_filters_and_limit(
-            stmt, limit, metadata_filters, query_doc_ids
-        )
+        return self._apply_filters_and_limit(stmt, limit, metadata_filters, doc_ids)
 
     def _get_query_session_settings(self, **kwargs: Any) -> List[Tuple[str, dict]]:
         """Build list of (SQL, params) for index-specific session settings."""
@@ -851,9 +851,11 @@ class PGVectorStore(BasePydanticVectorStore):
         embedding: Optional[List[float]],
         limit: int = 10,
         metadata_filters: Optional[MetadataFilters] = None,
+        doc_ids: Optional[List[str]] = None,
+        /,
         **kwargs: Any,
     ) -> List[DBEmbeddingRow]:
-        stmt = self._build_query(embedding, limit, metadata_filters, **kwargs)
+        stmt = self._build_query(embedding, limit, metadata_filters, doc_ids, **kwargs)
         with self._session() as session, session.begin():
             if kwargs.get("ivfflat_probes"):
                 ivfflat_probes = kwargs.get("ivfflat_probes")
@@ -895,9 +897,11 @@ class PGVectorStore(BasePydanticVectorStore):
         embedding: Optional[List[float]],
         limit: int = 10,
         metadata_filters: Optional[MetadataFilters] = None,
+        doc_ids: Optional[List[str]] = None,
+        /,
         **kwargs: Any,
     ) -> List[DBEmbeddingRow]:
-        stmt = self._build_query(embedding, limit, metadata_filters, **kwargs)
+        stmt = self._build_query(embedding, limit, metadata_filters, doc_ids, **kwargs)
         async with self._async_session() as async_session, async_session.begin():
             if self.hnsw_kwargs:
                 hnsw_ef_search = (
@@ -936,7 +940,7 @@ class PGVectorStore(BasePydanticVectorStore):
         query_str: Optional[str],
         limit: int,
         metadata_filters: Optional[MetadataFilters] = None,
-        query_doc_ids: Optional[List[str]] = None,
+        doc_ids: Optional[List[str]] = None,
         **kwargs: Any,
     ) -> Any:
         from sqlalchemy import type_coerce
@@ -983,9 +987,7 @@ class PGVectorStore(BasePydanticVectorStore):
             stmt = self._customize_query_fn(stmt, self._table_class, **kwargs)
 
         # type: ignore
-        return self._apply_filters_and_limit(
-            stmt, limit, metadata_filters, query_doc_ids
-        )
+        return self._apply_filters_and_limit(stmt, limit, metadata_filters, doc_ids)
 
     async def _async_sparse_query_with_rank(
         self,
@@ -1052,7 +1054,7 @@ class PGVectorStore(BasePydanticVectorStore):
                 query.query_embedding,
                 query.similarity_top_k,
                 query.filters,
-                query_doc_ids=query.doc_ids,
+                query.doc_ids,
                 **kwargs,
             ),
             self._async_sparse_query_with_rank(
@@ -1076,7 +1078,7 @@ class PGVectorStore(BasePydanticVectorStore):
             query.query_embedding,
             query.similarity_top_k,
             query.filters,
-            query_doc_ids=query.doc_ids,
+            query.doc_ids,
             **kwargs,
         )
 
@@ -1092,7 +1094,8 @@ class PGVectorStore(BasePydanticVectorStore):
         embedding: Optional[List[float]],
         limit: int = 10,
         metadata_filters: Optional[MetadataFilters] = None,
-        query_doc_ids: Optional[List[str]] = None,
+        doc_ids: Optional[List[str]] = None,
+        /,
         **kwargs: Any,
     ) -> Any:
         """Build a query that also returns embeddings (needed for MMR)."""
@@ -1108,20 +1111,20 @@ class PGVectorStore(BasePydanticVectorStore):
         if self._customize_query_fn is not None:
             stmt = self._customize_query_fn(stmt, self._table_class, **kwargs)
 
-        return self._apply_filters_and_limit(
-            stmt, limit, metadata_filters, query_doc_ids
-        )
+        return self._apply_filters_and_limit(stmt, limit, metadata_filters, doc_ids)
 
     def _query_with_embedding(
         self,
         embedding: Optional[List[float]],
         limit: int = 10,
         metadata_filters: Optional[MetadataFilters] = None,
+        doc_ids: Optional[List[str]] = None,
+        /,
         **kwargs: Any,
     ) -> List[Tuple[DBEmbeddingRow, List[float]]]:
         """Query and return results with their embeddings."""
         stmt = self._build_query_with_embedding(
-            embedding, limit, metadata_filters, **kwargs
+            embedding, limit, metadata_filters, doc_ids, **kwargs
         )
         with self._session() as session, session.begin():
             for sql, params in self._get_query_session_settings(**kwargs):
@@ -1161,11 +1164,13 @@ class PGVectorStore(BasePydanticVectorStore):
         embedding: Optional[List[float]],
         limit: int = 10,
         metadata_filters: Optional[MetadataFilters] = None,
+        doc_ids: Optional[List[str]] = None,
+        /,
         **kwargs: Any,
     ) -> List[Tuple[DBEmbeddingRow, List[float]]]:
         """Async query and return results with their embeddings."""
         stmt = self._build_query_with_embedding(
-            embedding, limit, metadata_filters, **kwargs
+            embedding, limit, metadata_filters, doc_ids, **kwargs
         )
         async with self._async_session() as async_session, async_session.begin():
             for sql, params in self._get_query_session_settings(**kwargs):
@@ -1337,9 +1342,8 @@ class PGVectorStore(BasePydanticVectorStore):
             if k not in ("mmr_prefetch_factor", "mmr_prefetch_k", "mmr_threshold")
         }
 
-        db_kwargs["query_doc_ids"] = query.doc_ids
         results_with_embeddings = self._query_with_embedding(
-            query.query_embedding, prefetch_k, query.filters, **db_kwargs
+            query.query_embedding, prefetch_k, query.filters, query.doc_ids, **db_kwargs
         )
 
         result = self._mmr_rerank_results(query, results_with_embeddings, mmr_threshold)
@@ -1351,6 +1355,7 @@ class PGVectorStore(BasePydanticVectorStore):
             query.query_embedding,
             query.similarity_top_k,
             query.filters,
+            query.doc_ids,
             **db_kwargs,
         )
         return self._db_rows_to_query_result(rows)
@@ -1384,9 +1389,8 @@ class PGVectorStore(BasePydanticVectorStore):
             if k not in ("mmr_prefetch_factor", "mmr_prefetch_k", "mmr_threshold")
         }
 
-        db_kwargs["query_doc_ids"] = query.doc_ids
         results_with_embeddings = await self._async_query_with_embedding(
-            query.query_embedding, prefetch_k, query.filters, **db_kwargs
+            query.query_embedding, prefetch_k, query.filters, query.doc_ids, **db_kwargs
         )
 
         result = self._mmr_rerank_results(query, results_with_embeddings, mmr_threshold)
@@ -1398,6 +1402,7 @@ class PGVectorStore(BasePydanticVectorStore):
             query.query_embedding,
             query.similarity_top_k,
             query.filters,
+            query.doc_ids,
             **db_kwargs,
         )
         return self._db_rows_to_query_result(rows)
@@ -1452,7 +1457,7 @@ class PGVectorStore(BasePydanticVectorStore):
                 query.query_embedding,
                 query.similarity_top_k,
                 query.filters,
-                query_doc_ids=query.doc_ids,
+                query.doc_ids,
                 **kwargs,
             )
         else:
@@ -1479,7 +1484,7 @@ class PGVectorStore(BasePydanticVectorStore):
                 query.query_embedding,
                 query.similarity_top_k,
                 query.filters,
-                query_doc_ids=query.doc_ids,
+                query.doc_ids,
                 **kwargs,
             )
         else:

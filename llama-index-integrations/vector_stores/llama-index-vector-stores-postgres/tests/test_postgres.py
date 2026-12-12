@@ -1778,17 +1778,35 @@ async def test_indexed_metadata(
 @pytest.mark.skipif(postgres_not_available, reason="postgres db is not available")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("use_async", [True, False])
+@pytest.mark.parametrize(
+    "mode", [VectorStoreQueryMode.DEFAULT, VectorStoreQueryMode.MMR]
+)
 async def test_custom_query(
-    use_async: bool, pg_custom_query: PGVectorStore, node_embeddings: List[TextNode]
+    use_async: bool,
+    mode: VectorStoreQueryMode,
+    pg_custom_query: PGVectorStore,
+    node_embeddings: List[TextNode],
 ) -> None:
     pg_custom_query.add(node_embeddings)
+    customize = MagicMock(wraps=pg_custom_query._customize_query_fn)
+    pg_custom_query._customize_query_fn = customize
 
-    q = VectorStoreQuery(query_embedding=_get_sample_vector(0.5), similarity_top_k=10)
+    q = VectorStoreQuery(
+        query_embedding=_get_sample_vector(0.5),
+        similarity_top_k=10,
+        mode=mode,
+        doc_ids=["ccc"],
+    )
+    # These belong to the callback, independently of the query's document IDs.
+    kwargs = {"doc_ids": ["aaa"], "query_doc_ids": ["bbb"]}
     if use_async:
-        results = await pg_custom_query.aquery(q)
+        results = await pg_custom_query.aquery(q, **kwargs)
     else:
-        results = pg_custom_query.query(q)
+        results = pg_custom_query.query(q, **kwargs)
 
+    assert set(results.ids) == {"ccc", "ddd"}
+    assert customize.called
+    assert all(call.kwargs == kwargs for call in customize.call_args_list)
     nodes = results.nodes
 
     expected_values = {"aaa": 1, "bbb": 2, "ccc": 3, "ddd": 4}
