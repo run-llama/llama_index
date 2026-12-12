@@ -8,6 +8,8 @@ import pytest
 import friendli
 from llama_index.core.base.llms.base import BaseLLM
 from llama_index.core.base.llms.types import ChatMessage, MessageRole
+from llama_index.core.constants import DEFAULT_CONTEXT_WINDOW
+from llama_index.core.indices.prompt_helper import PromptHelper
 from llama_index.llms.friendli import Friendli
 
 CHAT_PATH = "/serverless/v1/chat/completions"
@@ -156,6 +158,12 @@ def test_init_builds_new_sdk_clients():
     assert llm.metadata.is_chat_model
     assert llm.metadata.context_window == 32768
     assert llm.metadata.num_output == 256
+
+
+def test_prompt_helper_for_unlisted_model() -> None:
+    llm = Friendli(model="meta-llama-3.1-8b-instruct", friendli_token="test-token")
+    helper = PromptHelper.from_llm_metadata(llm.metadata)
+    assert helper.context_window == DEFAULT_CONTEXT_WINDOW
 
 
 def test_token_from_env(monkeypatch: pytest.MonkeyPatch, api: FakeFriendliAPI):

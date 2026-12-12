@@ -1,5 +1,6 @@
 from typing import Any, Dict, Sequence
 from llama_index.core.base.llms.types import ChatMessage
+from llama_index.core.constants import DEFAULT_CONTEXT_WINDOW
 
 
 LLAMA_MODELS = {
@@ -34,14 +35,7 @@ def friendli_modelname_to_contextsize(modelname: str) -> int:
         int: Context size of the model.
 
     """
-    context_size = ALL_AVAILABLE_MODELS.get(modelname)
-    if context_size is None:
-        raise ValueError(
-            f"Unknown model: {modelname}. Please provide a valid Friendli model name."
-            "Known models are: " + ", ".join(ALL_AVAILABLE_MODELS.keys())
-        )
-
-    return context_size
+    return ALL_AVAILABLE_MODELS.get(modelname, DEFAULT_CONTEXT_WINDOW)
 
 
 def get_chat_request(messages: Sequence[ChatMessage]) -> Dict[str, Any]:
