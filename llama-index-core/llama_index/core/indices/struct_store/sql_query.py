@@ -130,6 +130,40 @@ class SQLStructStoreQueryEngine(BaseQueryEngine):
         return self._query(query_bundle)
 
 
+def _truncate_at_sql_statement_end(sql: str) -> str:
+    """Keep text through the first semicolon that is not inside a quoted literal."""
+    in_single = False
+    in_double = False
+    i = 0
+    length = len(sql)
+    while i < length:
+        char = sql[i]
+        # \' and \" are escaped quote characters, not string delimiters.
+        if char == "\\" and i + 1 < length and sql[i + 1] in {"'", '"'}:
+            i += 2
+            continue
+        if in_single:
+            if char == "'":
+                if i + 1 < length and sql[i + 1] == "'":
+                    i += 2
+                    continue
+                in_single = False
+        elif in_double:
+            if char == '"':
+                if i + 1 < length and sql[i + 1] == '"':
+                    i += 2
+                    continue
+                in_double = False
+        elif char == "'":
+            in_single = True
+        elif char == '"':
+            in_double = True
+        elif char == ";":
+            return sql[: i + 1]
+        i += 1
+    return sql
+
+
 class NLStructStoreQueryEngine(BaseQueryEngine):
     """
     GPT natural language query engine over a structured database.
@@ -210,11 +244,9 @@ class NLStructStoreQueryEngine(BaseQueryEngine):
         if sql_markdown_start != -1:
             response = response.replace("```sql", "")
         response = response.replace("```", "")
-        # If LLM talks between the end of query and SQL result
-        # find semi-colon and remove everything after it
-        semi_colon = response.find(";")
-        if semi_colon != -1:
-            response = response[: semi_colon + 1]
+        # Drop commentary after the statement. A semicolon inside a quoted
+        # literal (or escaped as \') is part of the SQL, not the terminator.
+        response = _truncate_at_sql_statement_end(response)
         # Replace escaped single quotes, happens when
         # there's a ' in the value (e.g. "I'm")
         response = response.replace("\\'", "''")
