@@ -511,11 +511,13 @@ class KVDocumentStore(BaseDocumentStore):
         Helper function to remove node doc_id from ref_doc_collection.
         If ref_doc has no more doc_ids, delete it from the collection.
         """
-        ref_doc_id, ref_doc_info = await asyncio.gather(
-            self._aget_ref_doc_id(doc_id),
-            self.aget_ref_doc_info(doc_id),
-        )
-        if ref_doc_id is None or ref_doc_info is None:
+        # Look up the parent id first. aget_ref_doc_info is keyed by ref doc id,
+        # not by the node being deleted.
+        ref_doc_id = await self._aget_ref_doc_id(doc_id)
+        if ref_doc_id is None:
+            return
+        ref_doc_info = await self.aget_ref_doc_info(ref_doc_id)
+        if ref_doc_info is None:
             return
 
         if doc_id in ref_doc_info.node_ids:  # sanity check
@@ -545,11 +547,13 @@ class KVDocumentStore(BaseDocumentStore):
 
     async def adelete_document(self, doc_id: str, raise_error: bool = True) -> None:
         """Delete a document from the store."""
-        _, delete_success, _ = await asyncio.gather(
-            self._aremove_from_ref_doc_node(doc_id),
-            self._kvstore.adelete(doc_id, collection=self._node_collection),
-            self._kvstore.adelete(doc_id, collection=self._metadata_collection),
+        # Update the ref doc before deleting this node's metadata. The ref-doc
+        # lookup reads that metadata, matching delete_document.
+        await self._aremove_from_ref_doc_node(doc_id)
+        delete_success = await self._kvstore.adelete(
+            doc_id, collection=self._node_collection
         )
+        await self._kvstore.adelete(doc_id, collection=self._metadata_collection)
 
         if not delete_success and raise_error:
             raise ValueError(f"doc_id {doc_id} not found.")
