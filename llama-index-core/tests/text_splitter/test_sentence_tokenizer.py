@@ -37,6 +37,15 @@ def test_split_by_sentence_tokenizer_ends_sentences_on_danda(language: str) -> N
     assert split_by_sentence_tokenizer()("".join(sentences)) == sentences
 
 
+def test_split_by_sentence_tokenizer_needs_a_space_after_the_danda() -> None:
+    # Punkt only ends a sentence where whitespace follows the terminator, so a danda
+    # followed directly by the next word stays inside one sentence. Indic text
+    # normally has a space after the danda.
+    text = "भारत एक विशाल देश है।इसकी राजधानी नई दिल्ली है।"
+
+    assert split_by_sentence_tokenizer()(text) == [text]
+
+
 def test_punkt_tokenizer_keeps_danda_after_pickling() -> None:
     tokenizer = pickle.loads(pickle.dumps(globals_helper.punkt_tokenizer))
     text = "".join(SENTENCES["hindi"])
