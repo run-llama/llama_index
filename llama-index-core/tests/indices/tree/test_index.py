@@ -23,6 +23,34 @@ def _get_left_or_right_node(
     return docstore.get_node(node_id)
 
 
+def test_index_graph_insert_at_zero() -> None:
+    graph = IndexGraph()
+    graph.insert(Document(id_="second"), index=1)
+    graph.insert(Document(id_="first"), index=0)
+    graph.insert(Document(id_="third"))
+
+    assert graph.all_nodes == {0: "first", 1: "second", 2: "third"}
+
+
+def test_index_graph_insert_root_at_zero() -> None:
+    graph = IndexGraph()
+    graph.insert_under_parent(Document(id_="second"), parent_node=None, new_index=1)
+    graph.insert_under_parent(Document(id_="first"), parent_node=None, new_index=0)
+
+    assert graph.root_nodes == {0: "first", 1: "second"}
+    assert graph.all_nodes == graph.root_nodes
+
+
+def test_index_graph_insert_child_at_zero() -> None:
+    graph = IndexGraph()
+    parent = Document(id_="parent")
+    graph.insert_under_parent(parent, parent_node=None, new_index=1)
+    graph.insert_under_parent(Document(id_="first"), parent_node=parent, new_index=0)
+    graph.insert_under_parent(Document(id_="second"), parent_node=parent)
+
+    assert graph.get_children(parent) == {0: "first", 2: "second"}
+
+
 def test_build_tree(
     documents: List[Document],
     patch_llm_predictor,

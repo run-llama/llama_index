@@ -67,7 +67,8 @@ class IndexGraph(IndexStruct):
         children_nodes: Optional[Sequence[BaseNode]] = None,
     ) -> None:
         """Insert node."""
-        index = index or self.size
+        if index is None:
+            index = self.size
         node_id = node.node_id
 
         self.all_nodes[index] = node_id
@@ -95,7 +96,8 @@ class IndexGraph(IndexStruct):
         new_index: Optional[int] = None,
     ) -> None:
         """Insert under parent node."""
-        new_index = new_index or self.size
+        if new_index is None:
+            new_index = self.size
         if parent_node is None:
             self.root_nodes[new_index] = node.node_id
             self.node_id_to_children_ids[node.node_id] = []
