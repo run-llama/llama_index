@@ -149,8 +149,14 @@ def parse_standard_filters(standard_filters: MetadataFilters = None):
                 f"{filter.key!s} like {parse_filter_value(filter.value, True)}"
             )
         elif filter.operator == FilterOperator.IS_EMPTY:
-            # in Milvus, array_length(field_name) returns 0 if the field does not exist or is not an array
-            filters.append(f"array_length({filter.key!s}) == 0")
+            # array_length() is also 0 for a scalar, so on its own it matches every
+            # labelled row. array_contains_all(key, []) is only true for an array,
+            # which limits the length check to real empty arrays.
+            key = filter.key
+            filters.append(
+                f'({key} is null or {key} == "" or '
+                f"(array_contains_all({key}, []) and array_length({key}) == 0))"
+            )
         elif filter.operator in [
             FilterOperator.EQ,
             FilterOperator.GT,
