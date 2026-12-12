@@ -3220,3 +3220,100 @@ async def test_mmr_query_filters_out_empty_embeddings_in_mixed_results(use_async
     assert "e1" not in result.ids
     assert "v1" in result.ids
     assert "v2" in result.ids
+
+
+# ================== query() node_ids restriction (no DB required) ==================
+def _make_pg_store_no_db() -> PGVectorStore:
+    return PGVectorStore(
+        connection_string="postgresql://user:pass@localhost/db",
+        async_connection_string="postgresql+asyncpg://user:pass@localhost/db",
+        embed_dim=2,
+        hybrid_search=True,
+        perform_setup=False,
+    )
+
+
+def _compiled_sql_and_params(stmt: Any) -> Any:
+    from sqlalchemy.dialects import postgresql
+
+    compiled = stmt.compile(dialect=postgresql.dialect())
+    return str(compiled), compiled.params
+
+
+@pytest.mark.parametrize("builder", ["dense", "sparse", "mmr"])
+@pytest.mark.parametrize(
+    ("node_ids", "expected_param"),
+    [(["B0"], ["B0"]), ([], []), (None, None)],
+)
+def test_query_builders_apply_node_ids(
+    builder: str, node_ids: Any, expected_param: Any
+) -> None:
+    """
+    query() statements must restrict to VectorStoreQuery.node_ids.
+
+    An explicit empty list is a restriction matching no nodes (as in
+    SimpleVectorStore); only None means no id restriction. The metadata
+    filter must still apply alongside the id restriction.
+    """
+    pg = _make_pg_store_no_db()
+    filters = MetadataFilters(filters=[ExactMatchFilter(key="tenant", value="A")])
+    if builder == "dense":
+        stmt = pg._build_query([0.1, 0.2], 10, filters, node_ids=node_ids)
+    elif builder == "sparse":
+        stmt = pg._build_sparse_query("hello", 10, filters, node_ids=node_ids)
+    else:
+        stmt = pg._build_query_with_embedding(
+            [0.1, 0.2], 10, filters, node_ids=node_ids
+        )
+
+    sql, params = _compiled_sql_and_params(stmt)
+    # metadata filter is still present
+    assert "metadata_->>'tenant' = 'A'" in sql
+    if expected_param is None:
+        assert "node_id IN" not in sql
+    else:
+        assert "node_id IN" in sql
+        assert expected_param in params.values()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [True, False])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        VectorStoreQueryMode.DEFAULT,
+        VectorStoreQueryMode.SPARSE,
+        VectorStoreQueryMode.HYBRID,
+    ],
+)
+async def test_query_forwards_node_ids(use_async: bool, mode: Any) -> None:
+    """query()/aquery() forward query.node_ids to every search path."""
+    pg = _make_pg_store_no_db()
+    pg._initialize = MagicMock()  # type: ignore[method-assign]
+    if use_async:
+        pg._aquery_with_score = AsyncMock(return_value=[])  # type: ignore[method-assign]
+        pg._async_sparse_query_with_rank = AsyncMock(return_value=[])  # type: ignore[method-assign]
+    else:
+        pg._query_with_score = MagicMock(return_value=[])  # type: ignore[method-assign]
+        pg._sparse_query_with_rank = MagicMock(return_value=[])  # type: ignore[method-assign]
+
+    q = VectorStoreQuery(
+        query_embedding=[0.1, 0.2],
+        query_str="hello",
+        similarity_top_k=10,
+        node_ids=["B0"],
+        mode=mode,
+    )
+    if use_async:
+        await pg.aquery(q)
+        dense_mock = pg._aquery_with_score
+        sparse_mock = pg._async_sparse_query_with_rank
+    else:
+        pg.query(q)
+        dense_mock = pg._query_with_score
+        sparse_mock = pg._sparse_query_with_rank
+
+    if mode in (VectorStoreQueryMode.DEFAULT, VectorStoreQueryMode.HYBRID):
+        assert dense_mock.call_args.kwargs["node_ids"] == ["B0"]
+    if mode in (VectorStoreQueryMode.SPARSE, VectorStoreQueryMode.HYBRID):
+        assert sparse_mock.call_args.kwargs["node_ids"] == ["B0"]
