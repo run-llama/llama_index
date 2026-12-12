@@ -217,6 +217,7 @@ def test_delete_nodes_empty_ids_deletes_nothing(fake_vs):
         (FilterOperator.IN, [11], ["Doc 2"]),
         (FilterOperator.NE, 11, ["Doc 1"]),
         (FilterOperator.NIN, [11], ["Doc 1"]),
+        (FilterOperator.IS_EMPTY, None, ["Doc 1"]),
     ],
 )
 def test_filter_on_key_missing_from_some_nodes(fake_vs, operator, value, expected):
@@ -242,3 +243,29 @@ def test_nin_and_text_match_filters(fake_vs, operator, value, expected):
         )
     )
     assert [x.text for x in nodes] == expected
+
+
+def test_is_empty_filter_matches_empty_values():
+    vs = DeepLakeVectorStore.model_construct()
+    vs.vectorstore = _FakeVectorStore(
+        [
+            TextNode(text=text, metadata=metadata)
+            for text, metadata in [
+                ("missing", {}),
+                ("none", {"a": None}),
+                ("empty string", {"a": ""}),
+                ("empty list", {"a": []}),
+                ("zero", {"a": 0}),
+                ("false", {"a": False}),
+                ("text", {"a": "1"}),
+            ]
+        ]
+    )
+    nodes = vs.get_nodes(
+        filters=MetadataFilters(
+            filters=[
+                MetadataFilter(key="a", operator=FilterOperator.IS_EMPTY, value=None)
+            ]
+        )
+    )
+    assert [x.text for x in nodes] == ["missing", "none", "empty string", "empty list"]

@@ -460,9 +460,12 @@ class DeepLakeVectorStore(BasePydanticVectorStore):
             found_one = False
             for f in filters.filters:
                 value = doc.metadata.get(f.key)
-                if value is None:
-                    # Same as the core vector stores: a node without the key
-                    # matches only the negative operators.
+                # Missing values follow build_metadata_filter_fn in core.
+                if f.operator == FilterOperator.IS_EMPTY:
+                    result = value is None or value == "" or value == []
+                elif value is None:
+                    # Otherwise a node without the key matches only the
+                    # negative operators.
                     result = f.operator in (FilterOperator.NE, FilterOperator.NIN)
                 elif f.operator == FilterOperator.EQ:
                     result = value == f.value
