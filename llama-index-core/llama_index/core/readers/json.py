@@ -76,6 +76,10 @@ class JSONReader(BaseReader):
         If levels_back is set the json is not cleaned and this option is ignored.
         Defaults to True.
 
+        encoding (str): Encoding used to read the file. Defaults to
+        "utf-8-sig", which also accepts plain UTF-8 and strips a UTF-8 BOM
+        if present. Pass e.g. "gbk" or "utf-16" for files in those encodings.
+
     """
 
     def __init__(
@@ -85,6 +89,7 @@ class JSONReader(BaseReader):
         ensure_ascii: bool = False,
         is_jsonl: Optional[bool] = False,
         clean_json: Optional[bool] = True,
+        encoding: str = "utf-8-sig",
     ) -> None:
         """Initialize with arguments."""
         super().__init__()
@@ -93,19 +98,22 @@ class JSONReader(BaseReader):
         self.ensure_ascii = ensure_ascii
         self.is_jsonl = is_jsonl
         self.clean_json = clean_json
+        self.encoding = encoding
 
     def load_data(
         self, input_file: str, extra_info: Optional[Dict] = {}
     ) -> List[Document]:
         """Load data from the input file."""
         try:
-            with open(input_file, encoding="utf-8") as f:
+            with open(input_file, encoding=self.encoding) as f:
                 load_data = []
                 if self.is_jsonl:
                     for line in f:
-                        load_data.append(json.loads(line.strip()))
+                        # Strip a BOM left by encodings that don't consume
+                        # it (e.g. utf-16le), it is not valid JSON.
+                        load_data.append(json.loads(line.strip().lstrip("\ufeff")))
                 else:
-                    load_data = [json.load(f)]
+                    load_data = [json.loads(f.read().lstrip("\ufeff"))]
 
                 documents = []
                 for data in load_data:

@@ -125,3 +125,48 @@ def test_max_recursion_attack(tmp_path):
 
     finally:
         sys.setrecursionlimit(original_limit)
+
+
+@pytest.mark.parametrize(
+    ("encoding", "reader_kwargs"),
+    [
+        ("utf-8", {}),
+        ("utf-8-sig", {}),
+        ("gbk", {"encoding": "gbk"}),
+        ("utf-16", {"encoding": "utf-16"}),
+    ],
+)
+def test_encoding(tmp_path, encoding, reader_kwargs) -> None:
+    """BOM/GBK/UTF-16 files load; plain UTF-8 default behavior is unchanged."""
+    file_name = tmp_path / "test_encoding.json"
+    file_name.write_bytes('{"name": "中文"}'.encode(encoding))
+
+    reader = JSONReader(clean_json=False, **reader_kwargs)
+    data = reader.load_data(str(file_name))
+    assert len(data) == 1
+    assert json.loads(data[0].get_content()) == {"name": "中文"}
+
+
+def test_encoding_jsonl_with_bom(tmp_path) -> None:
+    """JSONL with a UTF-8 BOM loads with the default encoding."""
+    file_name = tmp_path / "test_encoding.jsonl"
+    file_name.write_bytes('{"a": 1}\n{"b": 2}\n'.encode("utf-8-sig"))
+
+    reader = JSONReader(is_jsonl=True, clean_json=False)
+    data = reader.load_data(str(file_name))
+    assert len(data) == 2
+
+
+@pytest.mark.parametrize(
+    ("bom", "encoding"),
+    [(b"\xff\xfe", "utf-16le"), (b"\xfe\xff", "utf-16be")],
+)
+def test_encoding_utf16_explicit_with_bom(tmp_path, bom, encoding) -> None:
+    """Explicit utf-16le/be still loads a file that carries a BOM."""
+    file_name = tmp_path / "test_encoding.json"
+    file_name.write_bytes(bom + '{"name": "中文"}'.encode(encoding))
+
+    reader = JSONReader(clean_json=False, encoding=encoding)
+    data = reader.load_data(str(file_name))
+    assert len(data) == 1
+    assert json.loads(data[0].get_content()) == {"name": "中文"}
