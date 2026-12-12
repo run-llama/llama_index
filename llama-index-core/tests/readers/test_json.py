@@ -155,3 +155,18 @@ def test_encoding_jsonl_with_bom(tmp_path) -> None:
     reader = JSONReader(is_jsonl=True, clean_json=False)
     data = reader.load_data(str(file_name))
     assert len(data) == 2
+
+
+@pytest.mark.parametrize(
+    ("bom", "encoding"),
+    [(b"\xff\xfe", "utf-16le"), (b"\xfe\xff", "utf-16be")],
+)
+def test_encoding_utf16_explicit_with_bom(tmp_path, bom, encoding) -> None:
+    """Explicit utf-16le/be still loads a file that carries a BOM."""
+    file_name = tmp_path / "test_encoding.json"
+    file_name.write_bytes(bom + '{"name": "中文"}'.encode(encoding))
+
+    reader = JSONReader(clean_json=False, encoding=encoding)
+    data = reader.load_data(str(file_name))
+    assert len(data) == 1
+    assert json.loads(data[0].get_content()) == {"name": "中文"}
