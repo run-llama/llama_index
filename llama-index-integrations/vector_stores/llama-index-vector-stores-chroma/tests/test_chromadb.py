@@ -271,6 +271,22 @@ def test_delete_nodes(
     assert res[0].id_ == "c3ew11cd-8fb4-4b8f-b7ea-7fa96038d39d"
 
 
+def test_empty_node_ids_select_nothing(
+    vector_store: ChromaVectorStore, node_embeddings: List[TextNode]
+) -> None:
+    vector_store.add(node_embeddings)
+    filters = MetadataFilters(
+        filters=[MetadataFilter(key="author", value="Marie Curie")]
+    )
+
+    assert vector_store.get_nodes(node_ids=[]) == []
+    assert vector_store.get_nodes(node_ids=[], filters=filters) == []
+
+    vector_store.delete_nodes(node_ids=[], filters=filters)
+    vector_store.delete_nodes(node_ids=[])
+    assert len(vector_store.get_nodes(node_ids=None)) == len(node_embeddings)
+
+
 def test_clear(
     vector_store: ChromaVectorStore, node_embeddings: List[TextNode]
 ) -> None:

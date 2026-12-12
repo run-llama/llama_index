@@ -270,7 +270,9 @@ class ChromaVectorStore(BasePydanticVectorStore):
         if not self._collection:
             raise ValueError("Collection not initialized")
 
-        node_ids = node_ids or None
+        # An explicit empty list selects nothing; only None means "no id filter".
+        if node_ids is not None and not node_ids:
+            return []
 
         if filters:
             where = _to_chroma_filter(filters)
@@ -348,6 +350,9 @@ class ChromaVectorStore(BasePydanticVectorStore):
         """
         if not self._collection:
             raise ValueError("Collection not initialized")
+
+        if node_ids is not None and not node_ids:
+            return
 
         node_ids = node_ids or []
 
