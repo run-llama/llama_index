@@ -23,7 +23,8 @@ def messages_to_history_str(messages: Sequence[ChatMessage]) -> str:
     string_messages = []
     for message in messages:
         role = message.role
-        content = message.content
+        # content is None for turns that only carry blocks (tool calls, images).
+        content = message.content or ""
         string_message = f"{role.value}: {content}"
 
         additional_kwargs = message.additional_kwargs
@@ -38,7 +39,7 @@ def messages_to_prompt(messages: Sequence[ChatMessage]) -> str:
     string_messages = []
     for message in messages:
         role = message.role
-        content = message.content
+        content = message.content or ""
         string_message = f"{role.value}: {content}"
 
         additional_kwargs = message.additional_kwargs
