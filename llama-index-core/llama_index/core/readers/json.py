@@ -111,7 +111,10 @@ class JSONReader(BaseReader):
                     for line in f:
                         # Strip a BOM left by encodings that don't consume
                         # it (e.g. utf-16le), it is not valid JSON.
-                        load_data.append(json.loads(line.strip().lstrip("\ufeff")))
+                        stripped_line = line.strip().lstrip("\ufeff")
+                        if not stripped_line:
+                            continue
+                        load_data.append(json.loads(stripped_line))
                 else:
                     load_data = [json.loads(f.read().lstrip("\ufeff"))]
 

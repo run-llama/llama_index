@@ -157,6 +157,29 @@ def test_encoding_jsonl_with_bom(tmp_path) -> None:
     assert len(data) == 2
 
 
+def test_jsonl_skips_blank_and_bom_only_lines(tmp_path) -> None:
+    """Blank and BOM-only JSONL lines are skipped instead of failing."""
+    file_name = tmp_path / "test_blank_lines.jsonl"
+    file_name.write_bytes('{"a": 1}\n\n   \n\ufeff\n{"b": 2}\n'.encode("utf-8"))
+
+    reader = JSONReader(is_jsonl=True, clean_json=False)
+    data = reader.load_data(str(file_name))
+    assert len(data) == 2
+    assert json.loads(data[0].get_content()) == {"a": 1}
+    assert json.loads(data[1].get_content()) == {"b": 2}
+
+
+def test_encoding_with_default_clean_json(tmp_path) -> None:
+    """Encoding support also works with the default clean_json=True."""
+    file_name = tmp_path / "test_encoding_clean.json"
+    file_name.write_bytes('{"name": "中文"}'.encode("gbk"))
+
+    reader = JSONReader(encoding="gbk")
+    data = reader.load_data(str(file_name))
+    assert len(data) == 1
+    assert data[0].get_content() == '"name": "中文"'
+
+
 @pytest.mark.parametrize(
     ("bom", "encoding"),
     [(b"\xff\xfe", "utf-16le"), (b"\xfe\xff", "utf-16be")],
