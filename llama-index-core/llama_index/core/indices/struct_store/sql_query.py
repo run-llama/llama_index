@@ -138,6 +138,16 @@ def _truncate_at_sql_statement_end(sql: str) -> str:
     length = len(sql)
     while i < length:
         char = sql[i]
+        # Quotes inside comments are not string delimiters.
+        if not in_single and not in_double:
+            if char == "-" and i + 1 < length and sql[i + 1] == "-":
+                newline = sql.find("\n", i + 2)
+                i = length if newline == -1 else newline + 1
+                continue
+            if char == "/" and i + 1 < length and sql[i + 1] == "*":
+                end = sql.find("*/", i + 2)
+                i = length if end == -1 else end + 2
+                continue
         # \' and \" are escaped quote characters, not string delimiters.
         if char == "\\" and i + 1 < length and sql[i + 1] in {"'", '"'}:
             i += 2
