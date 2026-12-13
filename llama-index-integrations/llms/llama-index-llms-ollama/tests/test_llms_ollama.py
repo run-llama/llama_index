@@ -73,7 +73,13 @@ async def test_chat_with_tools_forwards_request_controls(mode: str) -> None:
         async_client=async_client_mock,
     )
     schema = {"type": "object", "properties": {"patch": {"type": "string"}}}
-    kwargs = {"user_msg": "Generate a patch.", "think": "low", "format": schema}
+    kwargs = {
+        "user_msg": "Generate a patch.",
+        "think": "low",
+        "format": schema,
+        "options": {"temperature": 0.0, "seed": 7},
+        "keep_alive": "10m",
+    }
     if mode == "chat":
         llm.chat_with_tools([tool], **kwargs)
     elif mode == "stream_chat":
@@ -88,6 +94,12 @@ async def test_chat_with_tools_forwards_request_controls(mode: str) -> None:
     mock.chat.assert_called_once()
     assert mock.chat.call_args.kwargs["think"] == "low"
     assert mock.chat.call_args.kwargs["format"] == schema
+    assert mock.chat.call_args.kwargs["options"] == {
+        "temperature": 0.0,
+        "num_ctx": 4096,
+        "seed": 7,
+    }
+    assert mock.chat.call_args.kwargs["keep_alive"] == "10m"
     assert mock.chat.call_args.kwargs["tools"] == [
         tool.metadata.to_openai_tool(skip_length_check=True)
     ]

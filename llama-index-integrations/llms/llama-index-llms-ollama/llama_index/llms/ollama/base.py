@@ -405,6 +405,8 @@ class Ollama(FunctionCallingLLM):
         tools = kwargs.pop("tools", None)
         think = kwargs.pop("think", None) or self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
+        options = {**self._model_kwargs, **(kwargs.pop("options", None) or {})}
+        keep_alive = kwargs.pop("keep_alive", self.keep_alive)
 
         response = self.client.chat(
             model=self.model,
@@ -413,8 +415,8 @@ class Ollama(FunctionCallingLLM):
             format=format,
             tools=tools,
             think=think,
-            options=self._model_kwargs,
-            keep_alive=self.keep_alive,
+            options=options,
+            keep_alive=keep_alive,
         )
 
         response = dict(response)
@@ -455,6 +457,8 @@ class Ollama(FunctionCallingLLM):
         tools = kwargs.pop("tools", None)
         think = kwargs.pop("think", None) or self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
+        options = {**self._model_kwargs, **(kwargs.pop("options", None) or {})}
+        keep_alive = kwargs.pop("keep_alive", self.keep_alive)
 
         def gen() -> ChatResponseGen:
             response = self.client.chat(
@@ -464,8 +468,8 @@ class Ollama(FunctionCallingLLM):
                 format=format,
                 tools=tools,
                 think=think,
-                options=self._model_kwargs,
-                keep_alive=self.keep_alive,
+                options=options,
+                keep_alive=keep_alive,
             )
 
             response_txt = ""
@@ -539,6 +543,8 @@ class Ollama(FunctionCallingLLM):
         tools = kwargs.pop("tools", None)
         think = kwargs.pop("think", None) or self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
+        options = {**self._model_kwargs, **(kwargs.pop("options", None) or {})}
+        keep_alive = kwargs.pop("keep_alive", self.keep_alive)
 
         async def gen() -> ChatResponseAsyncGen:
             response = await self.async_client.chat(
@@ -548,8 +554,8 @@ class Ollama(FunctionCallingLLM):
                 format=format,
                 tools=tools,
                 think=think,
-                options=self._model_kwargs,
-                keep_alive=self.keep_alive,
+                options=options,
+                keep_alive=keep_alive,
             )
 
             response_txt = ""
@@ -623,6 +629,8 @@ class Ollama(FunctionCallingLLM):
         tools = kwargs.pop("tools", None)
         think = kwargs.pop("think", None) or self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
+        options = {**self._model_kwargs, **(kwargs.pop("options", None) or {})}
+        keep_alive = kwargs.pop("keep_alive", self.keep_alive)
 
         response = await self.async_client.chat(
             model=self.model,
@@ -631,8 +639,8 @@ class Ollama(FunctionCallingLLM):
             format=format,
             tools=tools,
             think=think,
-            options=self._model_kwargs,
-            keep_alive=self.keep_alive,
+            options=options,
+            keep_alive=keep_alive,
         )
 
         response = dict(response)
