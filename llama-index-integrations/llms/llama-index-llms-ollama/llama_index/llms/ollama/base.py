@@ -448,7 +448,15 @@ class Ollama(FunctionCallingLLM):
     def stream_chat(
         self, messages: Sequence[ChatMessage], **kwargs: Any
     ) -> ChatResponseGen:
-        """Stream text and non-text events, including tool calls and token usage."""
+        """
+        Stream text and non-text events, including tool calls and token usage.
+
+        Each yielded message is cumulative: it carries all text, thinking and
+        tool calls received so far, while ``delta`` and the ``thinking_delta``
+        additional kwarg hold only the new text and thinking (``delta`` is empty
+        for chunks without content). Read tool calls from the last response
+        rather than collecting them from every yield.
+        """
         ollama_messages = self._convert_to_ollama_messages(messages)
 
         tools = kwargs.pop("tools", None)
@@ -530,7 +538,15 @@ class Ollama(FunctionCallingLLM):
     async def astream_chat(
         self, messages: Sequence[ChatMessage], **kwargs: Any
     ) -> ChatResponseAsyncGen:
-        """Stream text and non-text events, including tool calls and token usage."""
+        """
+        Stream text and non-text events, including tool calls and token usage.
+
+        Each yielded message is cumulative: it carries all text, thinking and
+        tool calls received so far, while ``delta`` and the ``thinking_delta``
+        additional kwarg hold only the new text and thinking (``delta`` is empty
+        for chunks without content). Read tool calls from the last response
+        rather than collecting them from every yield.
+        """
         ollama_messages = self._convert_to_ollama_messages(messages)
 
         tools = kwargs.pop("tools", None)
