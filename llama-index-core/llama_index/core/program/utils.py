@@ -162,6 +162,28 @@ def _repair_incomplete_json(json_str: str) -> str:
     return json_str
 
 
+def _strip_text_around_json(text: str) -> str:
+    """
+    Drop text before the first `{` and a trailing Markdown code fence.
+
+    Unlike `extract_json_str`, this works on a partial reply: it keeps an
+    unfinished JSON object so `_repair_incomplete_json` can close it.
+    """
+    start = text.find("{")
+    if start == -1:
+        return text
+    text = text[start:]
+    fence = text.rfind("```")
+    if fence != -1 and text[:fence].rstrip().endswith("}"):
+        return text[:fence]
+    # A closing fence that has only partly arrived, e.g. '}\n``'. Backticks
+    # at the end of an unfinished string value are kept.
+    body = text.rstrip().rstrip("`")
+    if body.rstrip().endswith("}"):
+        return body
+    return text
+
+
 def process_streaming_objects(
     chat_response: ChatResponse | CompletionResponse,
     output_cls: Type[Model],
@@ -225,8 +247,17 @@ def process_streaming_objects(
             try:
                 # Try repairing the JSON if it's a string
                 if isinstance(output_cls_arg, str):
-                    repaired_json = _repair_incomplete_json(output_cls_arg)
-                    obj = partial_output_cls.model_validate_json(repaired_json)
+                    try:
+                        repaired_json = _repair_incomplete_json(output_cls_arg)
+                        obj = partial_output_cls.model_validate_json(repaired_json)
+                    except (ValidationError, ValueError):
+                        # Models often wrap JSON in a Markdown fence or put a
+                        # sentence before it, which the non-streaming parser
+                        # already handles with `extract_json_str`.
+                        repaired_json = _repair_incomplete_json(
+                            _strip_text_around_json(output_cls_arg)
+                        )
+                        obj = partial_output_cls.model_validate_json(repaired_json)
                     objects.append(obj)
                 else:
                     raise
