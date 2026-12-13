@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Dict, cast
 
 import pytest
+from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.postprocessor.node import (
     KeywordNodePostprocessor,
     PrevNextNodePostprocessor,
@@ -196,6 +197,22 @@ def test_fixed_recency_postprocessor() -> None:
         result_nodes[0].node.get_content(metadata_mode=MetadataMode.ALL)
         == "date: 2020-01-04\n\nThis is a test v2."
     )
+
+
+def test_recency_postprocessors_rank_null_dates_last() -> None:
+    nodes = [
+        NodeWithScore(node=TextNode(id_="older", metadata={"date": "2020-01-01"})),
+        NodeWithScore(node=TextNode(id_="undated", metadata={"date": None})),
+        NodeWithScore(node=TextNode(id_="newer", metadata={"date": "2020-01-02"})),
+    ]
+
+    fixed = FixedRecencyPostprocessor(top_k=1)
+    latest = fixed.postprocess_nodes(nodes, query_str="latest")
+    assert [node.node_id for node in latest] == ["newer"]
+
+    embedding = EmbeddingRecencyPostprocessor(embed_model=MockEmbedding(embed_dim=1))
+    ranked = embedding.postprocess_nodes(nodes, query_str="latest")
+    assert [node.node_id for node in ranked] == ["newer", "older", "undated"]
 
 
 def test_embedding_recency_postprocessor() -> None:
