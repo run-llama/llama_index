@@ -78,6 +78,36 @@ def mock_memory():
 
 
 @pytest.mark.asyncio
+async def test_code_act_agent_preserves_handoff_tool_metadata(
+    mock_llm, mock_code_execute_fn, mock_memory
+):
+    agent = CodeActAgent(code_execute_fn=mock_code_execute_fn, llm=mock_llm)
+    ctx = SimpleAgentContext()
+    result = ToolCallResult(
+        tool_name="handoff",
+        tool_id="handoff-123",
+        tool_kwargs={},
+        tool_output=ToolOutput(
+            content="Handing off",
+            tool_name="handoff",
+            raw_input={},
+            raw_output="Handing off",
+        ),
+        return_direct=True,
+    )
+
+    await agent.handle_tool_call_results(ctx, [result], mock_memory)
+
+    scratchpad = await ctx.store.get("scratchpad")
+    assert len(scratchpad) == 1
+    assert scratchpad[0].additional_kwargs == {
+        "tool_call_id": "handoff-123",
+        "tool_name": "handoff",
+    }
+    assert scratchpad[0].blocks == result.tool_output.blocks
+
+
+@pytest.mark.asyncio
 async def test_code_act_agent_basic_execution(
     mock_llm, mock_code_execute_fn, mock_memory
 ):

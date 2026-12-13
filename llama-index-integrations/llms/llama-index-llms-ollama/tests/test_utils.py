@@ -1,10 +1,14 @@
 import json
+from importlib.metadata import version
 
 import httpx
 import pytest
 from ollama import AsyncClient, Client
+from packaging.version import Version
 
+from llama_index.core.agent.workflow import FunctionAgent
 from llama_index.core.llms import ChatMessage
+from llama_index.core.tools import FunctionTool
 from llama_index.llms.ollama import Ollama
 from llama_index.llms.ollama.base import get_additional_kwargs
 
@@ -78,3 +82,63 @@ async def test_tool_result_names_reach_ollama(
         response = llm.chat(messages)
 
     assert response.message.content == "Both are clean."
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    Version(version("llama-index-core")) < Version("0.14.28"),
+    reason="Built-in agent tool-name metadata requires llama-index-core>=0.14.28",
+)
+async def test_function_agent_tool_result_names_reach_ollama() -> None:
+    def first_tool() -> str:
+        """Get the first result."""
+        return "First result"
+
+    def second_tool() -> str:
+        """Get the second result."""
+        return "Second result"
+
+    requests = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        requests.append(payload)
+        if len(requests) == 1:
+            message = {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"function": {"name": name, "arguments": {}}}
+                    for name in ("first_tool", "second_tool")
+                ],
+            }
+        else:
+            results = [
+                message for message in payload["messages"] if message["role"] == "tool"
+            ]
+            assert results == [
+                {"role": "tool", "content": "First result", "tool_name": "first_tool"},
+                {
+                    "role": "tool",
+                    "content": "Second result",
+                    "tool_name": "second_tool",
+                },
+            ]
+            message = {"role": "assistant", "content": "Both results received."}
+        return httpx.Response(
+            200, json={"model": "local-model", "message": message, "done": True}
+        )
+
+    async with AsyncClient(transport=httpx.MockTransport(handle_request)) as client:
+        agent = FunctionAgent(
+            llm=Ollama(model="local-model", context_window=4096, async_client=client),
+            tools=[
+                FunctionTool.from_defaults(fn=first_tool),
+                FunctionTool.from_defaults(fn=second_tool),
+            ],
+            streaming=False,
+        )
+        result = await agent.run(user_msg="Get both results.")
+
+    assert result.response.content == "Both results received."
+    assert len(requests) == 2
