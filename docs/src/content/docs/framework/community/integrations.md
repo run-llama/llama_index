@@ -14,6 +14,10 @@ Agent tools and tool specs live in the [`tools` directory](https://github.com/ru
 
 - [MCP Toolbox](/python/examples/tools/mcp_toolbox)
 
+Third-party tool packages maintained outside the LlamaIndex repo:
+
+- [Aperiodic](https://github.com/aperiodic-io/llama-index-tools-aperiodic) (`pip install llama-index-tools-aperiodic`): perpetual-futures market data (OHLCV, funding, open interest, order flow) for Binance, OKX and Hyperliquid via `AperiodicToolSpec`
+
 ## LlamaPacks -- Code Templates
 
 LlamaPacks are deprecated. See the [dedicated page](/python/framework/community/llama_packs) for details.
