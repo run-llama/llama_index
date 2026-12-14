@@ -137,7 +137,14 @@ def parse_standard_filters(standard_filters: MetadataFilters = None):
             continue
 
         if filter.operator == FilterOperator.NIN:
-            filters.append(f"{filter.key!s} not in {filter_value}")
+            # also match rows without the key, as SimpleVectorStore does
+            filters.append(
+                f"({filter.key!s} not in {filter_value} or {filter.key!s} is null)"
+            )
+        elif filter.operator == FilterOperator.NE:
+            filters.append(
+                f"({filter.key!s} != {filter_value} or {filter.key!s} is null)"
+            )
         elif filter.operator == FilterOperator.CONTAINS:
             filters.append(f"array_contains({filter.key!s}, {filter_value})")
         elif filter.operator == FilterOperator.ANY:
@@ -155,7 +162,6 @@ def parse_standard_filters(standard_filters: MetadataFilters = None):
             FilterOperator.EQ,
             FilterOperator.GT,
             FilterOperator.LT,
-            FilterOperator.NE,
             FilterOperator.GTE,
             FilterOperator.LTE,
             FilterOperator.IN,
