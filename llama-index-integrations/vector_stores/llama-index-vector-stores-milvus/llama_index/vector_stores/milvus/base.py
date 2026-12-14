@@ -638,6 +638,10 @@ class MilvusVectorStore(BasePydanticVectorStore):
                 - `milvus_partition_name` (Optional[str]): Specific Milvus partition.
 
         """
+        # An explicitly empty selection must never turn into a filter-only delete.
+        if node_ids is not None and not node_ids:
+            return
+
         filters_cpy = deepcopy(filters) or MetadataFilters(filters=[])
 
         if node_ids:
@@ -668,6 +672,9 @@ class MilvusVectorStore(BasePydanticVectorStore):
         assert self._async_milvusclient is not None, (
             "Async Client should be non-null to perform async operations. Pass `use_async_client = True` to the constructor to instantiate an async client"
         )
+        if node_ids is not None and not node_ids:
+            return
+
         filters_cpy = deepcopy(filters) or MetadataFilters(filters=[])
 
         if node_ids:
@@ -721,6 +728,9 @@ class MilvusVectorStore(BasePydanticVectorStore):
             List[BaseNode]:
 
         """
+        if node_ids is not None and not node_ids:
+            return []
+
         if node_ids is None and filters is None:
             raise ValueError("Either node_ids or filters must be provided.")
 
@@ -771,6 +781,9 @@ class MilvusVectorStore(BasePydanticVectorStore):
         assert self._async_milvusclient is not None, (
             "Async Client should be non-null to perform async operations. Pass `use_async_client = True` to the constructor to instantiate an async client"
         )
+        if node_ids is not None and not node_ids:
+            return []
+
         if node_ids is None and filters is None:
             raise ValueError("Either node_ids or filters must be provided.")
 
@@ -841,6 +854,9 @@ class MilvusVectorStore(BasePydanticVectorStore):
         else:
             raise ValueError(f"Milvus does not support {query.mode} yet.")
 
+        if query.node_ids is not None and not query.node_ids:
+            return VectorStoreQueryResult(nodes=[], similarities=[], ids=[])
+
         filter_string_expr, output_fields = self._prepare_before_search(query, **kwargs)
         custom_string_expr = kwargs.pop("string_expr", "")
         if len(filter_string_expr) != 0:
@@ -896,6 +912,9 @@ class MilvusVectorStore(BasePydanticVectorStore):
             pass
         else:
             raise ValueError(f"Milvus does not support {query.mode} yet.")
+
+        if query.node_ids is not None and not query.node_ids:
+            return VectorStoreQueryResult(nodes=[], similarities=[], ids=[])
 
         filter_string_expr, output_fields = self._prepare_before_search(query, **kwargs)
         custom_string_expr = kwargs.pop("string_expr", "")
