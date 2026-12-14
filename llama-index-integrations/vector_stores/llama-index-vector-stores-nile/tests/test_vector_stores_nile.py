@@ -96,6 +96,23 @@ class TestNileVectorStore(unittest.TestCase):
         )
         assert isinstance(results, VectorStoreQueryResult)
 
+    def test_process_query_results_converts_cosine_distance_to_similarity(self):
+        from llama_index.core.vector_stores.utils import node_to_metadata_dict
+
+        same_md = node_to_metadata_dict(
+            TextNode(text="identical vector"), remove_text=True, flat_metadata=False
+        )
+        far_md = node_to_metadata_dict(
+            TextNode(text="orthogonal vector"), remove_text=True, flat_metadata=False
+        )
+        rows = [
+            ("same", same_md, "identical vector", 0.0),
+            ("far", far_md, "orthogonal vector", 1.0),
+        ]
+        results = self.vector_store._process_query_results(rows)
+        assert results.ids == ["same", "far"]
+        assert results.similarities == [1.0, 0.0]
+
 
 if __name__ == "__main__":
     unittest.main()
