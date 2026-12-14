@@ -252,8 +252,9 @@ client_with_oauth = BasicMCPClient.with_oauth(
 )
 ```
 
-## Notebook Example
+## Examples
 
-This tool has a more extensive example usage documented in a Jupyter notebook [here](https://github.com/run-llama/llama_index/blob/main/llama-index-integrations/tools/llama-index-tools-mcp/examples/mcp.ipynb).
+- **Notebook Example**: See the interactive walkthrough in [examples/mcp.ipynb](https://github.com/run-llama/llama_index/blob/main/llama-index-integrations/tools/llama-index-tools-mcp/examples/mcp.ipynb).
+- **Streamable HTTP Fail-Closed Example (`battle.training`)**: See [examples/battle_training_mcp.py](https://github.com/run-llama/llama_index/blob/main/llama-index-integrations/tools/llama-index-tools-mcp/examples/battle_training_mcp.py) and [examples/battle_training_mcp.md](https://github.com/run-llama/llama_index/blob/main/llama-index-integrations/tools/llama-index-tools-mcp/examples/battle_training_mcp.md) for a standalone Streamable HTTP `BasicMCPClient` + `McpToolSpec` example with allowlist partitioning, custom `httpx2.AsyncClient` auth headers, `partial_params_by_tool`, and a local upload-gating `FunctionTool`.
 
 This tool is designed to be used as a way to call the tools provided by MCP Servers.
