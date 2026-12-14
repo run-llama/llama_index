@@ -112,8 +112,10 @@ def parse_filter_value(filter_value: any, is_text_match: bool = False):
         return filter_value
 
     if is_text_match:
-        # Per Milvus, "only prefix pattern match like ab% and equal match like ab(no wildcards) are supported"
-        return f"'{filter_value!s}%'"
+        # Milvus supports prefix, suffix, and infix LIKE pattern matching on VARCHAR/JSON strings.
+        # Escape single quotes and use '%value%' to match llama-index-core's substring TEXT_MATCH contract.
+        escaped = str(filter_value).replace("'", "\\'")
+        return f"'%{escaped}%'"
 
     if isinstance(filter_value, str):
         # Escape single quotes in strings
