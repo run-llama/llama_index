@@ -251,6 +251,27 @@ def test_filters_with_types(vector_store: QdrantVectorStore) -> None:
     assert len(results) == 1
 
 
+def test_query_with_empty_node_ids(vector_store: QdrantVectorStore) -> None:
+    query = VectorStoreQuery(
+        query_embedding=[1.0, 0.0], similarity_top_k=3, node_ids=[]
+    )
+    assert vector_store.query(query).nodes == []
+
+    query.node_ids = ["11111111-1111-1111-1111-111111111111"]
+    results = vector_store.query(query)
+    assert [n.node_id for n in results.nodes] == [
+        "11111111-1111-1111-1111-111111111111"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_aquery_with_empty_node_ids(vector_store: QdrantVectorStore) -> None:
+    query = VectorStoreQuery(
+        query_embedding=[1.0, 0.0], similarity_top_k=3, node_ids=[]
+    )
+    assert (await vector_store.aquery(query)).nodes == []
+
+
 def test_hybrid_vector_store_query(
     hybrid_vector_store: QdrantVectorStore,
 ) -> None:
