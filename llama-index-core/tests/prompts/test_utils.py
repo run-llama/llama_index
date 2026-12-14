@@ -50,6 +50,27 @@ def test_safe_formatter_unescaped_json_is_unchanged() -> None:
     assert format_string(template, x="y") == '{"a": {"b": {"c": 1}}} y'
 
 
+def test_safe_formatter_escaped_braces_around_plain_nested_json() -> None:
+    # Plain "}}" closing two ordinary objects must not consume the outer escape.
+    template = '{{"a": {"b": {"c": {"e": 1}}}, "d": 2}}'
+    result = format_string(template)
+    assert result == '{"a": {"b": {"c": {"e": 1}}}, "d": 2}'
+    assert json.loads(result) == {"a": {"b": {"c": {"e": 1}}}, "d": 2}
+    assert json.loads(PromptTemplate(template).format()) == json.loads(result)
+
+
+def test_safe_formatter_escape_closes_right_after_plain_closers() -> None:
+    template = '{{"a": {"b": {"c": "{x}"}}}}'
+    result = format_string(template, x="y")
+    assert result == '{"a": {"b": {"c": "y"}}}'
+    assert json.loads(result) == {"a": {"b": {"c": "y"}}}
+
+
+def test_safe_formatter_matches_str_format_on_escapes() -> None:
+    for template in ["{{x}}", "{{{x}}}", "a {{ b }} c", "{{{{x}}}}"]:
+        assert format_string(template, x="v") == template.format(x="v")
+
+
 def test_safe_formatter_does_not_rescan_substituted_values() -> None:
     assert format_string("{a}", a="{{b}}") == "{{b}}"
 

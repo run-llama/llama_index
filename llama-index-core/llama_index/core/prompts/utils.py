@@ -8,6 +8,8 @@ from llama_index.core.utils import resolve_binary
 
 # "{{" and "}}" escapes, or a "{key}" placeholder (key captured in group 1).
 _TOKEN_PATTERN = re.compile(r"\{\{|\}\}|\{([^{}]+)\}")
+_PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
+_BRACE = re.compile(r"[{}]")
 
 
 class SafeFormatter:
@@ -18,25 +20,49 @@ class SafeFormatter:
 
     def format(self, format_string: str) -> str:
         # Single left-to-right pass so substituted values are never re-scanned.
-        # "{{" / "}}" are `str.format` escapes and collapse to "{" / "}".
-        # A "}}" only collapses when a "{{" is open: unescaped nested JSON such as
-        # '{"a": {"b": {"c": 1}}}' must keep its closing braces.
-        open_escapes = 0
-
-        def replace(match: re.Match) -> str:
-            nonlocal open_escapes
-            token = match.group(0)
-            if token == "{{":
-                open_escapes += 1
-                return "{"
-            if token == "}}":
-                if open_escapes:
-                    open_escapes -= 1
-                    return "}"
-                return token
-            return self._replace_match(match)
-
-        return _TOKEN_PATTERN.sub(replace, format_string)
+        # "{{" / "}}" are `str.format` escapes and collapse to "{" / "}", but the
+        # template may also hold unescaped JSON such as '{"a": {"b": {"c": 1}}}',
+        # whose "}}" are two ordinary closers. A stack of the open braces decides
+        # what each "}" closes: an ordinary "{" takes one "}", an escaped "{{"
+        # takes a "}}". A "}}" with no open escape is left as written.
+        out: List[str] = []
+        stack: List[bool] = []  # True for an escaped "{{", False for a plain "{"
+        i = 0
+        while True:
+            brace = _BRACE.search(format_string, i)
+            if brace is None:
+                out.append(format_string[i:])
+                return "".join(out)
+            j = brace.start()
+            out.append(format_string[i:j])
+            if format_string[j] == "{":
+                if format_string.startswith("{{", j):
+                    stack.append(True)
+                    out.append("{")
+                    i = j + 2
+                    continue
+                placeholder = _PLACEHOLDER.match(format_string, j)
+                if placeholder:
+                    out.append(self._replace_match(placeholder))
+                    i = placeholder.end()
+                    continue
+                stack.append(False)
+                out.append("{")
+                i = j + 1
+            elif stack and not stack[-1]:
+                stack.pop()
+                out.append("}")
+                i = j + 1
+            elif stack and format_string.startswith("}}", j):
+                stack.pop()
+                out.append("}")
+                i = j + 2
+            elif format_string.startswith("}}", j):
+                out.append("}}")
+                i = j + 2
+            else:
+                out.append("}")
+                i = j + 1
 
     def parse(self, format_string: str) -> List[str]:
         # Tokenize like `format` so escaped "{{x}}" is not reported as a variable.
