@@ -841,4 +841,4 @@ class Ollama(FunctionCallingLLM):
             # Fall back to non-streaming structured predict
             return await super().astream_structured_predict(
                 output_cls, prompt, llm_kwargs, **prompt_args
-)
+            )
