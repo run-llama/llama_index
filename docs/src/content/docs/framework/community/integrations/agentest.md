@@ -38,7 +38,7 @@ with agentest.record(
 
 result = rec.check()
 print(result)
-# otlp_agent: 16 pass, 5 fail (T1-002, T1-005, T1-018, X-008, X-012)
+# otlp_agent: 16 pass, 4 fail (T1-002, T1-005, T1-018, X-008)
 ```
 
 Use `agentest.assert_passes(result)` inside `pytest` to fail CI whenever an applicable check fails.
