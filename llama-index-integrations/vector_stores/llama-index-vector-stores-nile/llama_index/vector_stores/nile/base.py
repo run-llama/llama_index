@@ -390,7 +390,9 @@ class NileVectorStore(BasePydanticVectorStore):
             node = metadata_dict_to_node(row[1])
             node.set_content(row[2])
             nodes.append(node)
-            similarities.append(row[3])
+            # row[3] is the pgvector cosine distance (`<=>`), where smaller means
+            # closer. Convert it to cosine similarity so higher scores are better.
+            similarities.append(1.0 - row[3] if row[3] is not None else 0.0)
             ids.append(row[0])
         return VectorStoreQueryResult(nodes=nodes, similarities=similarities, ids=ids)
 

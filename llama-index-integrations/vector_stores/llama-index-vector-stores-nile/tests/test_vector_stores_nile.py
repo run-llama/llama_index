@@ -99,3 +99,27 @@ class TestNileVectorStore(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_process_query_results_returns_similarity_not_distance():
+    """Closest match (cosine distance 0) must get the highest score."""
+    from llama_index.core.vector_stores.utils import node_to_metadata_dict
+
+    def _metadata(text: str) -> dict:
+        return node_to_metadata_dict(
+            TextNode(text=text), remove_text=True, flat_metadata=False
+        )
+
+    store = NileVectorStore.__new__(NileVectorStore)
+    # (id, metadata, content, cosine distance), ordered closest first by the SQL
+    rows = [
+        ("same", _metadata("identical"), "identical", 0.0),
+        ("mid", _metadata("related"), "related", 0.25),
+        ("far", _metadata("orthogonal"), "orthogonal", 1.0),
+    ]
+
+    result = store._process_query_results(rows)
+
+    assert result.ids == ["same", "mid", "far"]
+    assert result.similarities == pytest.approx([1.0, 0.75, 0.0])
+    assert result.similarities == sorted(result.similarities, reverse=True)
