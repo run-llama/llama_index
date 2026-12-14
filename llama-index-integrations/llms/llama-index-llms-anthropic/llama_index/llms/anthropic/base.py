@@ -1,4 +1,3 @@
-import inspect
 import json
 import logging
 import llama_index.core.instrumentation as instrument
@@ -87,12 +86,25 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 dispatcher = instrument.get_dispatcher(__name__)
 
-# anthropic>=1.0 removed the sampling parameters from `messages.create`, so
-# passing them raises a TypeError before any request is sent.
 _SAMPLING_PARAMS = ("temperature", "top_p", "top_k")
-_SDK_ACCEPTS_SAMPLING_PARAMS = (
-    "temperature" in inspect.signature(anthropic.resources.Messages.create).parameters
-)
+
+
+def _sampling_params_to_extra_body(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Move temperature, top_p and top_k from SDK keyword arguments to extra_body.
+
+    anthropic>=1.0 removed them from the method signatures, so passing them as
+    keyword arguments raises a TypeError. The API still accepts them, and the
+    SDK merges extra_body into the request JSON on every version. A key the
+    caller already set in extra_body wins.
+    """
+    sampling = {k: kwargs[k] for k in _SAMPLING_PARAMS if k in kwargs}
+    if not sampling:
+        return kwargs
+    kwargs = {k: v for k, v in kwargs.items() if k not in _SAMPLING_PARAMS}
+    kwargs["extra_body"] = {**sampling, **(kwargs.get("extra_body") or {})}
+    return kwargs
+
 
 DEFAULT_ANTHROPIC_MODEL = "claude-2.1"
 DEFAULT_ANTHROPIC_MAX_TOKENS = 512
@@ -222,7 +234,6 @@ class Anthropic(FunctionCallingLLM):
         anthropic.AsyncAnthropicVertex,
         anthropic.AsyncAnthropicBedrock,
     ] = PrivateAttr()
-    _warned_sampling_params: bool = PrivateAttr(default=False)
 
     def __init__(
         self,
@@ -365,42 +376,9 @@ class Anthropic(FunctionCallingLLM):
             **self.additional_kwargs,
         }
 
-    def _drop_unsupported_sampling_params(
-        self, model_kwargs: Dict[str, Any], call_kwargs: Dict[str, Any]
-    ) -> None:
-        """Remove sampling params the installed SDK rejects, warning once if user-set."""
-        thinking_enabled = (self.thinking_dict or {}).get("type") == "enabled"
-        user_set = [
-            param
-            for param in _SAMPLING_PARAMS
-            if param in call_kwargs
-            or param in self.additional_kwargs
-            or (
-                param == "temperature"
-                and param in model_kwargs
-                and self.temperature != DEFAULT_TEMPERATURE
-                # the constructor forces temperature=1 when thinking is enabled
-                and not (thinking_enabled and self.temperature == 1)
-            )
-        ]
-        if user_set and not self._warned_sampling_params:
-            self._warned_sampling_params = True
-            logger.warning(
-                "The installed anthropic SDK (%s) no longer accepts %s; ignoring.",
-                anthropic.__version__,
-                ", ".join(user_set),
-            )
-        for param in _SAMPLING_PARAMS:
-            model_kwargs.pop(param, None)
-            call_kwargs.pop(param, None)
-
     def _get_all_kwargs(self, **kwargs: Any) -> Dict[str, Any]:
-        model_kwargs = self._model_kwargs
-        if not _SDK_ACCEPTS_SAMPLING_PARAMS:
-            self._drop_unsupported_sampling_params(model_kwargs, kwargs)
-
         kwargs = {
-            **model_kwargs,
+            **self._model_kwargs,
             **kwargs,
         }
 
@@ -419,7 +397,7 @@ class Anthropic(FunctionCallingLLM):
             kwargs["mcp_servers"] = [*self.mcp_servers, *kwargs["mcp_servers"]]
             kwargs["betas"] = ["mcp-client-2025-04-04"]
 
-        return kwargs
+        return _sampling_params_to_extra_body(kwargs)
 
     def _completion_response_from_chat_response(
         self, chat_response: AnthropicChatResponse
@@ -1140,7 +1118,7 @@ class Anthropic(FunctionCallingLLM):
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **(llm_kwargs or {}),
+            **_sampling_params_to_extra_body(llm_kwargs or {}),
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1174,7 +1152,7 @@ class Anthropic(FunctionCallingLLM):
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **(llm_kwargs or {}),
+            **_sampling_params_to_extra_body(llm_kwargs or {}),
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1210,7 +1188,7 @@ class Anthropic(FunctionCallingLLM):
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **(llm_kwargs or {}),
+            **_sampling_params_to_extra_body(llm_kwargs or {}),
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1251,7 +1229,7 @@ class Anthropic(FunctionCallingLLM):
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **(llm_kwargs or {}),
+            **_sampling_params_to_extra_body(llm_kwargs or {}),
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason

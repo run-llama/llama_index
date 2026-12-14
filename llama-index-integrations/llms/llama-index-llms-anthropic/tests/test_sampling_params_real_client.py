@@ -2,38 +2,59 @@
 Run the LLM through a real anthropic SDK client against a local HTTP server.
 
 A mocked client accepts any keyword argument, so it cannot catch arguments
-that the installed SDK's `messages.create` rejects.
+that the installed SDK's methods reject, and it cannot show what reaches the
+request body.
 """
 
-import inspect
 import json
-import logging
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Dict, Iterator, List, Tuple
 
-import anthropic
 import pytest
 from llama_index.core.base.llms.types import ChatMessage
+from llama_index.core.bridge.pydantic import BaseModel
+from llama_index.core.constants import DEFAULT_TEMPERATURE
+from llama_index.core.prompts import PromptTemplate
+from llama_index.core.tools import FunctionTool
 from llama_index.llms.anthropic import Anthropic
 
 MODEL = "claude-sonnet-4-6"
+# JSON, so that the same reply also parses as a structured output.
+REPLY_TEXT = '{"greeting": "hello"}'
 CANNED_REPLY = {
     "id": "msg_test",
     "type": "message",
     "role": "assistant",
     "model": MODEL,
-    "content": [{"type": "text", "text": "hello"}],
+    "content": [{"type": "text", "text": REPLY_TEXT}],
     "stop_reason": "end_turn",
     "stop_sequence": None,
     "usage": {"input_tokens": 1, "output_tokens": 1},
 }
+# The same reply as server-sent events, for requests with `stream: true`.
+CANNED_EVENTS: List[Dict[str, Any]] = [
+    {"type": "message_start", "message": {**CANNED_REPLY, "content": []}},
+    {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {"type": "text", "text": ""},
+    },
+    {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {"type": "text_delta", "text": REPLY_TEXT},
+    },
+    {"type": "content_block_stop", "index": 0},
+    {
+        "type": "message_delta",
+        "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+        "usage": {"output_tokens": 1},
+    },
+    {"type": "message_stop"},
+]
 MESSAGES = [ChatMessage(role="user", content="hi")]
-WARNING_TEXT = "no longer accepts"
-# anthropic<1.0 accepts the sampling params and must keep sending them.
-SDK_ACCEPTS_SAMPLING_PARAMS = (
-    "temperature" in inspect.signature(anthropic.resources.Messages.create).parameters
-)
+SAMPLING_PARAMS = {"temperature": 0.1, "top_p": 0.9, "top_k": 5}
 
 
 @pytest.fixture()
@@ -44,10 +65,19 @@ def messages_server() -> Iterator[Tuple[str, List[Dict[str, Any]]]]:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             length = int(self.headers["Content-Length"])
-            requests.append(json.loads(self.rfile.read(length)))
-            body = json.dumps(CANNED_REPLY).encode()
+            request = json.loads(self.rfile.read(length))
+            requests.append(request)
+            if request.get("stream"):
+                content_type = "text/event-stream"
+                body = "".join(
+                    f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+                    for event in CANNED_EVENTS
+                ).encode()
+            else:
+                content_type = "application/json"
+                body = json.dumps(CANNED_REPLY).encode()
             self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -73,73 +103,94 @@ def _llm(base_url: str, **kwargs: Any) -> Anthropic:
 
 
 def _sent_sampling_params(request: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: request[k] for k in ("temperature", "top_p", "top_k") if k in request}
+    return {k: request[k] for k in SAMPLING_PARAMS if k in request}
 
 
-EXPECTED_SENT = (
-    {"temperature": 0.1, "top_p": 0.9, "top_k": 5}
-    if SDK_ACCEPTS_SAMPLING_PARAMS
-    else {}
-)
-
-
-def test_chat_with_sampling_params_reaches_the_api(messages_server) -> None:
+def test_chat_sends_sampling_params(messages_server) -> None:
     base_url, requests = messages_server
     llm = _llm(base_url, additional_kwargs={"top_k": 5})
 
     response = llm.chat(MESSAGES, top_p=0.9)
 
-    assert response.message.content == "hello"
-    assert _sent_sampling_params(requests[0]) == EXPECTED_SENT
+    assert response.message.content == REPLY_TEXT
+    assert _sent_sampling_params(requests[0]) == SAMPLING_PARAMS
 
 
-async def test_achat_with_sampling_params_reaches_the_api(messages_server) -> None:
+async def test_achat_sends_sampling_params(messages_server) -> None:
     base_url, requests = messages_server
     llm = _llm(base_url, additional_kwargs={"top_k": 5})
 
     response = await llm.achat(MESSAGES, top_p=0.9)
 
-    assert response.message.content == "hello"
-    assert _sent_sampling_params(requests[0]) == EXPECTED_SENT
+    assert response.message.content == REPLY_TEXT
+    assert _sent_sampling_params(requests[0]) == SAMPLING_PARAMS
 
 
-@pytest.mark.parametrize(
-    ("init_kwargs", "call_kwargs", "dropped"),
-    [
-        ({"temperature": 0.7}, {}, "temperature"),
-        ({"additional_kwargs": {"top_k": 5}}, {}, "top_k"),
-        ({}, {"top_p": 0.9}, "top_p"),
-    ],
-)
-def test_dropping_a_user_set_sampling_param_warns_once(
-    messages_server, caplog, init_kwargs, call_kwargs, dropped
-) -> None:
-    base_url, _ = messages_server
-    llm = _llm(base_url, **init_kwargs)
+def test_stream_chat_sends_sampling_params(messages_server) -> None:
+    base_url, requests = messages_server
+    llm = _llm(base_url, additional_kwargs={"top_k": 5})
 
-    with caplog.at_level(logging.WARNING, logger="llama_index.llms.anthropic.base"):
-        llm.chat(MESSAGES, **call_kwargs)
-        llm.chat(MESSAGES, **call_kwargs)
+    chunks = list(llm.stream_chat(MESSAGES, top_p=0.9))
 
-    warnings = [r.getMessage() for r in caplog.records if WARNING_TEXT in r.message]
-    if SDK_ACCEPTS_SAMPLING_PARAMS:
-        assert warnings == []
-    else:
-        assert len(warnings) == 1
-        assert dropped in warnings[0]
+    assert chunks[-1].message.content == REPLY_TEXT
+    assert requests[0]["stream"] is True
+    assert _sent_sampling_params(requests[0]) == SAMPLING_PARAMS
 
 
-@pytest.mark.parametrize(
-    "init_kwargs",
-    [{}, {"thinking_dict": {"type": "enabled", "budget_tokens": 1024}}],
-)
-def test_default_sampling_params_do_not_warn(
-    messages_server, caplog, init_kwargs
-) -> None:
-    base_url, _ = messages_server
-    llm = _llm(base_url, max_tokens=2048, **init_kwargs)
+async def test_astream_chat_sends_sampling_params(messages_server) -> None:
+    base_url, requests = messages_server
+    llm = _llm(base_url, additional_kwargs={"top_k": 5})
 
-    with caplog.at_level(logging.WARNING, logger="llama_index.llms.anthropic.base"):
-        llm.chat(MESSAGES)
+    chunks = [chunk async for chunk in await llm.astream_chat(MESSAGES, top_p=0.9)]
 
-    assert WARNING_TEXT not in caplog.text
+    assert chunks[-1].message.content == REPLY_TEXT
+    assert requests[0]["stream"] is True
+    assert _sent_sampling_params(requests[0]) == SAMPLING_PARAMS
+
+
+def test_chat_with_tools_sends_sampling_params(messages_server) -> None:
+    def add(a: int, b: int) -> int:
+        """Add two numbers."""
+        return a + b
+
+    base_url, requests = messages_server
+    llm = _llm(base_url, additional_kwargs={"top_k": 5})
+
+    llm.chat_with_tools(
+        [FunctionTool.from_defaults(fn=add)], chat_history=MESSAGES, top_p=0.9
+    )
+
+    assert [tool["name"] for tool in requests[0]["tools"]] == ["add"]
+    assert _sent_sampling_params(requests[0]) == SAMPLING_PARAMS
+
+
+def test_structured_predict_sends_sampling_params(messages_server) -> None:
+    class Greeting(BaseModel):
+        greeting: str
+
+    base_url, requests = messages_server
+
+    result = _llm(base_url).structured_predict(
+        Greeting, PromptTemplate("Greet {name}."), llm_kwargs=SAMPLING_PARAMS, name="me"
+    )
+
+    assert result == Greeting(greeting="hello")
+    assert _sent_sampling_params(requests[0]) == SAMPLING_PARAMS
+
+
+def test_default_instance_sends_default_temperature(messages_server) -> None:
+    base_url, requests = messages_server
+
+    _llm(base_url).chat(MESSAGES)
+
+    assert _sent_sampling_params(requests[0]) == {"temperature": DEFAULT_TEMPERATURE}
+
+
+def test_caller_extra_body_is_merged_and_wins(messages_server) -> None:
+    base_url, requests = messages_server
+    llm = _llm(base_url, temperature=0.7)
+
+    llm.chat(MESSAGES, top_k=5, extra_body={"temperature": 0.2, "custom": "x"})
+
+    assert _sent_sampling_params(requests[0]) == {"temperature": 0.2, "top_k": 5}
+    assert requests[0]["custom"] == "x"
