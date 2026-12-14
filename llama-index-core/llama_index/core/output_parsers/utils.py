@@ -33,6 +33,9 @@ def _marshal_llm_to_json(output: str) -> str:
         left = left_brace
         right = output.rfind("}")
 
+    if left == -1 or right == -1 or left > right:
+        return ""
+
     return output[left : right + 1]
 
 
