@@ -114,12 +114,13 @@ def parse_filter_value(filter_value: any, is_text_match: bool = False):
     if is_text_match:
         # TEXT_MATCH is a literal substring match in llama-index-core, so
         # LIKE wildcards in the value must not act as wildcards. Escape
-        # backslash, % and _ for the LIKE pattern, doubling each escape
-        # backslash so it survives Milvus string-literal unescaping, and
+        # backslash, % and _ for the LIKE pattern (the %/_ escape
+        # backslash is doubled so it survives Milvus string-literal
+        # unescaping; a literal backslash is doubled once), and
         # escape single quotes so the value cannot close the literal.
         escaped = (
             str(filter_value)
-            .replace("\\", "\\\\\\\\")
+            .replace("\\", "\\\\")
             .replace("%", "\\\\%")
             .replace("_", "\\\\_")
             .replace("'", "\\'")
@@ -311,4 +312,3 @@ def get_default_sparse_embedding_function(
             f"output_field_names='{output_field_names}')."
         )
         return BM25BuiltInFunction(input_field_names, output_field_names)
-
