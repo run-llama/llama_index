@@ -431,6 +431,7 @@ LlamaIndex integrates with a wide range of embedding providers: hosted APIs, sel
 - [Nomic](/python/examples/embeddings/nomic)
 - [OpenAI](/python/examples/embeddings/openai)
 - [Sagemaker](/python/examples/embeddings/sagemaker_embedding_endpoint)
+- [Scaleway](/python/examples/embeddings/scaleway)
 - [Text Embeddings Inference](/python/examples/embeddings/text_embedding_inference)
 - [TogetherAI](/python/examples/embeddings/together)
 - [Upstage](/python/examples/embeddings/upstage)
