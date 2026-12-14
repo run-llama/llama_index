@@ -56,7 +56,6 @@ classifiers = [
 ]
 dependencies = [
     "SQLAlchemy[asyncio]>=1.4.49",
-    "dataclasses-json",
     "deprecated>=1.2.9.3",
     "fsspec>=2023.5.0",
     "httpx",
