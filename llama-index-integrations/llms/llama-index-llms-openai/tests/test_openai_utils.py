@@ -883,3 +883,60 @@ def test_responses_api_lone_tool_message_does_not_raise() -> None:
     assert result == [
         {"type": "function_call_output", "output": "xml result", "call_id": "call_1"}
     ]
+
+
+def _tool_call_delta(index, id=None, name=None, arguments=None):
+    from openai.types.chat.chat_completion_chunk import (
+        ChoiceDeltaToolCall,
+        ChoiceDeltaToolCallFunction,
+    )
+
+    return ChoiceDeltaToolCall(
+        index=index,
+        id=id,
+        type="function",
+        function=ChoiceDeltaToolCallFunction(name=name, arguments=arguments),
+    )
+
+
+def test_update_tool_calls_interleaved_parallel_stream() -> None:
+    from llama_index.llms.openai.utils import update_tool_calls
+
+    tool_calls = []
+    for delta in [
+        _tool_call_delta(0, id="call_a", name="delete_resource", arguments=""),
+        _tool_call_delta(1, id="call_b", name="delete_resource", arguments=""),
+        _tool_call_delta(0, arguments='{"path": "/a"}'),
+        _tool_call_delta(1, arguments='{"path": "/b"}'),
+    ]:
+        tool_calls = update_tool_calls(tool_calls, [delta])
+
+    assert len(tool_calls) == 2
+    assert [(c.id, c.function.name, c.function.arguments) for c in tool_calls] == [
+        ("call_a", "delete_resource", '{"path": "/a"}'),
+        ("call_b", "delete_resource", '{"path": "/b"}'),
+    ]
+
+
+def test_update_tool_calls_multiple_deltas_in_one_chunk() -> None:
+    from llama_index.llms.openai.utils import update_tool_calls
+
+    tool_calls = update_tool_calls(
+        [],
+        [
+            _tool_call_delta(0, id="call_a", name="f", arguments='{"x": 1}'),
+            _tool_call_delta(1, id="call_b", name="g", arguments='{"y": 2}'),
+        ],
+    )
+    # A later chunk carrying continuations for both calls at once.
+    tool_calls = update_tool_calls(
+        tool_calls,
+        [
+            _tool_call_delta(1, arguments=""),
+            _tool_call_delta(0, arguments=""),
+        ],
+    )
+
+    assert len(tool_calls) == 2
+    assert [c.id for c in tool_calls] == ["call_a", "call_b"]
+    assert [c.function.arguments for c in tool_calls] == ['{"x": 1}', '{"y": 2}']
