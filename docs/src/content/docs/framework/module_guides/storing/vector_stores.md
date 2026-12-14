@@ -124,7 +124,7 @@ For more details, see [Vector Store Integrations](/python/framework/community/in
 - [Tencent](/python/examples/vector_stores/tencentvectordbindexdemo)
 - [Timesacle](/python/examples/vector_stores/timescalevector)
 - [Upstash](/python/examples/vector_stores/upstashvectordemo)
-- [VectorX DB](/python/examples/vector_stores/vectorxdbdemo)
+- [VectorX DB](/python/examples/vector_stores/vectorxdemo)
 - [Vearch](/python/examples/vector_stores/vearchdemo)
 - [Vespa](/python/examples/vector_stores/vespaindexdemo)
 - [Vertex AI Vector Search](/python/examples/vector_stores/vertexaivectorsearchdemo)

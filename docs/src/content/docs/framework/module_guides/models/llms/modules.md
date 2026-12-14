@@ -23,8 +23,6 @@ We support integrations with OpenAI, Anthropic, Google, Hugging Face, and more.
 - [Fireworks](/python/examples/llm/fireworks)
 - [Friendli](/python/examples/llm/friendli)
 - [Google Gen AI](/python/examples/llm/google_genai)
-- [Gradient](/python/examples/llm/gradient_base_model)
-- [Gradient Model Adapter](/python/examples/llm/gradient_model_adapter)
 - [Groq](/python/examples/llm/groq)
 - [Heroku](/python/examples/llm/heroku)
 - [HuggingFace Camel-7B](/python/examples/customization/llms/simpleindexdemo-huggingface_camel)
