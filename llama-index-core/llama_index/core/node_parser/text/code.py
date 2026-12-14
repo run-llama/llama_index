@@ -274,6 +274,21 @@ class CodeSplitter(TextSplitter):
             chunks.append(current)
         return chunks
 
+    @staticmethod
+    def _strip_blank_lines(chunk: str) -> str:
+        """Drop leading and trailing blank lines without touching indentation.
+
+        ``str.strip()`` removes the indentation of the first line only, which
+        leaves the remaining lines of a split block misaligned. Removing whole
+        blank lines keeps every line of the chunk aligned with the source.
+        """
+        lines = chunk.split("\n")
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        return "\n".join(lines)
+
     def split_text(self, text: str) -> List[str]:
         """
         Split incoming code into chunks using the AST parser.
@@ -303,7 +318,7 @@ class CodeSplitter(TextSplitter):
                 or tree.root_node.children[0].type != "ERROR"
             ):
                 chunks = [
-                    chunk.strip()
+                    self._strip_blank_lines(chunk)
                     for chunk in self._chunk_node(tree.root_node, text_bytes)
                 ]
                 event.on_end(

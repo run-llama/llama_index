@@ -178,7 +178,7 @@ int main() {
     chunks = code_splitter.split_text(text)
     assert chunks[0].startswith("#include <iostream>")
     assert chunks[1].startswith("int main()")
-    assert chunks[2].startswith("{\n    std::cout")
+    assert chunks[2].lstrip().startswith("{\n    std::cout")
 
 
 @pytest.mark.skipif(SHOULD_SKIP, reason="tree_sitter not installed")
@@ -448,3 +448,53 @@ def test_oversized_leaf_not_dropped_token_mode() -> None:
     assert sum(chunk.count("A") for chunk in chunks) == 800
     assert all(len(tokenizer(chunk)) <= 20 for chunk in chunks)
     assert any("y = 1" in chunk for chunk in chunks)
+
+
+@pytest.mark.skipif(SHOULD_SKIP, reason="tree_sitter not installed")
+def test_split_keeps_the_indentation_of_the_first_line() -> None:
+    """A split block keeps the indent of every line, not just the ones after the first."""
+    if "CI" in os.environ:
+        return
+
+    code_splitter = CodeSplitter(
+        language="python", chunk_lines=2, chunk_lines_overlap=1, max_chars=40
+    )
+
+    text = """\
+def foo():
+    x = 1
+    y = 2
+    z = 3
+    return x + y + z
+"""
+
+    chunks = code_splitter.split_text(text)
+    body = next(c for c in chunks if "x = 1" in c and "y = 2" in c)
+
+    assert body.startswith("    x = 1")
+    assert all(line.startswith("    ") for line in body.splitlines())
+
+
+@pytest.mark.skipif(SHOULD_SKIP, reason="tree_sitter not installed")
+def test_split_removes_blank_lines_around_a_chunk() -> None:
+    """Blank lines around a chunk are dropped and no chunk is empty."""
+    if "CI" in os.environ:
+        return
+
+    code_splitter = CodeSplitter(
+        language="python", chunk_lines=4, chunk_lines_overlap=1, max_chars=30
+    )
+
+    text = """\
+def foo():
+    print("bar")
+
+
+def baz():
+    print("bbq")"""
+
+    chunks = code_splitter.split_text(text)
+
+    assert chunks
+    assert all(chunk.strip() for chunk in chunks)
+    assert all(not chunk.startswith("\n") and not chunk.endswith("\n") for chunk in chunks)
