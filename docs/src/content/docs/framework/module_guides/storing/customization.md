@@ -103,6 +103,7 @@ The vector stores that support this practice are:
 - RedisVectorStore
 - UpstashVectorStore
 - WeaviateVectorStore
+- YDBVectorStore
 
 A small example using Pinecone is below:
 
