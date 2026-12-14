@@ -166,7 +166,11 @@ def parse_standard_filters(standard_filters: MetadataFilters = None):
                 f'Operator {filter.operator} ("{filter.operator.value}") is not supported by Milvus.'
             )
 
-    return filters, f" {standard_filters.condition.value} ".join(filters)
+    if standard_filters.condition == FilterCondition.NOT:
+        # Core semantics: match when none of the filters match.
+        return filters, f"not ({' or '.join(filters)})" if filters else ""
+    condition = standard_filters.condition or FilterCondition.AND
+    return filters, f" {condition.value} ".join(filters)
 
 
 def parse_scalar_filters(scalar_filters: ScalarMetadataFilters = None):
@@ -183,7 +187,10 @@ def parse_scalar_filters(scalar_filters: ScalarMetadataFilters = None):
         operator = filter.operator.value.format(key=filter.key, value=filter_value)
         filters.append(operator)
 
-    return filters, f" {scalar_filters.condition.value} ".join(filters)
+    if scalar_filters.condition == FilterCondition.NOT:
+        return filters, f"not ({' or '.join(filters)})" if filters else ""
+    condition = scalar_filters.condition or FilterCondition.AND
+    return filters, f" {condition.value} ".join(filters)
 
 
 class BaseSparseEmbeddingFunction(ABC):

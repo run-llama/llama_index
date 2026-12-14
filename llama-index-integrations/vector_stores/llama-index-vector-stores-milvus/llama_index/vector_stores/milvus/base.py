@@ -98,6 +98,26 @@ def _to_milvus_filter(
         return ""
 
 
+def _filters_with_node_ids(
+    filters: Optional[MetadataFilters], node_ids: Optional[List[str]]
+) -> MetadataFilters:
+    """Combine metadata filters with a node-id restriction.
+
+    The id restriction must be ANDed with the whole filter group, not
+    appended into it: appending would put it inside an OR/NOT group and
+    change (or, for NOT, invert) which nodes are selected.
+    """
+    filters_cpy = deepcopy(filters) or MetadataFilters(filters=[])
+    if not node_ids:
+        return filters_cpy
+    id_filter = MetadataFilter(
+        key="id", value=node_ids, operator=FilterOperator.IN
+    )
+    if not filters_cpy.filters:
+        return MetadataFilters(filters=[id_filter])
+    return MetadataFilters(filters=[filters_cpy, id_filter])
+
+
 def _get_index_metric_type(
     func: Union[BaseSparseEmbeddingFunction, BaseMilvusBuiltInFunction],
 ):
@@ -638,12 +658,7 @@ class MilvusVectorStore(BasePydanticVectorStore):
                 - `milvus_partition_name` (Optional[str]): Specific Milvus partition.
 
         """
-        filters_cpy = deepcopy(filters) or MetadataFilters(filters=[])
-
-        if node_ids:
-            filters_cpy.filters.append(
-                MetadataFilter(key="id", value=node_ids, operator=FilterOperator.IN)
-            )
+        filters_cpy = _filters_with_node_ids(filters, node_ids)
 
         if filters_cpy is not None:
             filter = _to_milvus_filter(filters_cpy)
@@ -668,12 +683,7 @@ class MilvusVectorStore(BasePydanticVectorStore):
         assert self._async_milvusclient is not None, (
             "Async Client should be non-null to perform async operations. Pass `use_async_client = True` to the constructor to instantiate an async client"
         )
-        filters_cpy = deepcopy(filters) or MetadataFilters(filters=[])
-
-        if node_ids:
-            filters_cpy.filters.append(
-                MetadataFilter(key="id", value=node_ids, operator=FilterOperator.IN)
-            )
+        filters_cpy = _filters_with_node_ids(filters, node_ids)
 
         if filters_cpy is not None:
             filter = _to_milvus_filter(filters_cpy)
