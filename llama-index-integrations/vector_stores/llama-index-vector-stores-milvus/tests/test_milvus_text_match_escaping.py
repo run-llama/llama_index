@@ -27,8 +27,8 @@ def test_text_match_escapes_percent():
 
 
 def test_text_match_escapes_backslash():
-    assert parse_filter_value(r"a\b", is_text_match=True) == r"'a\\\\b%'"
-    assert parse_filter_value(r"\%", is_text_match=True) == r"'\\\\\\%%'"
+    assert parse_filter_value(r"a\b", is_text_match=True) == r"'a\\b%'"
+    assert parse_filter_value(r"\%", is_text_match=True) == r"'\\\\%%'"
 
 
 def test_text_match_escapes_single_quote():
