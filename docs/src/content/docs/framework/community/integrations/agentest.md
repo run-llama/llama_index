@@ -2,7 +2,7 @@
 title: Offline Agent Testing With AiEnsured agentest
 ---
 
-[AiEnsured agentest](https://github.com/srpadmanabhuni/agentest) (`agentest-ai`) is an Agentic AI Testing platform that evaluates recorded agent traces offline using **165 deterministic checks** over OpenTelemetry GenAI traces, A2A AgentCards, and MCP tool annotations — without an LLM judge or API key.
+[AiEnsured agentest](https://github.com/srpadmanabhuni/agentest) (`agentest-ai`) is an Agentic AI Testing platform that evaluates recorded agent traces offline using **deterministic checks** over OpenTelemetry GenAI traces, A2A AgentCards, and MCP tool annotations — without an LLM judge or API key.
 
 ## Installation
 
