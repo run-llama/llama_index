@@ -119,6 +119,14 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
         description="Model revision (branch, tag or commit) loaded from the Hugging Face Hub.",
         default=None,
     )
+
+    def to_dict(self, **kwargs: Any) -> Dict[str, Any]:
+        data = super().to_dict(**kwargs)
+        # Leave an unset revision out, so that ingestion cache keys for
+        # unpinned models stay the same as before the field existed.
+        if data.get("revision") is None:
+            data.pop("revision", None)
+        return data
     show_progress_bar: bool = Field(
         description="Whether to show a progress bar.", default=False
     )

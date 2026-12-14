@@ -40,11 +40,16 @@ def test_huggingfaceembedding_revision_is_stored_and_forwarded():
     ) as mock_st:
         old = HuggingFaceEmbedding(model_name="some/model", revision="rev-old")
         new = HuggingFaceEmbedding(model_name="some/model", revision="rev-new")
+        unpinned = HuggingFaceEmbedding(model_name="some/model")
 
     assert [call.kwargs["revision"] for call in mock_st.call_args_list] == [
         "rev-old",
         "rev-new",
+        None,
     ]
     assert old.to_dict()["revision"] == "rev-old"
     assert new.to_dict()["revision"] == "rev-new"
     assert old.to_dict() != new.to_dict()
+    # An unset revision must stay out of to_dict(), so ingestion cache keys
+    # for unpinned models are unchanged from before the field existed.
+    assert "revision" not in unpinned.to_dict()
