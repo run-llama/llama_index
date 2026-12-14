@@ -632,7 +632,7 @@ class MediaResource(BaseModel):
         if not bits:
             return ""
         doc_identity = "".join(bits)
-        return str(sha256(doc_identity.encode("utf-8")).hexdigest())
+        return str(sha256(doc_identity.encode("utf-8", "surrogatepass")).hexdigest())
 
 
 class Node(BaseNode):
