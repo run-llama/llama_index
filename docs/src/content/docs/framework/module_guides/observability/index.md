@@ -751,6 +751,32 @@ print(f"Response: {response}")
 
 ![tracing](https://cdn.getmaxim.ai/public/images/llamaindex.gif)
 
+### Uncoil
+
+[Uncoil](https://www.uncoil.dev) is an observability platform for AI agents. Its Python SDK registers a span handler and an event handler on LlamaIndex's instrumentation dispatcher, so each query, retrieval, LLM call, and tool call becomes a step in one trace, linked to its parent, with the model name and token usage when the provider returns them.
+
+#### Usage Pattern
+
+```bash
+pip install "uncoil-sdk[llamaindex]"
+export UNCOIL_API_KEY="<your Uncoil API key>"
+```
+
+```python
+import uncoil
+
+uncoil.llamaindex_instrument()
+
+# Run your LlamaIndex application as usual; every query is recorded as one trace
+index = VectorStoreIndex.from_documents(documents)
+response = index.as_query_engine().query("What did the author do growing up?")
+```
+
+#### Guides
+
+- [Uncoil LlamaIndex Guide](https://www.uncoil.dev/integrations/llamaindex)
+- [Uncoil Python SDK](https://pypi.org/project/uncoil-sdk/)
+
 ## Other Partner `One-Click` Integrations (Legacy Modules)
 
 These partner integrations use our legacy `CallbackManager` or third-party calls.
