@@ -26,15 +26,15 @@ dev = [
 
 [project]
 name = "llama-index-tools-seltz"
-version = "0.6.0"
+version = "0.7.0"
 description = "llama-index tools seltz integration"
-authors = [{name = "Your Name", email = "you@example.com"}]
+authors = [{name = "Seltz", email = "support@seltz.ai"}]
 requires-python = ">=3.11,<4.0"
 readme = "README.md"
 license = "MIT"
-maintainers = [{name = "WilliamEspegren"}]
+maintainers = [{name = "WilliamEspegren"}, {name = "matteopietra"}]
 dependencies = [
-    "seltz>=1.0.0",
+    "seltz>=1.12.0",
     "llama-index-core>=0.13.0,<0.15",
 ]
 

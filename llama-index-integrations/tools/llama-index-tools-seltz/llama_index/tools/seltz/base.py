@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from llama_index.core.schema import Document
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
-from seltz import Seltz
+from seltz import FetchStatus, Seltz
 
 
 class SeltzToolSpec(BaseToolSpec):
@@ -15,7 +15,7 @@ class SeltzToolSpec(BaseToolSpec):
     web content and sources for real-time AI reasoning.
     """
 
-    spec_functions = ["search"]
+    spec_functions = ["search", "fetch", "answer"]
 
     def __init__(self, api_key: str) -> None:
         """
@@ -48,3 +48,47 @@ class SeltzToolSpec(BaseToolSpec):
             Document(text=doc.content or "", metadata={"url": doc.url or ""})
             for doc in response.documents
         ]
+
+    def fetch(self, urls: List[str]) -> List[Document]:
+        """
+        Fetch the full content of web pages as Markdown.
+
+        Use this to read a page in full, for example a URL returned by search.
+        Pages that cannot be fetched are left out of the results.
+
+        Args:
+            urls: The URLs to fetch, at most 20. Each must be an absolute
+                http or https URL.
+
+        Returns:
+            A list of Document objects with the page content as Markdown and
+            the page URL in the metadata.
+
+        """
+        response = self.client.fetch(urls)
+        return [
+            Document(text=result.markdown, metadata={"url": result.requested_url})
+            for result in response.results
+            if result.status == FetchStatus.FETCH_STATUS_OK
+        ]
+
+    def answer(self, query: str) -> str:
+        """
+        Answer a question in natural language, grounded in web search results.
+
+        Use this when a direct answer is needed rather than a list of documents.
+        The answer ends with the URLs of the sources it cites.
+
+        Args:
+            query: The question to answer.
+
+        Returns:
+            The answer as Markdown, followed by its source URLs.
+
+        """
+        response = self.client.answer(query)
+        urls = [citation.url for citation in response.citations if citation.url]
+        if not urls:
+            return response.answer
+        sources = "\n".join(f"- {url}" for url in urls)
+        return f"{response.answer}\n\nSources:\n{sources}"
