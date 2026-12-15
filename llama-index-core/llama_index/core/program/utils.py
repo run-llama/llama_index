@@ -164,24 +164,38 @@ def _repair_incomplete_json(json_str: str) -> str:
 
 def _strip_text_around_json(text: str) -> str:
     """
-    Drop text before the first `{` and a trailing Markdown code fence.
+    Return the first JSON object in a reply, without the text around it.
 
-    Unlike `extract_json_str`, this works on a partial reply: it keeps an
-    unfinished JSON object so `_repair_incomplete_json` can close it.
+    Scans from the first `{` to the `}` that closes it, skipping braces inside
+    string values, so a Markdown fence, a later code block or prose after the
+    object is dropped wherever it appears. Unlike `extract_json_str`, this
+    works on a partial reply: an object that has not closed yet is returned as
+    is, so `_repair_incomplete_json` can close it.
     """
     start = text.find("{")
     if start == -1:
         return text
-    text = text[start:]
-    fence = text.rfind("```")
-    if fence != -1 and text[:fence].rstrip().endswith("}"):
-        return text[:fence]
-    # A closing fence that has only partly arrived, e.g. '}\n``'. Backticks
-    # at the end of an unfinished string value are kept.
-    body = text.rstrip().rstrip("`")
-    if body.rstrip().endswith("}"):
-        return body
-    return text
+    depth = 0
+    in_string = False
+    escaped = False
+    for i in range(start, len(text)):
+        char = text[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : i + 1]
+    return text[start:]
 
 
 def process_streaming_objects(
@@ -254,10 +268,14 @@ def process_streaming_objects(
                         # Models often wrap JSON in a Markdown fence or put a
                         # sentence before it, which the non-streaming parser
                         # already handles with `extract_json_str`.
-                        repaired_json = _repair_incomplete_json(
-                            _strip_text_around_json(output_cls_arg)
-                        )
-                        obj = partial_output_cls.model_validate_json(repaired_json)
+                        json_str = _strip_text_around_json(output_cls_arg)
+                        try:
+                            # A closed object needs no repair, and repairing
+                            # one with an escaped quote would break it.
+                            obj = partial_output_cls.model_validate_json(json_str)
+                        except (ValidationError, ValueError):
+                            repaired_json = _repair_incomplete_json(json_str)
+                            obj = partial_output_cls.model_validate_json(repaired_json)
                     objects.append(obj)
                 else:
                     raise

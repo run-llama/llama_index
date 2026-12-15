@@ -215,3 +215,64 @@ def test_text_program_stream_call_keeps_trailing_backticks_of_a_partial_value() 
     partials = list(program.stream_call(notes="x"))
     assert any(p.gauge == "keep ```" for p in partials)
     assert partials[-1] == Reading(gauge="keep ```json and ```", celsius=3)
+
+
+# Text after the JSON object, which can arrive in the same chunk as the
+# closing brace.
+TRAILING_PROSE = "Here you go:\n" + PLAIN + "\nHope this helps."
+PLAIN_THEN_PROSE = PLAIN + "\nHope this helps."
+FENCED_THEN_CODE_BLOCK = (
+    FENCED + "\nTo load it:\n```python\nimport json\nprint(json.loads(s))\n```"
+)
+FENCED_THEN_BACKTICKS_IN_PROSE = FENCED + "\nWrap it in ``` if you paste it."
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        TRAILING_PROSE,
+        PLAIN_THEN_PROSE,
+        FENCED_THEN_CODE_BLOCK,
+        FENCED_THEN_BACKTICKS_IN_PROSE,
+    ],
+)
+@pytest.mark.parametrize("step", [1, 7, 40, None])
+@pytest.mark.parametrize("is_chat_model", [False, True])
+def test_stream_structured_predict_ignores_text_after_the_json(
+    reply: str, step: Any, is_chat_model: bool
+) -> None:
+    llm = ChunkedLLM(reply=reply, step=step or len(reply), is_chat_model=is_chat_model)
+    assert llm.structured_predict(Batch, PROMPT, notes="x") == EXPECTED
+    final = None
+    for final in llm.stream_structured_predict(Batch, PROMPT, notes="x"):
+        pass
+    assert final == EXPECTED
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        FENCED + "\nUse {key} placeholders, or ``` fences {}.",
+        "Result:\n" + PLAIN + "\nThat's all } folks.",
+    ],
+)
+@pytest.mark.parametrize("step", [1, 40, None])
+def test_stream_structured_predict_ignores_braces_after_the_json(
+    reply: str, step: Any
+) -> None:
+    llm = ChunkedLLM(reply=reply, step=step or len(reply))
+    final = None
+    for final in llm.stream_structured_predict(Batch, PROMPT, notes="x"):
+        pass
+    assert final == EXPECTED
+
+
+def test_text_program_stream_call_keeps_braces_and_quotes_inside_values() -> None:
+    reply = '```json\n{"gauge": "a } and \\" and { here", "celsius": 3}\n```\nDone.'
+    program = LLMTextCompletionProgram.from_defaults(
+        output_cls=Reading,
+        prompt=PROMPT,
+        llm=ChunkedLLM(reply=reply, step=len(reply)),
+    )
+    *_, final = program.stream_call(notes="x")
+    assert final == Reading(gauge='a } and " and { here', celsius=3)
