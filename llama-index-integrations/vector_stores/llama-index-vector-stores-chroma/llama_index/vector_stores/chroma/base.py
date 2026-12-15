@@ -270,7 +270,8 @@ class ChromaVectorStore(BasePydanticVectorStore):
         if not self._collection:
             raise ValueError("Collection not initialized")
 
-        node_ids = node_ids or None
+        if node_ids is not None and len(node_ids) == 0:
+            return []
 
         if filters:
             where = _to_chroma_filter(filters)
@@ -349,6 +350,9 @@ class ChromaVectorStore(BasePydanticVectorStore):
         if not self._collection:
             raise ValueError("Collection not initialized")
 
+        if node_ids is not None and len(node_ids) == 0:
+            return
+
         node_ids = node_ids or []
 
         if filters:
@@ -398,6 +402,9 @@ class ChromaVectorStore(BasePydanticVectorStore):
                     where kwargs are specified.
 
         """
+        if query.node_ids is not None and len(query.node_ids) == 0:
+            return VectorStoreQueryResult(nodes=[], similarities=[], ids=[])
+
         if query.filters is not None:
             if "where" in kwargs:
                 raise ValueError(
