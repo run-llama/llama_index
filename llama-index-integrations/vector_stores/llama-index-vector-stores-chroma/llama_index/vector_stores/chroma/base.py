@@ -270,6 +270,9 @@ class ChromaVectorStore(BasePydanticVectorStore):
         if not self._collection:
             raise ValueError("Collection not initialized")
 
+        if node_ids is not None and len(node_ids) == 0:
+            return []
+
         node_ids = node_ids or None
 
         if filters:
@@ -349,6 +352,9 @@ class ChromaVectorStore(BasePydanticVectorStore):
         if not self._collection:
             raise ValueError("Collection not initialized")
 
+        if node_ids is not None and len(node_ids) == 0:
+            return
+
         node_ids = node_ids or []
 
         if filters:
@@ -408,6 +414,9 @@ class ChromaVectorStore(BasePydanticVectorStore):
             where = _to_chroma_filter(query.filters)
         else:
             where = kwargs.pop("where", None)
+
+        if query.node_ids is not None and len(query.node_ids) == 0:
+            return VectorStoreQueryResult(nodes=[], similarities=[], ids=[])
 
         if not query.query_embedding:
             return self._get(limit=query.similarity_top_k, where=where, **kwargs)
