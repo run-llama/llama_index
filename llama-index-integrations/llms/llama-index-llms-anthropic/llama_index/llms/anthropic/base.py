@@ -1,3 +1,4 @@
+import inspect
 import json
 import logging
 import llama_index.core.instrumentation as instrument
@@ -87,22 +88,52 @@ logger = logging.getLogger(__name__)
 dispatcher = instrument.get_dispatcher(__name__)
 
 _SAMPLING_PARAMS = ("temperature", "top_p", "top_k")
+# From this API version on, a request that carries a sampling param is rejected
+# with a 400, even at the default value. anthropic>=2.0 sends it by default.
+_NO_SAMPLING_API_VERSION = "2026-10-21"
+# anthropic>=1.0 removed the sampling params from the method signatures.
+_SDK_TAKES_SAMPLING_KWARGS = (
+    "temperature" in inspect.signature(anthropic.resources.Messages.create).parameters
+)
 
 
-def _sampling_params_to_extra_body(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+def _route_sampling_params(api_version: str, kwargs: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Move temperature, top_p and top_k from SDK keyword arguments to extra_body.
+    Send temperature, top_p and top_k the way the API version and SDK allow.
 
-    anthropic>=1.0 removed them from the method signatures, so passing them as
-    keyword arguments raises a TypeError. The API still accepts them, and the
-    SDK merges extra_body into the request JSON on every version. A key the
-    caller already set in extra_body wins.
+    - API version 2026-10-21 or later: leave them out, and warn if the caller
+      set one. The package's default temperature and the API default of 1 are
+      left out without a warning.
+    - Older API version, anthropic>=1.0: move them to extra_body, which the SDK
+      merges into the request JSON. A key the caller set in extra_body wins.
+    - Older API version, anthropic<1.0: pass them as keyword arguments.
+
+    api_version is the client's; a caller can override it per request with an
+    "anthropic-version" header or, on Bedrock and Vertex, an "anthropic_version"
+    body field (for example "bedrock-2023-05-31").
     """
     sampling = {k: kwargs[k] for k in _SAMPLING_PARAMS if k in kwargs}
-    if not sampling:
+    extra_body = kwargs.get("extra_body") or {}
+    api_version = (
+        (kwargs.get("extra_headers") or {}).get("anthropic-version")
+        or extra_body.get("anthropic_version")
+        or api_version
+    )
+    # The date is the last 10 characters, with or without a platform prefix.
+    rejected = api_version[-10:] >= _NO_SAMPLING_API_VERSION
+    if not sampling or (_SDK_TAKES_SAMPLING_KWARGS and not rejected):
         return kwargs
-    kwargs = {k: v for k, v in kwargs.items() if k not in _SAMPLING_PARAMS}
-    kwargs["extra_body"] = {**sampling, **(kwargs.get("extra_body") or {})}
+
+    kwargs = {k: v for k, v in kwargs.items() if k not in sampling}
+    if not rejected:
+        kwargs["extra_body"] = {**sampling, **extra_body}
+    elif sampling not in ({"temperature": DEFAULT_TEMPERATURE}, {"temperature": 1}):
+        logger.warning(
+            "Anthropic API version %s does not support %s; ignoring %s.",
+            api_version,
+            ", ".join(_SAMPLING_PARAMS),
+            sampling,
+        )
     return kwargs
 
 
@@ -359,6 +390,16 @@ class Anthropic(FunctionCallingLLM):
         return AnthropicTokenizer(self._client, self.model)
 
     @property
+    def _api_version(self) -> str:
+        """The API version the client sends unless a request overrides it."""
+        version = self._client.default_headers.get("anthropic-version")
+        if isinstance(version, str):
+            return version
+        # Bedrock and Vertex clients have no version header: they put an SDK
+        # constant in the request body (before anthropic 2.0, an older one).
+        return getattr(anthropic._constants, "ANTHROPIC_API_VERSION", "2023-06-01")
+
+    @property
     def _model_kwargs(self) -> Dict[str, Any]:
         base_kwargs = {
             "model": self.model,
@@ -397,7 +438,7 @@ class Anthropic(FunctionCallingLLM):
             kwargs["mcp_servers"] = [*self.mcp_servers, *kwargs["mcp_servers"]]
             kwargs["betas"] = ["mcp-client-2025-04-04"]
 
-        return _sampling_params_to_extra_body(kwargs)
+        return _route_sampling_params(self._api_version, kwargs)
 
     def _completion_response_from_chat_response(
         self, chat_response: AnthropicChatResponse
@@ -1118,7 +1159,7 @@ class Anthropic(FunctionCallingLLM):
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **_sampling_params_to_extra_body(llm_kwargs or {}),
+            **_route_sampling_params(self._api_version, llm_kwargs or {}),
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1152,7 +1193,7 @@ class Anthropic(FunctionCallingLLM):
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **_sampling_params_to_extra_body(llm_kwargs or {}),
+            **_route_sampling_params(self._api_version, llm_kwargs or {}),
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1188,7 +1229,7 @@ class Anthropic(FunctionCallingLLM):
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **_sampling_params_to_extra_body(llm_kwargs or {}),
+            **_route_sampling_params(self._api_version, llm_kwargs or {}),
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1229,7 +1270,7 @@ class Anthropic(FunctionCallingLLM):
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **_sampling_params_to_extra_body(llm_kwargs or {}),
+            **_route_sampling_params(self._api_version, llm_kwargs or {}),
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
