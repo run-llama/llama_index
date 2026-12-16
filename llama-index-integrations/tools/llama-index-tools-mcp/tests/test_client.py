@@ -214,6 +214,36 @@ async def test_long_running_task(client: BasicMCPClient):
 
 
 @pytest.mark.asyncio
+async def test_timeout_raises_the_underlying_error():
+    """A timeout inside the session surfaces as the MCP error, not as an exception group."""
+    from mcp.shared.exceptions import MCPError
+
+    slow_client = BasicMCPClient("python", args=[SERVER_SCRIPT], timeout=1)
+    with pytest.raises(MCPError, match="timed out"):
+        await slow_client.call_tool("sleep", {"seconds": 5})
+
+
+def test_single_exception_filters_cancelled_errors():
+    """CancelledError siblings are filtered so the real cause surfaces."""
+    import asyncio
+    from llama_index.tools.mcp.client import _single_exception
+
+    real_error = ValueError("the real cause")
+    # CancelledError is a BaseException, so use BaseExceptionGroup
+    group = BaseExceptionGroup(
+        "task group",
+        [real_error, asyncio.CancelledError(), asyncio.CancelledError()],
+    )
+    result = _single_exception(group)
+    assert result is real_error
+
+    # When CancelledError is the only exception, it should be preserved
+    cancelled_only = BaseExceptionGroup("task group", [asyncio.CancelledError()])
+    result = _single_exception(cancelled_only)
+    assert isinstance(result, asyncio.CancelledError)
+
+
+@pytest.mark.asyncio
 async def test_image_return_value(client: BasicMCPClient):
     """Test tools that return images."""
     result = await client.call_tool(
