@@ -73,6 +73,11 @@ python_version = "3.10"
 # Supply-chain hold, as in the root pyproject: this package's own uv tables stop it
 # inheriting the root one.
 exclude-newer = "3 days"
+# Dev lock only (never published): the lock covers Python 3.11.5+ and CI tests 3.11+.
+# Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
+# older-Python fork would pin vulnerable versions. requires-python is unchanged:
+# installs on older Pythons still resolve from PyPI as before.
+environments = ["python_full_version >= '3.11.5'"]
 default-groups = [
     "dev",
 ]
