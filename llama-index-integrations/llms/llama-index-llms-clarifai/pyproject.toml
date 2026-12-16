@@ -69,6 +69,11 @@ python_version = "3.8"
 # Not inheriting the root also drops its pypi.nvidia.com index: its tritonclient files
 # have no upload date, so exclude-newer filtered out every version. PyPI has them.
 exclude-newer = "3 days"
+# Dev lock only (never published): the lock covers Python 3.11.5+ and CI tests 3.11+.
+# Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
+# older-Python fork would pin vulnerable versions. requires-python is unchanged:
+# installs on older Pythons still resolve from PyPI as before.
+environments = ["python_full_version >= '3.11.5' and python_full_version < '3.15'"]
 default-groups = [
     "dev",
 ]
