@@ -77,13 +77,15 @@ class PresidioPIINodePostprocessor(BaseNodePostprocessor):
     language: str = Field(
         default="en", description="Language code passed to the Presidio analyzer."
     )
-    analyzer: Optional[AnalyzerEngine] = Field(
-        default=None,
-        exclude=True,
-        description="Presidio AnalyzerEngine to use. Created lazily if not given.",
-    )
 
+    _analyzer: Optional[AnalyzerEngine] = PrivateAttr(default=None)
     _anonymizer: Optional[AnonymizerEngine] = PrivateAttr(default=None)
+
+    def __init__(
+        self, analyzer: Optional[AnalyzerEngine] = None, **kwargs: Any
+    ) -> None:
+        super().__init__(**kwargs)
+        self._analyzer = analyzer
 
     @classmethod
     def class_name(cls) -> str:
@@ -91,9 +93,9 @@ class PresidioPIINodePostprocessor(BaseNodePostprocessor):
 
     def _get_analyzer(self) -> AnalyzerEngine:
         # Building an AnalyzerEngine loads a spaCy model, so do it once.
-        if self.analyzer is None:
-            self.analyzer = AnalyzerEngine()
-        return self.analyzer
+        if self._analyzer is None:
+            self._analyzer = AnalyzerEngine()
+        return self._analyzer
 
     def _get_anonymizer(self) -> AnonymizerEngine:
         if self._anonymizer is None:
