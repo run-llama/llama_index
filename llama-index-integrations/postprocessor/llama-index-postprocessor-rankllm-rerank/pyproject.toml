@@ -72,6 +72,11 @@ python_version = "3.11"
 # No pypi.nvidia.com index (the root adds it): its files carry no upload date, so the
 # hold filters out every NVIDIA package there. PyPI has them with upload dates.
 exclude-newer = "3 days"
+# Dev lock only (never published): the lock covers Python 3.11.5+ and CI tests 3.11+.
+# Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
+# older-Python fork would pin vulnerable versions. requires-python is unchanged:
+# installs on older Pythons still resolve from PyPI as before.
+environments = ["python_full_version >= '3.11.5' and python_full_version < '3.13' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and platform_machine == 'x86_64'"]
 # Lock-only constraint. On Python 3.11 rank-llm 0.25.7 needs vllm, and uv picks the
 # newest transformers first (5.23+), which every recent vllm caps out, so the lock
 # fell back to vllm 0.5.0 and torch 2.3. Keep vllm at the last locked level or newer.
