@@ -1,8 +1,17 @@
-from typing import Generator
+from typing import Any, Generator
 
 import pytest
 from llama_index.core.utilities.sql_wrapper import SQLDatabase
-from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine
+from sqlalchemy import (
+    Column,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    create_engine,
+    event,
+    text,
+)
 
 
 # Create a fixture for the database instance
@@ -201,3 +210,52 @@ def test_schema_prefix_case_insensitive(sql_database: SQLDatabase) -> None:
     result = sql_database._add_schema_prefix("select * from users join orders on 1=1")
     assert "from myschema.users" in result
     assert "join myschema.orders" in result
+
+
+def test_schema_prefix_skips_from_inside_functions(sql_database: SQLDatabase) -> None:
+    sql_database._schema = "myschema"
+    cmd = (
+        "SELECT EXTRACT(YEAR FROM created_at), SUBSTRING(name FROM 1 FOR 3), "
+        "TRIM(LEADING 'x' FROM name), EXTRACT(MONTH FROM MAX(created_at)), "
+        "OVERLAY(name PLACING 'x' FROM 2) "
+        "FROM orders WHERE id IN (SELECT EXTRACT(DAY FROM d) FROM days)"
+    )
+    result = sql_database._add_schema_prefix(cmd)
+    assert "EXTRACT(YEAR FROM created_at)" in result
+    assert "SUBSTRING(name FROM 1 FOR 3)" in result
+    assert "TRIM(LEADING 'x' FROM name)" in result
+    assert "EXTRACT(MONTH FROM MAX(created_at))" in result
+    assert "EXTRACT(DAY FROM d)" in result
+    assert "OVERLAY(name PLACING 'x' FROM 2)" in result
+    assert "FROM myschema.orders" in result
+    assert "FROM myschema.days" in result
+
+
+def test_schema_prefix_skips_is_distinct_from(sql_database: SQLDatabase) -> None:
+    sql_database._schema = "myschema"
+    result = sql_database._add_schema_prefix(
+        "SELECT * FROM users WHERE a IS DISTINCT FROM b OR c IS NOT DISTINCT FROM d"
+    )
+    assert "FROM myschema.users" in result
+    assert "IS DISTINCT FROM b" in result
+    assert "IS NOT DISTINCT FROM d" in result
+
+
+def test_run_sql_with_schema_and_is_distinct_from() -> None:
+    engine = create_engine("sqlite:///:memory:")
+
+    @event.listens_for(engine, "connect")
+    def _attach_schema(dbapi_connection: Any, connection_record: Any) -> None:
+        dbapi_connection.execute("ATTACH DATABASE ':memory:' AS tenant")
+
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE tenant.users (name TEXT, nick TEXT)"))
+        connection.execute(
+            text("INSERT INTO tenant.users VALUES ('Ada', 'Ada'), ('Bob', 'Bobby')")
+        )
+
+    sql_database = SQLDatabase(engine, schema="tenant")
+    _, result = sql_database.run_sql(
+        "SELECT name FROM users WHERE nick IS DISTINCT FROM name"
+    )
+    assert result["result"] == [("Bob",)]
