@@ -71,8 +71,12 @@ python_version = "3.8"
 [tool.uv]
 # 3-day supply-chain hold, as in the root pyproject (this table stops uv inheriting it).
 exclude-newer = "3 days"
-# Dev lock only (never published): Python 3.10 is end-of-life and CI tests 3.11+, so the lock
-# skips 3.10 and its Pillow 12 fork (critical CVEs fixed only in Pillow 13, which needs 3.11).
-# requires-python is unchanged: installs on 3.10 still resolve from PyPI as before.
+# Dev lock only (never published): the lock covers Python 3.11.5+ and CI tests 3.11+.
+# Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
+# older-Python fork would pin vulnerable versions. requires-python is unchanged:
+# installs on older Pythons still resolve from PyPI as before.
 # No emscripten: fastembed<0.3 needs onnxruntime, which has no emscripten wheels.
-environments = ["python_version >= '3.11' and sys_platform != 'emscripten'"]
+environments = ["python_full_version >= '3.11.5' and sys_platform != 'emscripten'"]
+# Lock-only constraint: aperturedb 1.0.3.1 was removed from PyPI and 1.0.3.2 changes
+# the descriptor-set commands these tests assert on; stay on the 1.0.2 line for now.
+constraint-dependencies = ["aperturedb<1.0.3"]

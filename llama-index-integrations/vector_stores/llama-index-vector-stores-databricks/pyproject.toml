@@ -68,7 +68,12 @@ python_version = "3.9"
 [tool.uv]
 # 3-day supply-chain hold, as in the root pyproject (this table stops uv inheriting it).
 exclude-newer = "3 days"
-# Dev lock only (never published): Python 3.10 is end-of-life and CI tests 3.11+, so the lock
-# skips 3.10 and its Pillow 12 fork (critical CVEs fixed only in Pillow 13, which needs 3.11).
-# requires-python is unchanged: installs on 3.10 still resolve from PyPI as before.
-environments = ["python_version >= '3.11'"]
+# Dev lock only (never published): the lock covers Python 3.11.5+ and CI tests 3.11+.
+# Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
+# older-Python fork would pin vulnerable versions. requires-python is unchanged:
+# installs on older Pythons still resolve from PyPI as before.
+environments = ["python_full_version >= '3.11.5' and python_full_version < '3.13'"]
+# Lock-only overrides: mlflow-skinny 2.x (via databricks-vectorsearch) pins protobuf below
+# the 5.29.6 fix and packaging<25, which holds virtualenv below the 21.14.9 fix.
+override-dependencies = ["protobuf>=5.29.6,<6", "packaging>=25"]
+constraint-dependencies = ["virtualenv>=21.14.9"]
