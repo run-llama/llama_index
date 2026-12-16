@@ -22,7 +22,8 @@ class SeltzToolSpec(BaseToolSpec):
         Initialize with parameters.
 
         Args:
-            api_key: Seltz API key. Obtain one at https://www.seltz.ai/
+            api_key: Seltz API key. Obtain one in the Seltz Console:
+                https://console.seltz.ai?utm_source=llamaindex&utm_medium=integration&utm_campaign=marketplace
 
         """
         self.client = Seltz(api_key=api_key)

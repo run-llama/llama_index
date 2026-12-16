@@ -1,8 +1,8 @@
 # Seltz Web Knowledge Tool
 
-[Seltz](https://www.seltz.ai/) provides fast, up-to-date web data with context-engineered web content and sources for real-time AI reasoning. Web content is processed and shaped to maximize usefulness for LLMs, AI agents, and RAG pipelines.
+[Seltz](https://seltz.ai?utm_source=llamaindex&utm_medium=integration&utm_campaign=marketplace) provides fast, up-to-date web data with context-engineered web content and sources for real-time AI reasoning. Web content is processed and shaped to maximize usefulness for LLMs, AI agents, and RAG pipelines.
 
-To begin, you need to obtain an API key from [Seltz](https://www.seltz.ai/).
+To begin, you need to obtain an API key from the [Seltz Console](https://console.seltz.ai?utm_source=llamaindex&utm_medium=integration&utm_campaign=marketplace).
 
 ## Installation
 
