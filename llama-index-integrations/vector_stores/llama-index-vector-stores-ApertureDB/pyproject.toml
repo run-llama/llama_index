@@ -77,3 +77,6 @@ exclude-newer = "3 days"
 # installs on older Pythons still resolve from PyPI as before.
 # No emscripten: fastembed<0.3 needs onnxruntime, which has no emscripten wheels.
 environments = ["python_full_version >= '3.11.5' and sys_platform != 'emscripten'"]
+# Lock-only constraint: aperturedb 1.0.3.1 was removed from PyPI and 1.0.3.2 changes
+# the descriptor-set commands these tests assert on; stay on the 1.0.2 line for now.
+constraint-dependencies = ["aperturedb<1.0.3"]
