@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llama-index-tools-litwit"
+version = "0.1.0"
+description = "llama-index tools litwit integration: timestamping notary (proof of existence)"
+authors = [{name = "Scribe", email = "con_scribe@protonmail.com"}]
+requires-python = ">=3.11,<4.0"
+readme = "README.md"
+license = "MIT"
+maintainers = [{name = "con-scribe"}]
+keywords = ["timestamping", "notary", "provenance", "proof-of-existence", "x402"]
+dependencies = [
+    "litwit>=0.2.0",
+    "llama-index-core>=0.13.0,<0.15",
+]
+
+[tool.hatch.build.targets.sdist]
+include = ["llama_index/"]
+exclude = ["**/BUILD"]
+
+[tool.hatch.build.targets.wheel]
+include = ["llama_index/"]
+exclude = ["**/BUILD"]
+
+[tool.llamahub]
+contains_example = false
+import_path = "llama_index.tools.litwit"
+
+[tool.llamahub.class_authors]
+LitWitToolSpec = "con-scribe"
