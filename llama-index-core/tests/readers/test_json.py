@@ -23,6 +23,42 @@ def test_basic() -> None:
         assert data[0].get_content().index("test1") is not None
 
 
+def test_utf8_bom_default_encoding() -> None:
+    """Default utf-8-sig encoding loads UTF-8 JSON that includes a BOM."""
+    with TemporaryDirectory() as tmp_dir:
+        file_name = f"{tmp_dir}/bom.json"
+        with open(file_name, "wb") as f:
+            f.write('{"name": "中文"}'.encode("utf-8-sig"))
+
+        data = JSONReader().load_data(file_name)
+        assert len(data) == 1
+        assert "中文" in data[0].get_content()
+
+
+def test_explicit_gbk_encoding() -> None:
+    """encoding= accepts non-UTF-8 codecs such as GBK."""
+    with TemporaryDirectory() as tmp_dir:
+        file_name = f"{tmp_dir}/gbk.json"
+        with open(file_name, "wb") as f:
+            f.write('{"name": "中文"}'.encode("gbk"))
+
+        data = JSONReader(encoding="gbk").load_data(file_name)
+        assert len(data) == 1
+        assert "中文" in data[0].get_content()
+
+
+def test_utf16_encoding() -> None:
+    """encoding= loads UTF-16 JSON files."""
+    with TemporaryDirectory() as tmp_dir:
+        file_name = f"{tmp_dir}/utf16.json"
+        with open(file_name, "wb") as f:
+            f.write('{"name": "hello"}'.encode("utf-16"))
+
+        data = JSONReader(encoding="utf-16").load_data(file_name)
+        assert len(data) == 1
+        assert "hello" in data[0].get_content()
+
+
 def test_levels_back0() -> None:
     """Test JSON reader using the levels_back function."""
     with TemporaryDirectory() as tmp_dir:

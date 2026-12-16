@@ -76,6 +76,10 @@ class JSONReader(BaseReader):
         If levels_back is set the json is not cleaned and this option is ignored.
         Defaults to True.
 
+        encoding (str): Text encoding used to open the input file. Defaults to
+          ``utf-8-sig`` so UTF-8 with or without a BOM works; pass e.g. ``gbk`` or
+          ``utf-16`` for other encodings.
+
     """
 
     def __init__(
@@ -85,6 +89,7 @@ class JSONReader(BaseReader):
         ensure_ascii: bool = False,
         is_jsonl: Optional[bool] = False,
         clean_json: Optional[bool] = True,
+        encoding: str = "utf-8-sig",
     ) -> None:
         """Initialize with arguments."""
         super().__init__()
@@ -93,13 +98,14 @@ class JSONReader(BaseReader):
         self.ensure_ascii = ensure_ascii
         self.is_jsonl = is_jsonl
         self.clean_json = clean_json
+        self.encoding = encoding
 
     def load_data(
         self, input_file: str, extra_info: Optional[Dict] = {}
     ) -> List[Document]:
         """Load data from the input file."""
         try:
-            with open(input_file, encoding="utf-8") as f:
+            with open(input_file, encoding=self.encoding) as f:
                 load_data = []
                 if self.is_jsonl:
                     for line in f:
