@@ -334,6 +334,7 @@ class Ollama(FunctionCallingLLM):
         tool_required: bool = False,  # not yet supported https://github.com/ollama/ollama/blob/main/docs/openai.md#supported-request-fields
         **kwargs: Any,
     ) -> Dict[str, Any]:
+        """Forward chat options while leaving caller-owned history unchanged."""
         tool_specs = [
             tool.metadata.to_openai_tool(skip_length_check=True) for tool in tools
         ]
@@ -341,11 +342,12 @@ class Ollama(FunctionCallingLLM):
         if isinstance(user_msg, str):
             user_msg = ChatMessage(role=MessageRole.USER, content=user_msg)
 
-        messages = chat_history or []
+        messages = list(chat_history) if chat_history is not None else []
         if user_msg:
             messages.append(user_msg)
 
         return {
+            **kwargs,
             "messages": messages,
             "tools": tool_specs or None,
         }
@@ -403,6 +405,8 @@ class Ollama(FunctionCallingLLM):
         tools = kwargs.pop("tools", None)
         think = kwargs.pop("think", None) or self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
+        options = {**self._model_kwargs, **(kwargs.pop("options", None) or {})}
+        keep_alive = kwargs.pop("keep_alive", self.keep_alive)
 
         response = self.client.chat(
             model=self.model,
@@ -411,8 +415,8 @@ class Ollama(FunctionCallingLLM):
             format=format,
             tools=tools,
             think=think,
-            options=self._model_kwargs,
-            keep_alive=self.keep_alive,
+            options=options,
+            keep_alive=keep_alive,
         )
 
         response = dict(response)
@@ -453,6 +457,8 @@ class Ollama(FunctionCallingLLM):
         tools = kwargs.pop("tools", None)
         think = kwargs.pop("think", None) or self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
+        options = {**self._model_kwargs, **(kwargs.pop("options", None) or {})}
+        keep_alive = kwargs.pop("keep_alive", self.keep_alive)
 
         def gen() -> ChatResponseGen:
             response = self.client.chat(
@@ -462,8 +468,8 @@ class Ollama(FunctionCallingLLM):
                 format=format,
                 tools=tools,
                 think=think,
-                options=self._model_kwargs,
-                keep_alive=self.keep_alive,
+                options=options,
+                keep_alive=keep_alive,
             )
 
             response_txt = ""
@@ -537,6 +543,8 @@ class Ollama(FunctionCallingLLM):
         tools = kwargs.pop("tools", None)
         think = kwargs.pop("think", None) or self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
+        options = {**self._model_kwargs, **(kwargs.pop("options", None) or {})}
+        keep_alive = kwargs.pop("keep_alive", self.keep_alive)
 
         async def gen() -> ChatResponseAsyncGen:
             response = await self.async_client.chat(
@@ -546,8 +554,8 @@ class Ollama(FunctionCallingLLM):
                 format=format,
                 tools=tools,
                 think=think,
-                options=self._model_kwargs,
-                keep_alive=self.keep_alive,
+                options=options,
+                keep_alive=keep_alive,
             )
 
             response_txt = ""
@@ -621,6 +629,8 @@ class Ollama(FunctionCallingLLM):
         tools = kwargs.pop("tools", None)
         think = kwargs.pop("think", None) or self.thinking
         format = kwargs.pop("format", "json" if self.json_mode else None)
+        options = {**self._model_kwargs, **(kwargs.pop("options", None) or {})}
+        keep_alive = kwargs.pop("keep_alive", self.keep_alive)
 
         response = await self.async_client.chat(
             model=self.model,
@@ -629,8 +639,8 @@ class Ollama(FunctionCallingLLM):
             format=format,
             tools=tools,
             think=think,
-            options=self._model_kwargs,
-            keep_alive=self.keep_alive,
+            options=options,
+            keep_alive=keep_alive,
         )
 
         response = dict(response)
