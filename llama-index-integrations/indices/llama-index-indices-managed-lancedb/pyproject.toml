@@ -82,3 +82,10 @@ explicit = true
 # CPU-only test env: keep the multi-GB CUDA stack out of the lock
 torch = {index = "pytorch-cpu"}
 torchvision = {index = "pytorch-cpu"}
+
+[tool.uv]
+# Dev lock only (never published): the lock covers Python 3.11.5+ and CI tests 3.11+.
+# Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
+# older-Python fork would pin vulnerable versions. requires-python is unchanged:
+# installs on older Pythons still resolve from PyPI as before.
+environments = ["python_full_version >= '3.11.5' and python_full_version < '3.13' and platform_python_implementation == 'CPython' and sys_platform != 'emscripten' and sys_platform != 'win32'"]
