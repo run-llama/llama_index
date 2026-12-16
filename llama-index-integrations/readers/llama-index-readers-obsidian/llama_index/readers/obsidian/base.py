@@ -72,8 +72,10 @@ class ObsidianReader(BaseReader):
         (file name, folder path, wikilinks, backlinks, and optionally tasks).
         """
         docs: List[Document] = []
-        # This map will hold: {target_note: [linking_note1, linking_note2, ...]}
-        backlinks_map = {}
+        # Vault-relative path of each document's note, without ".md".
+        doc_note_paths: List[str] = []
+        # Outgoing links as (normalized target, linking note name) pairs.
+        outgoing_links: List[Tuple[str, str]] = []
         input_dir_abs = self.input_dir.resolve()
 
         for dirpath, dirnames, filenames in os.walk(self.input_dir, followlinks=False):
@@ -95,6 +97,11 @@ class ObsidianReader(BaseReader):
                             )
                             continue
                         md_docs = MarkdownReader().load_data(Path(filepath))
+                        note_path = (
+                            file_path_obj.relative_to(input_dir_abs)
+                            .with_suffix("")
+                            .as_posix()
+                        )
                         for i, doc in enumerate(md_docs):
                             file_path_obj = Path(filepath)
                             note_name = file_path_obj.stem
@@ -113,8 +120,9 @@ class ObsidianReader(BaseReader):
                             doc.metadata["wikilinks"] = wikilinks
                             # For each wikilink found in this document, record a backlink from this note.
                             for link in wikilinks:
-                                # Each link is expected to match a note name (without .md)
-                                backlinks_map.setdefault(link, []).append(note_name)
+                                target = self._link_target(link)
+                                if target:
+                                    outgoing_links.append((target, note_name))
 
                             # Optionally, extract tasks from the text.
                             if self.extract_tasks:
@@ -125,15 +133,21 @@ class ObsidianReader(BaseReader):
                                         text=cleaned_text, metadata=doc.metadata
                                     )
                         docs.extend(md_docs)
+                        doc_note_paths.extend([note_path] * len(md_docs))
                     except Exception as e:
                         print(f"Error processing file {filepath}: {e!s}")
                         continue
 
         # Now that we have processed all files, assign backlinks metadata.
-        for doc in docs:
-            note_name = doc.metadata.get("note_name")
-            # If no backlinks exist for this note, default to an empty list.
-            doc.metadata["backlinks"] = backlinks_map.get(note_name, [])
+        for doc, note_path in zip(docs, doc_note_paths):
+            backlinks: List[str] = []
+            for target, linking_note in outgoing_links:
+                if linking_note not in backlinks and self._link_matches_note(
+                    target, note_path
+                ):
+                    backlinks.append(linking_note)
+            # If no backlinks exist for this note, this is an empty list.
+            doc.metadata["backlinks"] = backlinks
         return docs
 
     def load_langchain_documents(self, **load_kwargs: Any) -> List["LCDocument"]:
@@ -161,6 +175,37 @@ class ObsidianReader(BaseReader):
             target = match.split("|")[0].strip()
             links.append(target)
         return list(set(links))
+
+    @staticmethod
+    def _link_target(link: str) -> str:
+        """
+        Returns the note a wikilink target points to, as a "/"-separated path.
+
+        Obsidian links can point at a heading or block of a note
+        ([[Note#Heading]], [[Note#^block-id]]), use a path inside the vault
+        ([[folder/Note]]) or include the extension ([[Note.md]]). The
+        heading/block part and the extension are dropped, so these return
+        "Note" and "folder/Note". A link to a heading of the current note
+        ([[#Heading]]) returns an empty string.
+        """
+        target = link.split("#", 1)[0].strip().strip("/")
+        if target.lower().endswith(".md"):
+            target = target[:-3]
+        return target
+
+    @staticmethod
+    def _link_matches_note(target: str, note_path: str) -> bool:
+        """
+        Whether a normalized link target points at the note stored at
+        note_path (vault-relative, without ".md").
+
+        A bare name ([[Note]]) matches every note with that name. A link with
+        a path ([[folder/Note]]) only matches notes at that path, so a note
+        with the same name in another folder does not get the backlink.
+        """
+        if "/" not in target:
+            return note_path.rsplit("/", 1)[-1] == target
+        return note_path == target or note_path.endswith("/" + target)
 
     def _extract_tasks(self, text: str) -> Tuple[List[str], str]:
         """

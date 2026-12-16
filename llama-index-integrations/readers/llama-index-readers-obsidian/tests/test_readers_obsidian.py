@@ -251,3 +251,51 @@ def test_no_links(tmp_path: Path):
     assert doc_a is not None
     # Since no note links to A, its backlinks should be an empty list.
     assert doc_a.metadata.get("backlinks") == []
+
+
+def test_backlinks_from_heading_and_path_links(tmp_path: Path):
+    """
+    Links to a heading or block of a note, links that use a vault path and
+    links with the .md extension all point at the note itself, so they must
+    produce a backlink on that note (once per linking note).
+    """
+    (tmp_path / "Projects").mkdir()
+    create_markdown_file(tmp_path, "A.md", "See [[B#Intro]] and [[B#^block-1]].")
+    create_markdown_file(tmp_path, "C.md", "See [[Projects/B|the B note]].")
+    create_markdown_file(tmp_path, "D.md", "See [[B.md]] and [[#Local heading]].")
+    create_markdown_file(tmp_path / "Projects", "B.md", "Note B.")
+
+    reader = ObsidianReader(input_dir=str(tmp_path))
+    docs = reader.load_data()
+
+    doc_b = get_doc_by_note_name(docs, "B")
+    assert doc_b is not None
+    assert sorted(doc_b.metadata.get("backlinks")) == ["A", "C", "D"]
+
+    # The raw wikilink targets are still reported unchanged.
+    doc_a = get_doc_by_note_name(docs, "A")
+    assert sorted(doc_a.metadata.get("wikilinks")) == ["B#Intro", "B#^block-1"]
+    assert get_doc_by_note_name(docs, "D").metadata.get("backlinks") == []
+
+
+def test_path_link_only_backlinks_note_at_that_path(tmp_path: Path):
+    """
+    A link with a vault path ([[Projects/B]]) points at one note only, so a
+    note with the same name in another folder must not get the backlink. A
+    bare [[B]] link still matches every note named B.
+    """
+    (tmp_path / "Projects").mkdir()
+    (tmp_path / "Archive").mkdir()
+    create_markdown_file(tmp_path, "A.md", "See [[Projects/B#Intro]].")
+    create_markdown_file(tmp_path, "C.md", "See [[B]].")
+    create_markdown_file(tmp_path / "Projects", "B.md", "Current B.")
+    create_markdown_file(tmp_path / "Archive", "B.md", "Old B.")
+
+    docs = ObsidianReader(input_dir=str(tmp_path)).load_data()
+
+    backlinks_by_folder = {
+        doc.metadata["folder_name"]: sorted(doc.metadata["backlinks"])
+        for doc in docs
+        if doc.metadata["note_name"] == "B"
+    }
+    assert backlinks_by_folder == {"Projects": ["A", "C"], "Archive": ["C"]}
