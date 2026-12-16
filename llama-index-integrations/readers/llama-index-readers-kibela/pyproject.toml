@@ -72,3 +72,5 @@ exclude-newer = "3 days"
 # older-Python fork would pin vulnerable versions. requires-python is unchanged:
 # installs on older Pythons still resolve from PyPI as before.
 environments = ["python_full_version >= '3.11.5'"]
+# Lock-only override: gql 3.5.x caps graphql-core below 3.2.12, which has the fixes for GHSA advisories on 3.2.x.
+override-dependencies = ["graphql-core>=3.2.12,<3.3"]
