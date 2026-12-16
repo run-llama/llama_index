@@ -71,3 +71,5 @@ exclude-newer = "3 days"
 # older-Python fork would pin vulnerable versions. requires-python is unchanged:
 # installs on older Pythons still resolve from PyPI as before.
 environments = ["python_full_version >= '3.11.5'"]
+# Lock-only override: rockset 2.x pins urllib3<2, below the fixed releases.
+override-dependencies = ["urllib3>=2.8.0"]
