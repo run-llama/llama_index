@@ -134,19 +134,26 @@ def update_tool_calls(tool_calls: list, tool_calls_update: list):
     Use the tool_calls_update objects received from stream chunks
     to update the running tool_calls object.
     """
-    if tool_calls_update is None:
+    if not tool_calls_update:
         return tool_calls
 
-    tc_delta = tool_calls_update[0]
+    for tc_delta in tool_calls_update:
+        index = tc_delta.get("index")
+        t = next((call for call in tool_calls if call.get("index") == index), None)
 
-    if len(tool_calls) == 0:
-        tool_calls.append(tc_delta)
-    else:
-        t = tool_calls[-1]
-        if t["index"] != tc_delta["index"]:
+        if t is None:
             tool_calls.append(tc_delta)
-        else:
-            t["function"]["arguments"] += tc_delta["function"]["arguments"] or ""
-            t["function"]["name"] += tc_delta["function"]["name"] or ""
+            continue
+
+        function_delta = tc_delta.get("function")
+        if not function_delta:
+            continue
+
+        function = t.setdefault("function", {})
+        for field in ("name", "arguments"):
+            if field in function_delta:
+                function[field] = (function.get(field) or "") + (
+                    function_delta[field] or ""
+                )
 
     return tool_calls
