@@ -77,7 +77,9 @@ exclude-newer = "3 days"
 # Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
 # older-Python fork would pin vulnerable versions. requires-python is unchanged:
 # installs on older Pythons still resolve from PyPI as before.
-environments = ["python_full_version >= '3.11.5'"]
+environments = ["python_full_version >= '3.11.5' and python_full_version < '3.15'"]
+# Lock-only override: datasets<=4.8.4 (capped by modelscope) caps fsspec below the GHSA-27vj-qcqg-25rc fix.
+override-dependencies = ["fsspec>=2026.6.0"]
 default-groups = [
     "dev",
 ]

@@ -73,7 +73,9 @@ exclude-newer = "3 days"
 # Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
 # older-Python fork would pin vulnerable versions. requires-python is unchanged:
 # installs on older Pythons still resolve from PyPI as before.
-environments = ["python_full_version >= '3.11.5' and python_full_version < '3.15'"]
+environments = ["python_full_version >= '3.11.5' and python_full_version < '3.13'"]
+# Lock-only override: clarifai 10.8.x and clarifai-grpc pin protobuf below the 5.29.6 fix.
+override-dependencies = ["protobuf>=5.29.6,<6"]
 # Lock-only constraint. clarifai 10.11.x hard-pins fsspec==2024.6.1, inside
 # GHSA-27vj-qcqg-25rc (fixed in 2026.6.0); keep the lock on a clarifai without that pin.
 constraint-dependencies = ["fsspec>=2026.6.0"]
