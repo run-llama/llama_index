@@ -373,7 +373,10 @@ class CodeActAgent(BaseWorkflowAgent):
                     ChatMessage(
                         role="tool",
                         blocks=tool_call_result.tool_output.blocks,
-                        additional_kwargs={"tool_call_id": tool_call_result.tool_id},
+                        additional_kwargs={
+                            "tool_call_id": tool_call_result.tool_id,
+                            "tool_name": tool_call_result.tool_name,
+                        },
                     )
                 )
             else:
