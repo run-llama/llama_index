@@ -69,3 +69,12 @@ python_version = "3.8"
 asyncio_mode = "auto"
 filterwarnings = ["ignore::DeprecationWarning:"]
 markers = ["asyncio"]
+
+[tool.uv]
+# 3-day supply-chain hold, as in the root pyproject (this table stops uv inheriting it).
+exclude-newer = "3 days"
+# Dev lock only (never published): the lock covers Python 3.11.5+ and CI tests 3.11+.
+# Current soupsieve and Pillow security releases need 3.11 (soupsieve 3.11.5), so an
+# older-Python fork would pin vulnerable versions. requires-python is unchanged:
+# installs on older Pythons still resolve from PyPI as before.
+environments = ["python_full_version >= '3.11.5'"]
