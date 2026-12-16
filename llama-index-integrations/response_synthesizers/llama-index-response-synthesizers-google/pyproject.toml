@@ -71,3 +71,5 @@ exclude-newer = "3 days"
 # older-Python fork would pin vulnerable versions. requires-python is unchanged:
 # installs on older Pythons still resolve from PyPI as before.
 environments = ["python_full_version >= '3.11.5'"]
+# Lock-only override: google-generativeai 0.5.x pins a protobuf range below the 5.29.6 fix.
+override-dependencies = ["protobuf>=5.29.6,<6"]
