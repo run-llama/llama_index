@@ -139,8 +139,8 @@ class AgentWorkflowStartEvent(StartEvent):
     def serialize_start_event(self) -> dict:
         """Serialize the start event and exclude the memory."""
         return {
-            "user_msg": self.user_msg,
-            "chat_history": self.chat_history,
-            "max_iterations": self.max_iterations,
+            "user_msg": self.get("user_msg"),
+            "chat_history": self.get("chat_history"),
+            "max_iterations": self.get("max_iterations"),
             "early_stopping_method": self.get("early_stopping_method"),
         }
