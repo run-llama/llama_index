@@ -2,11 +2,50 @@
 
 import datetime
 import json
-from typing import Any, List, Optional
+import re
+from typing import Any, List, Optional, Sequence
 
 from jaguardb_http_client.JaguarHttpClient import JaguarHttpClient
 from llama_index.core.readers.base import BaseReader
 from llama_index.core.schema import Document
+
+# JaguarHttpClient only accepts full query strings (no bound parameters), so
+# every value is validated before it is put into a statement.
+# Jaguar names may contain ":" (the text column of index "v" is "v:text").
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_:]*$")
+_FRAGMENT_FORBIDDEN = (";", "--", "/*", "*/")
+
+
+def _check_identifier(value: str, what: str) -> str:
+    """Accept only plain names (pods, stores, columns, vector types)."""
+    if not isinstance(value, str) or not _IDENTIFIER_RE.match(value):
+        raise ValueError(
+            f"Invalid {what} {value!r}: use letters, digits, _ and : only."
+        )
+    return value
+
+
+def _vector_literal(embedding: Sequence[float]) -> str:
+    """Return the comma-separated vector, accepting numbers only."""
+    return ",".join(str(float(x)) for x in embedding)
+
+
+def _check_fragment(value: str, what: str, forbid_quotes: bool = False) -> str:
+    """
+    Check a raw query fragment (where clause, search args).
+
+    These are written into the query as-is and must come from the application,
+    never from end users. Statement separators and comments are rejected.
+    """
+    forbidden = _FRAGMENT_FORBIDDEN + (("'",) if forbid_quotes else ())
+    for token in forbidden:
+        if token in value:
+            raise ValueError(f"{what} must not contain {token!r}: {value!r}")
+    return value
+
+
+def _metadata_names(metadata_fields: Sequence[str]) -> List[str]:
+    return [_check_identifier(m, "metadata field") for m in metadata_fields]
 
 
 class JaguarReader(BaseReader):
@@ -36,11 +75,11 @@ class JaguarReader(BaseReader):
             url: end point URL of jaguar http server
 
         """
-        self._pod = pod
-        self._store = store
-        self._vector_index = vector_index
-        self._vector_type = vector_type
-        self._vector_dimension = vector_dimension
+        self._pod = _check_identifier(pod, "pod")
+        self._store = _check_identifier(store, "store")
+        self._vector_index = _check_identifier(vector_index, "vector_index")
+        self._vector_type = _check_identifier(vector_type, "vector_type")
+        self._vector_dimension = int(vector_dimension)
         self._jag = JaguarHttpClient(url)
         self._token = ""
 
@@ -92,6 +131,8 @@ class JaguarReader(BaseReader):
             where: "a = '100' or ( b > 100 and c < 200 )"
                    If embedding is not given, it finds values
                    of columns in metadata_fields, and the text value.
+                   The condition is written into the query as-is: build it in
+                   your application, never from end-user input.
             metadata_fields: Optional[List[str]] a list of metadata fields to load
                        in addition to the text document
 
@@ -127,8 +168,7 @@ class JaguarReader(BaseReader):
 
         vcol = self._vector_index
         vtype = self._vector_type
-        str_embeddings = [str(f) for f in embedding]
-        qv_comma = ",".join(str_embeddings)
+        qv_comma = _vector_literal(embedding)
         podstore = self._pod + "." + self._store
         q = (
             "select similarity("
@@ -136,24 +176,24 @@ class JaguarReader(BaseReader):
             + ",'"
             + qv_comma
             + "','topk="
-            + str(k)
+            + str(int(k))
             + ",fetch_k="
-            + str(fetch_k)
+            + str(int(fetch_k))
             + ",type="
             + vtype
         )
         q += ",with_score,with_text"
         if args is not None:
-            q += "," + args
+            q += "," + _check_fragment(args, "args", forbid_quotes=True)
 
         if metadata_fields is not None:
-            x = "&".join(metadata_fields)
+            x = "&".join(_metadata_names(metadata_fields))
             q += ",metadata=" + x
 
         q += "') from " + podstore
 
         if where is not None:
-            q += " where " + where
+            q += " where " + _check_fragment(where, "where")
 
         jarr = self.run(q)
         if jarr is None:
@@ -195,14 +235,14 @@ class JaguarReader(BaseReader):
 
         sel_str = "zid," + txtcol
         if metadata_fields is not None:
-            sel_str += "," + ",".join(metadata_fields)
+            sel_str += "," + ",".join(_metadata_names(metadata_fields))
 
         q = "select " + sel_str
         q += " from " + podstore
 
         if where is not None:
-            q += " where " + where
-        q += " limit " + str(k)
+            q += " where " + _check_fragment(where, "where")
+        q += " limit " + str(int(k))
 
         jarr = self.run(q)
         if jarr is None:

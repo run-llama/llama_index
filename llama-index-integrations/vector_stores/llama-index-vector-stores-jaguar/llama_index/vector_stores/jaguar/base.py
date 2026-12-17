@@ -15,6 +15,7 @@ Jaguar Vector Store.
 import datetime
 import json
 import logging
+import re
 from typing import Any, List, Optional, Sequence, Tuple, Union, cast
 
 from jaguardb_http_client.JaguarHttpClient import JaguarHttpClient
@@ -27,6 +28,46 @@ from llama_index.core.vector_stores.types import (
 )
 
 logger = logging.getLogger(__name__)
+
+# JaguarHttpClient only accepts full query strings (no bound parameters), so
+# every value is validated or escaped before it is put into a statement.
+# Jaguar names may contain ":" (the text column of index "v" is "v:text").
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_:]*$")
+_FRAGMENT_FORBIDDEN = (";", "--", "/*", "*/")
+
+
+def _check_identifier(value: str, what: str) -> str:
+    """Accept only plain names (pods, stores, columns, vector types)."""
+    if not isinstance(value, str) or not _IDENTIFIER_RE.match(value):
+        raise ValueError(
+            f"Invalid {what} {value!r}: use letters, digits, _ and : only."
+        )
+    return value
+
+
+def _quote_literal(value: Any) -> str:
+    """Return value as a single-quoted string literal (backslash and quote escaped)."""
+    escaped = str(value).replace("\\", "\\\\").replace("'", "\\'")
+    return "'" + escaped + "'"
+
+
+def _vector_literal(embedding: Sequence[float]) -> str:
+    """Return the comma-separated vector, accepting numbers only."""
+    return ",".join(str(float(x)) for x in embedding)
+
+
+def _check_fragment(value: str, what: str, forbid_quotes: bool = False) -> str:
+    """
+    Check a raw query fragment (where clause, search args, column definitions).
+
+    These are written into the query as-is and must come from the application,
+    never from end users. Statement separators and comments are rejected.
+    """
+    forbidden = _FRAGMENT_FORBIDDEN + (("'",) if forbid_quotes else ())
+    for token in forbidden:
+        if token in value:
+            raise ValueError(f"{what} must not contain {token!r}: {value!r}")
+    return value
 
 
 class JaguarVectorStore(BasePydanticVectorStore):
@@ -85,11 +126,11 @@ class JaguarVectorStore(BasePydanticVectorStore):
 
         """
         super().__init__(stores_text=True)
-        self._pod = self._sanitize_input(pod)
-        self._store = self._sanitize_input(store)
-        self._vector_index = self._sanitize_input(vector_index)
-        self._vector_type = self._sanitize_input(vector_type)
-        self._vector_dimension = vector_dimension
+        self._pod = _check_identifier(pod, "pod")
+        self._store = _check_identifier(store, "store")
+        self._vector_index = _check_identifier(vector_index, "vector_index")
+        self._vector_type = _check_identifier(vector_type, "vector_type")
+        self._vector_dimension = int(vector_dimension)
         self._jag = JaguarHttpClient(url)
         self._token = ""
 
@@ -104,14 +145,6 @@ class JaguarVectorStore(BasePydanticVectorStore):
     def client(self) -> Any:
         """Get client."""
         return self._jag
-
-    def _sanitize_input(self, value: str) -> str:
-        """Sanitize input to prevent SQL injection."""
-        forbidden_chars = ['"', ";", "--", "/*", "*/"]
-        sanitized = value.replace("'", "\\'")
-        for char in forbidden_chars:
-            sanitized = sanitized.replace(char, "")
-        return sanitized
 
     def add(
         self,
@@ -148,13 +181,7 @@ class JaguarVectorStore(BasePydanticVectorStore):
 
         """
         podstore = self._pod + "." + self._store
-        q = (
-            "delete from "
-            + podstore
-            + " where zid='"
-            + self._sanitize_input(ref_doc_id)
-            + "'"
-        )
+        q = "delete from " + podstore + " where zid=" + _quote_literal(ref_doc_id)
         self.run(q)
 
     def query(self, query: VectorStoreQuery, **kwargs: Any) -> VectorStoreQueryResult:
@@ -199,7 +226,10 @@ class JaguarVectorStore(BasePydanticVectorStore):
         Create the vector store on the backend database.
 
         Args:
-            metadata_fields (str):  exrta metadata columns and types
+            metadata_fields (str):  extra metadata columns and types, e.g.
+                "author char(32), year int". Written into the statement as-is:
+                it must come from the application, never from end users.
+
         Returns:
             True if successful; False if not successful
 
@@ -213,8 +243,8 @@ class JaguarVectorStore(BasePydanticVectorStore):
         q += podstore
         q += f" ({self._vector_index} vector({self._vector_dimension},"
         q += f" '{self._vector_type}'),"
-        q += f"  v:text char({text_size}),"
-        q += self._sanitize_input(metadata_fields) + ")"
+        q += f"  v:text char({int(text_size)}),"
+        q += _check_fragment(metadata_fields, "metadata_fields") + ")"
         self.run(q)
 
     def add_text(
@@ -245,7 +275,6 @@ class JaguarVectorStore(BasePydanticVectorStore):
             id from adding the text into the vectorstore
 
         """
-        text = self._sanitize_input(text)
         vcol = self._vector_index
         filecol = kwargs.get("file_column", "")
         text_tag = kwargs.get("text_tag", "")
@@ -258,44 +287,32 @@ class JaguarVectorStore(BasePydanticVectorStore):
         js = self.run(q)
         if js == "":
             return ""
-        textcol = js["data"]
+        textcol = _check_identifier(js["data"], "text column")
 
+        vector = _quote_literal(_vector_literal(embedding))
+        podstore = self._pod + "." + self._store
         zid = ""
         if metadata is None:
             ### no metadata and no files to upload
-            str_vec = [str(x) for x in embedding]
-            values_comma = self._sanitize_input(",".join(str_vec))
-            podstore = self._pod + "." + self._store
             q = "insert into " + podstore + " ("
-            q += vcol + "," + textcol + ") values ('" + values_comma
-            q += "','" + text + "')"
+            q += vcol + "," + textcol + ") values (" + vector
+            q += "," + _quote_literal(text) + ")"
             js = self.run(q, False)
             zid = js["zid"]
         else:
-            str_vec = [str(x) for x in embedding]
             nvec, vvec, filepath = self._parseMeta(metadata, filecol)
             if filecol != "":
                 rc = self._jag.postFile(self._token, filepath, 1)
                 if not rc:
                     return ""
-            names_comma = ",".join(nvec)
-            names_comma += "," + vcol
-            names_comma = self._sanitize_input(names_comma)
             ## col1,col2,col3,vecl
-
-            if vvec is not None and len(vvec) > 0:
-                values_comma = "'" + "','".join(vvec) + "'"
-            else:
-                values_comma = "'" + "','".join(vvec) + "'"
-
-            ### 'va1','val2','val3'
-            values_comma += ",'" + ",".join(str_vec) + "'"
-            values_comma = self._sanitize_input(values_comma)
-            ### 'v1,v2,v3'
-            podstore = self._pod + "." + self._store
+            names = [_check_identifier(n, "metadata field") for n in nvec]
+            names_comma = ",".join([*names, vcol])
+            ### 'va1','val2','val3','v1,v2,v3'
+            values_comma = ",".join([*(_quote_literal(v) for v in vvec), vector])
             q = "insert into " + podstore + " ("
             q += names_comma + "," + textcol + ") values (" + values_comma
-            q += ",'" + text + "')"
+            q += "," + _quote_literal(text) + ")"
             if filecol != "":
                 js = self.run(q, True)
             else:
@@ -334,8 +351,7 @@ class JaguarVectorStore(BasePydanticVectorStore):
         vtype = self._vector_type
         if embedding is None:
             return ([], [], [])
-        str_embeddings = [str(f) for f in embedding]
-        qv_comma = self._sanitize_input(",".join(str_embeddings))
+        qv_comma = _vector_literal(embedding)
         podstore = self._pod + "." + self._store
         q = (
             "select similarity("
@@ -343,24 +359,26 @@ class JaguarVectorStore(BasePydanticVectorStore):
             + ",'"
             + qv_comma
             + "','topk="
-            + str(k)
+            + str(int(k))
             + ",fetch_k="
-            + str(fetch_k)
+            + str(int(fetch_k))
             + ",type="
             + vtype
         )
         q += ",with_score=yes,with_text=yes"
         if args is not None:
-            q += "," + args
+            q += "," + _check_fragment(args, "args", forbid_quotes=True)
 
         if metadata_fields is not None:
-            x = "&".join(metadata_fields)
+            x = "&".join(
+                _check_identifier(m, "metadata field") for m in metadata_fields
+            )
             q += ",metadata=" + x
 
         q += "') from " + podstore
 
         if where is not None:
-            q += " where " + self._sanitize_input(where)
+            q += " where " + _check_fragment(where, "where")
 
         jarr = self.run(q)
 
@@ -421,8 +439,7 @@ class JaguarVectorStore(BasePydanticVectorStore):
         """
         vcol = self._vector_index
         vtype = self._vector_type
-        str_embeddings = [str(f) for f in node.get_embedding()]
-        qv_comma = ",".join(str_embeddings)
+        qv_comma = _vector_literal(node.get_embedding())
         podstore = self._pod + "." + self._store
         q = "select anomalous(" + vcol + ", '" + qv_comma + "', 'type=" + vtype + "')"
         q += " from " + podstore
