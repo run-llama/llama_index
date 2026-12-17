@@ -178,7 +178,7 @@ int main() {
     chunks = code_splitter.split_text(text)
     assert chunks[0].startswith("#include <iostream>")
     assert chunks[1].startswith("int main()")
-    assert chunks[2].startswith("{\n    std::cout")
+    assert chunks[2].lstrip(" ").startswith("{\n    std::cout")
 
 
 @pytest.mark.skipif(SHOULD_SKIP, reason="tree_sitter not installed")
@@ -448,3 +448,30 @@ def test_oversized_leaf_not_dropped_token_mode() -> None:
     assert sum(chunk.count("A") for chunk in chunks) == 800
     assert all(len(tokenizer(chunk)) <= 20 for chunk in chunks)
     assert any("y = 1" in chunk for chunk in chunks)
+
+
+@pytest.mark.skipif(SHOULD_SKIP, reason="tree_sitter not installed")
+def test_indented_chunk_keeps_first_line_indent() -> None:
+    """str.strip() must not dedent only the first line of a chunk."""
+    text = """\
+def foo():
+    x = 1
+    y = 2
+    z = 3
+    return x + y + z
+"""
+    splitter = CodeSplitter(
+        language="python", chunk_lines=2, chunk_lines_overlap=1, max_chars=40
+    )
+    chunks = splitter.split_text(text)
+    body = next(chunk for chunk in chunks if "x = 1" in chunk and "y = 2" in chunk)
+    lines = body.splitlines()
+
+    def _indent(line: str) -> int:
+        return len(line) - len(line.lstrip(" "))
+
+    # Both lines are indented the same amount in the source. strip() used to
+    # remove only the leading whitespace of the whole chunk.
+    assert _indent(lines[0]) == _indent(lines[1]) == 4
+    assert lines[0].lstrip() == "x = 1"
+    assert lines[1].lstrip() == "y = 2"
