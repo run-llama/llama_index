@@ -493,3 +493,34 @@ async def test_chat_methods_with_tool_input() -> None:
         ablocks.extend(r.message.blocks)
     assert len([block for block in ablocks if isinstance(block, TextBlock)]) > 0
     assert len([block for block in ablocks if isinstance(block, ToolCallBlock)]) == 0
+
+
+def test_async_client_follows_event_loop() -> None:
+    import asyncio
+
+    llm = Ollama(model="test")
+
+    async def get_client():
+        first = llm.async_client
+        assert llm.async_client is first
+        return first
+
+    first = asyncio.run(get_client())
+    second = asyncio.run(get_client())
+    # The first client is bound to a closed loop, so a new one is needed.
+    assert first is not second
+
+
+def test_async_client_keeps_user_client() -> None:
+    import asyncio
+
+    from ollama import AsyncClient
+
+    user_client = AsyncClient()
+    llm = Ollama(model="test", async_client=user_client)
+
+    async def get_client():
+        return llm.async_client
+
+    assert asyncio.run(get_client()) is user_client
+    assert asyncio.run(get_client()) is user_client
