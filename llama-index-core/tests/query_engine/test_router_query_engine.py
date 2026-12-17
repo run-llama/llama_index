@@ -112,3 +112,20 @@ async def test_tool_retriever_router_aquery_does_not_block_event_loop():
 
     assert tool_a.query_engine.aquery.call_count == 1
     assert tool_b.query_engine.aquery.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_tool_retriever_router_no_tools(use_async):
+    retriever = MagicMock()
+    retriever.retrieve.return_value = []
+    retriever.aretrieve = AsyncMock(return_value=[])
+    router = ToolRetrieverRouterQueryEngine(
+        retriever=retriever, llm=MockLLM(), summarizer=_MockSummarizer()
+    )
+
+    with pytest.raises(ValueError, match="No query engine tools retrieved"):
+        if use_async:
+            await router.aquery("unmatched")
+        else:
+            router.query("unmatched")

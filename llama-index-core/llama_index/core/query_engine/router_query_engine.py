@@ -351,6 +351,8 @@ class ToolRetrieverRouterQueryEngine(BaseQueryEngine):
             CBEventType.QUERY, payload={EventPayload.QUERY_STR: query_bundle.query_str}
         ) as query_event:
             query_engine_tools = self._retriever.retrieve(query_bundle)
+            if not query_engine_tools:
+                raise ValueError("No query engine tools retrieved.")
             responses = []
             for query_engine_tool in query_engine_tools:
                 query_engine = query_engine_tool.query_engine
@@ -376,6 +378,8 @@ class ToolRetrieverRouterQueryEngine(BaseQueryEngine):
             CBEventType.QUERY, payload={EventPayload.QUERY_STR: query_bundle.query_str}
         ) as query_event:
             query_engine_tools = self._retriever.retrieve(query_bundle)
+            if not query_engine_tools:
+                raise ValueError("No query engine tools retrieved.")
             tasks = []
             for query_engine_tool in query_engine_tools:
                 query_engine = query_engine_tool.query_engine
