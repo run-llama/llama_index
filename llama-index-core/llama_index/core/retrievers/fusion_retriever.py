@@ -86,7 +86,7 @@ class QueryFusionRetriever(BaseRetriever):
             query=original_query,
         )
         response = await self._llm.acomplete(prompt_str)
-        queries = response.text.strip("`").split("\n")
+        queries = response.text.strip().strip("`").split("\n")
         queries = [q.strip() for q in queries if q.strip()]
         if self._verbose:
             queries_str = "\n".join(queries)
@@ -101,7 +101,7 @@ class QueryFusionRetriever(BaseRetriever):
         response = self._llm.complete(prompt_str)
 
         # Strip code block and assume LLM properly put each query on a newline
-        queries = response.text.strip("`").split("\n")
+        queries = response.text.strip().strip("`").split("\n")
         queries = [q.strip() for q in queries if q.strip()]
         if self._verbose:
             queries_str = "\n".join(queries)

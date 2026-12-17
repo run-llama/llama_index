@@ -33,3 +33,21 @@ async def test_aretrieve_uses_async_query_generation():
     await retriever.aretrieve("test query")
 
     assert async_called
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_query_fences_with_outer_whitespace(use_async):
+    retriever = QueryFusionRetriever(
+        retrievers=[MockRetriever()],
+        llm=MockLLM(),
+        query_gen_prompt="{query}",
+        num_queries=3,
+    )
+    response = " \n```\nfirst\nsecond\n```\n"
+    if use_async:
+        queries = await retriever._aget_queries(response)
+    else:
+        queries = retriever._get_queries(response)
+
+    assert [q.query_str for q in queries] == ["first", "second"]
