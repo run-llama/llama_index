@@ -54,7 +54,7 @@ class SemanticScholarReader(BaseReader):
             )
         }
         # Making a GET request
-        response = requests.get(url, headers=headers, stream=True)
+        response = requests.get(url, headers=headers, stream=True, timeout=(10, 120))
         content_type = response.headers["Content-Type"]
 
         # As long as the content-type is application/pdf, this will download the file

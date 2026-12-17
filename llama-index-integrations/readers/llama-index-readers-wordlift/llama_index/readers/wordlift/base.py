@@ -233,7 +233,7 @@ def is_valid_html(content: str) -> bool:
 
     if is_url(content):
         try:
-            response = requests.get(content)
+            response = requests.get(content, timeout=(10, 120))
             if response.status_code == 200:
                 html_content = response.text
                 return (
@@ -274,7 +274,7 @@ def clean_html(text: str) -> str:
     if isinstance(text, str):
         try:
             if is_url(text):
-                response = requests.get(text)
+                response = requests.get(text, timeout=(10, 120))
                 if response.status_code == 200:
                     html_content = response.text
                     soup = BeautifulSoup(html_content, "lxml")

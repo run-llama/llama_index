@@ -84,7 +84,7 @@ class LegacyOfficeReader(BaseReader):
 
         # Check if Tika server is already running
         try:
-            response = requests.get("http://localhost:9998/version")
+            response = requests.get("http://localhost:9998/version", timeout=(10, 120))
             if response.status_code == 200:
                 logger.info("Using existing Tika server on port 9998")
                 os.environ["TIKA_SERVER_ENDPOINT"] = "http://localhost:9998"

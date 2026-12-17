@@ -411,7 +411,7 @@ class SharePointReader(
 
         """
         file_download_url = item["@microsoft.graph.downloadUrl"]
-        response = requests.get(file_download_url)
+        response = requests.get(file_download_url, timeout=(10, 120))
 
         if response.status_code != 200:
             json_response = response.json()

@@ -104,7 +104,7 @@ class OlostepWebReader(BasePydanticReader):
         }
         data.update(combined_params)
 
-        response = requests.post(api_url, headers=headers, json=data)
+        response = requests.post(api_url, headers=headers, json=data, timeout=(10, 120))
         response.raise_for_status()
 
         result = response.json().get("result", {})
@@ -142,7 +142,7 @@ class OlostepWebReader(BasePydanticReader):
         combined_params = {**(self.params or {}), **(params or {})}
         data.update(combined_params)
 
-        response = requests.post(api_url, headers=headers, json=data)
+        response = requests.post(api_url, headers=headers, json=data, timeout=(10, 120))
         response.raise_for_status()
 
         result = response.json().get("result", {})

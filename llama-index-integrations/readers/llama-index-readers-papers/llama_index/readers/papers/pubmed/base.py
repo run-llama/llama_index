@@ -135,7 +135,7 @@ class PubmedReader(BaseReader):
                 url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?id={_id}&db=pmc"
                 print(url)
                 try:
-                    resp = requests.get(url)
+                    resp = requests.get(url, timeout=(10, 120))
                     info = safe_xml.fromstring(resp.content)
 
                     raw_text = ""
