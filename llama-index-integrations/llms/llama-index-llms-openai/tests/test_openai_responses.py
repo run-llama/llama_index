@@ -1,7 +1,8 @@
+import base64
 import os
 import httpx
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from pathlib import Path
 from typing import List
@@ -10,6 +11,7 @@ from llama_index.core.base.llms.types import (
     MessageRole,
     TextBlock,
     DocumentBlock,
+    ImageBlock,
     ChatResponse,
     ThinkingBlock,
     ToolCallBlock,
@@ -21,6 +23,7 @@ from llama_index.core.tools import FunctionTool
 from llama_index.core.prompts import PromptTemplate
 from openai.types.responses.response_reasoning_item import Content, Summary
 from openai.types.responses import (
+    ResponseCompletedEvent,
     ResponseOutputMessage,
     ResponseTextDeltaEvent,
     ResponseFunctionCallArgumentsDeltaEvent,
@@ -31,6 +34,7 @@ from openai.types.responses import (
     ResponseOutputText,
     ResponseOutputItemDoneEvent,
 )
+from openai.types.responses.response_output_item import ImageGenerationCall
 from pydantic import BaseModel, Field
 
 # Skip markers for tests requiring API keys
@@ -164,6 +168,81 @@ def test_parse_response_output():
     assert len(chat_response.message.blocks) == 1
     assert isinstance(chat_response.message.blocks[0], TextBlock)
     assert chat_response.message.blocks[0].text == "Hello world"
+
+
+def _output_message(item_id: str, text: str) -> ResponseOutputMessage:
+    return ResponseOutputMessage(
+        type="message",
+        content=[ResponseOutputText(annotations=[], text=text, type="output_text")],
+        role="assistant",
+        id=item_id,
+        status="completed",
+    )
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [["Let me check.", "It is sunny."], ["One.", "Two.", "Three."]],
+)
+def test_parse_response_output_multiple_messages_not_duplicated(texts: List[str]):
+    """A commentary preamble plus a final answer: each text appears once."""
+    output = [_output_message(str(i), text) for i, text in enumerate(texts)]
+    result = OpenAIResponses._parse_response_output(output)
+    assert [b.text for b in result.message.blocks if isinstance(b, TextBlock)] == texts
+
+
+def test_parse_response_output_image_and_messages_not_duplicated():
+    image = ImageGenerationCall(
+        id="ig_1",
+        type="image_generation_call",
+        status="completed",
+        result=base64.b64encode(b"fake-image").decode(),
+    )
+    output = [image, _output_message("1", "Here it is."), _output_message("2", "Done.")]
+    blocks = OpenAIResponses._parse_response_output(output).message.blocks
+    assert [type(b) for b in blocks] == [ImageBlock, TextBlock, TextBlock]
+    assert [b.text for b in blocks if isinstance(b, TextBlock)] == [
+        "Here it is.",
+        "Done.",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_chat_and_achat_multiple_messages_not_duplicated():
+    response = MagicMock()
+    response.output = [
+        _output_message("1", "Let me check."),
+        _output_message("2", "It is sunny."),
+    ]
+    llm = OpenAIResponses(model="gpt-4o-mini", api_key="test-key")
+    llm._client = MagicMock()
+    llm._client.responses.create.return_value = response
+    llm._aclient = MagicMock()
+    llm._aclient.responses.create = AsyncMock(return_value=response)
+    messages = [ChatMessage(role=MessageRole.USER, content="Weather?")]
+
+    assert llm.chat(messages).message.content == "Let me check.\nIt is sunny."
+    assert (await llm.achat(messages)).message.content == "Let me check.\nIt is sunny."
+
+
+def test_process_response_event_completed_multiple_messages_not_duplicated():
+    """The final streamed chunk takes its blocks from the completed response."""
+    event = ResponseCompletedEvent.model_construct(
+        response=MagicMock(
+            output=[_output_message("1", "A."), _output_message("2", "B.")],
+            usage=None,
+        ),
+        sequence_number=1,
+        type="response.completed",
+    )
+    blocks, *_ = OpenAIResponses.process_response_event(
+        event=event,
+        built_in_tool_calls=[],
+        additional_kwargs={},
+        current_tool_call=None,
+        track_previous_responses=False,
+    )
+    assert [b.text for b in blocks if isinstance(b, TextBlock)] == ["A.", "B."]
 
 
 def test_process_response_event():
