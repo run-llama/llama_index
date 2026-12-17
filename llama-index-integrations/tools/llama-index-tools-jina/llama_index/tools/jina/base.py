@@ -29,7 +29,7 @@ class JinaToolSpec(BaseToolSpec):
             "Accept": "application/json",
         }
         url = str(URL(JINA_SEARCH_URL_ENDPOINT + params.get("query")))
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=headers, timeout=(10, 120))
         response.raise_for_status()
         return response.json()
 

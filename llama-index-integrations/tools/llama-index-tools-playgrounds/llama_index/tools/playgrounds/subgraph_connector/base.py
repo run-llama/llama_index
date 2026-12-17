@@ -66,7 +66,9 @@ class PlaygroundsSubgraphConnectorToolSpec(GraphQLToolSpec):
             payload["operationName"] = operation_name
 
         try:
-            response = requests.post(self.url, headers=self.headers, json=payload)
+            response = requests.post(
+                self.url, headers=self.headers, json=payload, timeout=(10, 120)
+            )
 
             # Check if the request was successful
             response.raise_for_status()

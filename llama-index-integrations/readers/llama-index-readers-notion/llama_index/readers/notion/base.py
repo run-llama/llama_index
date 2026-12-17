@@ -113,7 +113,9 @@ class NotionPageReader(BasePydanticReader):
 
         for attempt in range(max_retries):
             try:
-                response = requests.request(method, url, headers=headers, json=json)
+                response = requests.request(
+                    method, url, headers=headers, json=json, timeout=(10, 120)
+                )
                 response.raise_for_status()
                 return response
             except requests.exceptions.HTTPError:

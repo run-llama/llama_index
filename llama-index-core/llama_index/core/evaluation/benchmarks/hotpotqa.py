@@ -35,7 +35,7 @@ class HotpotQAEvaluator:
             url = DEV_DISTRACTOR_URL
             try:
                 os.makedirs(dataset_full_path, exist_ok=True)
-                response = requests.get(url, stream=True)
+                response = requests.get(url, stream=True, timeout=(10, 120))
 
                 # Define the size of each chunk
                 chunk_size = 1024

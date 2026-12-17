@@ -36,6 +36,7 @@ class TestGitbookClient(unittest.TestCase):
         mock_get.assert_called_once_with(
             f"{self.client.base_url}/spaces/{self.space_id}",
             headers=self.client.headers,
+            timeout=(10, 120),
         )
         self.assertEqual(response["title"], mock_data["title"])
         self.assertEqual(response["id"], mock_data["id"])
@@ -85,6 +86,7 @@ class TestGitbookClient(unittest.TestCase):
         mock_get.assert_called_once_with(
             f"{self.client.base_url}/spaces/{self.space_id}/content/page/{self.page_id}?format=markdown",
             headers=self.client.headers,
+            timeout=(10, 120),
         )
         self.assertEqual(content, mock_data["markdown"])
 

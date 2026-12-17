@@ -138,6 +138,8 @@ class GoogleMapsTextSearchReader(BaseReader):
                 "pageToken": next_page_token,
             }
         )
-        response = requests.post(SEARCH_TEXT_BASE_URL, headers=headers, data=payload)
+        response = requests.post(
+            SEARCH_TEXT_BASE_URL, headers=headers, data=payload, timeout=(10, 120)
+        )
         response.raise_for_status()
         return response.json()

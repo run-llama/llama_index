@@ -47,9 +47,13 @@ class OssPreSignedUrlParameter(UploadFileParameter, DictToObject):
         logger.info(f"Start upload {file_name}.")
         try:
             if self.method == "PUT":
-                response = requests.put(self.url, data=file, headers=self.headers)
+                response = requests.put(
+                    self.url, data=file, headers=self.headers, timeout=(10, 120)
+                )
             elif self.method == "POST":
-                response = requests.post(self.url, data=file, headers=self.headers)
+                response = requests.post(
+                    self.url, data=file, headers=self.headers, timeout=(10, 120)
+                )
             else:
                 raise Exception(f"Upload {file_name} unsupported method: {self.method}")
             if response.status_code != 200:

@@ -16,7 +16,9 @@ def test_load_data_uses_memo_all_endpoint_by_default():
         docs = MemosReader("https://example.com/").load_data()
 
         assert docs == []
-        mock_get.assert_called_once_with("https://example.com/api/memo/all", {})
+        mock_get.assert_called_once_with(
+            "https://example.com/api/memo/all", {}, timeout=(10, 120)
+        )
 
 
 def test_load_data_sets_string_id_metadata_key():
@@ -42,5 +44,5 @@ def test_load_data_sets_string_id_metadata_key():
         assert docs[0].metadata["creator"] == "me"
         assert docs[0].metadata["resource_list"] == []
         mock_get.assert_called_once_with(
-            "https://example.com/api/memo", {"creator": "me"}
+            "https://example.com/api/memo", {"creator": "me"}, timeout=(10, 120)
         )

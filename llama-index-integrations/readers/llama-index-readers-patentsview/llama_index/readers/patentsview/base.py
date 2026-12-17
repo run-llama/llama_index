@@ -62,12 +62,16 @@ class PatentsviewReader(BaseReader):
 
         self.json["q"]["patent_id"] = patent_number
 
-        response = requests.post(BASE_URL, json=self.json, headers=self.headers)
+        response = requests.post(
+            BASE_URL, json=self.json, headers=self.headers, timeout=(10, 120)
+        )
         if response.status_code == 429:
             wait = int(response.headers.get("Retry-After", 60))
             logging.info(f"Throttled. Retrying in {wait}s...")
             time.sleep(wait)
-            response = requests.post(BASE_URL, json=self.json, headers=self.headers)
+            response = requests.post(
+                BASE_URL, json=self.json, headers=self.headers, timeout=(10, 120)
+            )
 
         if response.status_code == 200:
             data = response.json()

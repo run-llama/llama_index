@@ -77,7 +77,13 @@ class QuipReader(BasePydanticReader):
 
         for attempt in range(max_retries):
             try:
-                response = requests.request(method, url, headers=headers, json=json)
+                response = requests.request(
+                    method,
+                    url,
+                    headers=headers,
+                    json=json,
+                    timeout=self.request_timeout,
+                )
                 response.raise_for_status()
                 return response.json()
             except requests.exceptions.HTTPError:

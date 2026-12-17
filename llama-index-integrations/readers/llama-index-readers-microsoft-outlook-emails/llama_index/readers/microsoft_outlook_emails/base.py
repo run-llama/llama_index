@@ -65,7 +65,7 @@ class OutlookEmailReader(BasePydanticReader):
             "client_secret": self.client_secret,
             "resource": "https://graph.microsoft.com/",
         }
-        response = requests.post(token_url, data=payload)
+        response = requests.post(token_url, data=payload, timeout=(10, 120))
         response.raise_for_status()
         return response.json().get("access_token")
 
@@ -73,7 +73,9 @@ class OutlookEmailReader(BasePydanticReader):
         """Fetches emails from the specified folder."""
         self._ensure_token()
         url = f"https://graph.microsoft.com/v1.0/users/{self.user_email}/mailFolders/{self.folder}/messages?$top={self.num_mails}"
-        response = requests.get(url, headers=self._authorization_headers)
+        response = requests.get(
+            url, headers=self._authorization_headers, timeout=(10, 120)
+        )
         response.raise_for_status()
         return response.json().get("value", [])
 
