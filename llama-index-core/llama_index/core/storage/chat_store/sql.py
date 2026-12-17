@@ -274,16 +274,13 @@ class SQLAlchemyChatStore(AsyncDBChatStore):
         messages: List[ChatMessage],
         status: MessageStatus = MessageStatus.ACTIVE,
     ) -> None:
-        """Set all messages for a key (replacing existing ones) with the specified status (async)."""
+        """Atomically replace all messages for a key with the specified status (async)."""
         session_factory, table = await self._initialize()
 
-        # First delete all existing messages
-        await self.delete_messages(key)
-
-        # Then add new messages
-        current_time = time.time_ns()
-
         async with session_factory() as session:
+            await session.execute(delete(table).where(table.c.key == key))
+
+            current_time = time.time_ns()
             for i, message in enumerate(messages):
                 await session.execute(
                     insert(table).values(
