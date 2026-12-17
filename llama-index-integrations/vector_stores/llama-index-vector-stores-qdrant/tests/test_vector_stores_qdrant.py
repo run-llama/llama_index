@@ -1,5 +1,6 @@
 import pytest
 import os
+from typing import List, Set
 import requests
 import httpx
 
@@ -14,6 +15,7 @@ from unittest.mock import MagicMock, patch
 from llama_index.core.vector_stores.types import BasePydanticVectorStore
 from llama_index.vector_stores.qdrant import QdrantVectorStore
 from llama_index.core.schema import TextNode
+from llama_index.core.vector_stores import SimpleVectorStore
 from llama_index.core.vector_stores.types import (
     VectorStoreQuery,
     VectorStoreQueryMode,
@@ -249,6 +251,108 @@ def test_filters_with_types(vector_store: QdrantVectorStore) -> None:
         )
     )
     assert len(results) == 1
+
+
+# Nodes for the NE / NIN tests: a set key, the other value, a missing key and
+# an explicit None. The core metadata filter reads a missing key as None.
+_TENANT_NODES = {
+    "A0": ("aaaaaaaa-0000-0000-0000-000000000000", {"tenant": "A"}),
+    "B0": ("bbbbbbbb-0000-0000-0000-000000000000", {"tenant": "B"}),
+    "missing": ("cccccccc-0000-0000-0000-000000000000", {}),
+    "none": ("dddddddd-0000-0000-0000-000000000000", {"tenant": None}),
+}
+
+
+def _tenant_nodes() -> List[TextNode]:
+    return [
+        TextNode(text=name, id_=node_id, embedding=[1.0, 0.0], metadata=metadata)
+        for name, (node_id, metadata) in _TENANT_NODES.items()
+    ]
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        (
+            MetadataFilters(
+                filters=[
+                    MetadataFilter(key="tenant", value="B", operator=FilterOperator.NE)
+                ]
+            ),
+            {"A0", "missing", "none"},
+        ),
+        (
+            MetadataFilters(
+                filters=[
+                    MetadataFilter(
+                        key="tenant", value=["B"], operator=FilterOperator.NIN
+                    )
+                ]
+            ),
+            {"A0", "missing", "none"},
+        ),
+        (
+            MetadataFilters(
+                filters=[
+                    MetadataFilter(
+                        key="tenant", value=["A", "B"], operator=FilterOperator.NIN
+                    )
+                ]
+            ),
+            {"missing", "none"},
+        ),
+        (
+            MetadataFilters(
+                filters=[
+                    MetadataFilter(key="tenant", value="B", operator=FilterOperator.EQ)
+                ]
+            ),
+            {"B0"},
+        ),
+        (
+            MetadataFilters(
+                filters=[
+                    MetadataFilter(key="tenant", value="A", operator=FilterOperator.NE),
+                    MetadataFilter(key="tenant", value="B", operator=FilterOperator.NE),
+                ],
+                condition=FilterCondition.AND,
+            ),
+            {"missing", "none"},
+        ),
+        (
+            MetadataFilters(
+                filters=[
+                    MetadataFilter(key="tenant", value="B", operator=FilterOperator.NE)
+                ],
+                condition=FilterCondition.NOT,
+            ),
+            {"B0"},
+        ),
+    ],
+)
+def test_ne_nin_match_missing_and_null_keys(
+    filters: MetadataFilters, expected: Set[str]
+) -> None:
+    """NE / NIN must match missing and null keys, like the core filter (#24865)."""
+    names_by_id = {node_id: name for name, (node_id, _) in _TENANT_NODES.items()}
+
+    qdrant_store = QdrantVectorStore("test_ne_nin", client=QdrantClient(":memory:"))
+    qdrant_store.add(_tenant_nodes())
+    qdrant_names = {
+        names_by_id[node.node_id] for node in qdrant_store.get_nodes(filters=filters)
+    }
+
+    simple_store = SimpleVectorStore()
+    simple_store.add(_tenant_nodes())
+    simple_result = simple_store.query(
+        VectorStoreQuery(
+            query_embedding=[1.0, 0.0], similarity_top_k=10, filters=filters
+        )
+    )
+    simple_names = {names_by_id[node_id] for node_id in simple_result.ids or []}
+
+    assert simple_names == expected
+    assert qdrant_names == expected
 
 
 def test_hybrid_vector_store_query(
