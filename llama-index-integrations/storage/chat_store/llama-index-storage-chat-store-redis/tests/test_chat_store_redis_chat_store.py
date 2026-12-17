@@ -1,4 +1,5 @@
 from typing import Generator
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from llama_index.core.base.llms.types import ChatMessage, MessageRole
@@ -272,3 +273,23 @@ def test_get_keys(redis_chat_store: RedisChatStore):
 
     assert len(keys) == 1
     assert keys[0] == REDIS_KEY
+
+
+@pytest.mark.parametrize(
+    ("raw_keys", "expected"),
+    [
+        ([], []),
+        ([b"session", "会话".encode("utf-8")], ["session", "会话"]),
+        (["session", "会话"], ["session", "会话"]),
+    ],
+)
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.asyncio
+async def test_get_keys_response_types(raw_keys, expected, asynchronous):
+    client = MagicMock()
+    client.keys.return_value = raw_keys
+    store = RedisChatStore(redis_client=client, aredis_client=AsyncMock())
+
+    keys = await store.aget_keys() if asynchronous else store.get_keys()
+
+    assert keys == expected
