@@ -113,6 +113,20 @@ class GoogleSheetsReader(BasePydanticReader):
         quoted = "'" + title.replace("'", "''") + "'"
         return f"{quoted}!R1C1:R{rows}C{cols}"
 
+    @staticmethod
+    def _grid_sheets(spreadsheet_data: dict) -> List[dict]:
+        """
+        The properties of each sheet that has cells.
+
+        A sheet that holds only a chart or an image has no ``gridProperties``, and the Sheets
+        API answers a range on it with a 400, so it is left out.
+        """
+        return [
+            sheet.get("properties")
+            for sheet in spreadsheet_data.get("sheets")
+            if "gridProperties" in sheet.get("properties")
+        ]
+
     def _load_sheet(self, spreadsheet_id: str) -> str:
         """
         Load a sheet from Google Sheets.
@@ -129,11 +143,9 @@ class GoogleSheetsReader(BasePydanticReader):
         spreadsheet_data = (
             sheets_service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
         )
-        sheets = spreadsheet_data.get("sheets")
         sheet_text = ""
 
-        for sheet in sheets:
-            properties = sheet.get("properties")
+        for properties in self._grid_sheets(spreadsheet_data):
             title = properties.get("title")
             sheet_text += title + "\n"
             grid_props = properties.get("gridProperties")
@@ -167,10 +179,8 @@ class GoogleSheetsReader(BasePydanticReader):
         sheets_service = discovery.build("sheets", "v4", credentials=credentials)
         sheet = sheets_service.spreadsheets()
         spreadsheet_data = sheet.get(spreadsheetId=spreadsheet_id).execute()
-        sheets = spreadsheet_data.get("sheets")
         dataframes = []
-        for sheet in sheets:
-            properties = sheet.get("properties")
+        for properties in self._grid_sheets(spreadsheet_data):
             title = properties.get("title")
             grid_props = properties.get("gridProperties")
             rows = grid_props.get("rowCount")

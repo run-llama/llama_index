@@ -6,24 +6,34 @@ import pytest
 from llama_index.readers.google import GoogleSheetsReader
 
 
+def _properties(title, rows=None, cols=None):
+    """
+    One sheet's ``properties`` as ``spreadsheets().get`` answers them, less ``sheetId`` and
+    ``index``.
+
+    A sheet given no size holds only a chart: its ``sheetType`` is ``OBJECT`` and it has no
+    ``gridProperties``.
+    """
+    if rows is None:
+        return {"title": title, "sheetType": "OBJECT"}
+    return {
+        "title": title,
+        "sheetType": "GRID",
+        "gridProperties": {"rowCount": rows, "columnCount": cols},
+    }
+
+
 def _service(sheets, values_by_range):
     """
     A ``discovery.build`` stand-in.
 
-    ``spreadsheets().get`` answers ``sheets``, and ``values().get`` answers by the ``range`` it
-    is asked for, recording every range sent.
+    ``spreadsheets().get`` answers one sheet per tuple in ``sheets``, each tuple the arguments
+    of ``_properties``, and ``values().get`` answers by the ``range`` it is asked for, recording
+    every range sent.
     """
     service = MagicMock()
     service.spreadsheets().get().execute.return_value = {
-        "sheets": [
-            {
-                "properties": {
-                    "title": t,
-                    "gridProperties": {"rowCount": r, "columnCount": c},
-                }
-            }
-            for t, r, c in sheets
-        ]
+        "sheets": [{"properties": _properties(*s)} for s in sheets]
     }
     sent = []
 
@@ -107,3 +117,24 @@ def test_load_data_in_pandas_sends_the_same_ranges(reader):
     assert [f.shape for f in frames] == [(2, 2), (0, 1)]
     assert list(frames[0].columns) == ["month", "revenue"]
     assert isinstance(frames[1], pd.DataFrame)
+
+
+def test_a_chart_sheet_is_left_out(reader):
+    service, sent = _service(
+        [("Revenue", 2, 2), ("Chart1",), ("Notes", 1, 1)],
+        {
+            "'Revenue'!R1C1:R2C2": [["month", "revenue"], ["Jan", "120000"]],
+            "'Notes'!R1C1:R1C1": [["Q1 closes 2026-03-31"]],
+        },
+    )
+    with patch(
+        "llama_index.readers.google.sheets.base.discovery.build", return_value=service
+    ):
+        docs = reader.load_data(spreadsheet_ids=["sheet-id"])
+        frames = reader.load_data_in_pandas(spreadsheet_ids=["sheet-id"])
+
+    assert sent == ["'Revenue'!R1C1:R2C2", "'Notes'!R1C1:R1C1"] * 2
+    assert docs[0].text == (
+        "Revenue\nmonth\trevenue\nJan\t120000\nNotes\nQ1 closes 2026-03-31\n"
+    )
+    assert [f.shape for f in frames] == [(1, 2), (0, 1)]
