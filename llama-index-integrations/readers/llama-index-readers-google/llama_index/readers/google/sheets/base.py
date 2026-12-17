@@ -100,6 +100,33 @@ class GoogleSheetsReader(BasePydanticReader):
             results.extend(dataframes)
         return results
 
+    @staticmethod
+    def _sheet_range(title: str, rows: int, cols: int) -> str:
+        """
+        The whole grid of one sheet, addressed by title.
+
+        The title is quoted, since one with a space or one that reads as a cell reference
+        (``A1``) is only a sheet name inside quotes; an apostrophe in it doubles. Without a
+        title the Sheets API reads the range against the first sheet, whichever sheet was asked
+        for.
+        """
+        quoted = "'" + title.replace("'", "''") + "'"
+        return f"{quoted}!R1C1:R{rows}C{cols}"
+
+    @staticmethod
+    def _grid_sheets(spreadsheet_data: dict) -> List[dict]:
+        """
+        The properties of each sheet that has cells.
+
+        A sheet that holds only a chart or an image has no ``gridProperties``, and the Sheets
+        API answers a range on it with a 400, so it is left out.
+        """
+        return [
+            sheet.get("properties")
+            for sheet in spreadsheet_data.get("sheets")
+            if "gridProperties" in sheet.get("properties")
+        ]
+
     def _load_sheet(self, spreadsheet_id: str) -> str:
         """
         Load a sheet from Google Sheets.
@@ -116,17 +143,15 @@ class GoogleSheetsReader(BasePydanticReader):
         spreadsheet_data = (
             sheets_service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
         )
-        sheets = spreadsheet_data.get("sheets")
         sheet_text = ""
 
-        for sheet in sheets:
-            properties = sheet.get("properties")
+        for properties in self._grid_sheets(spreadsheet_data):
             title = properties.get("title")
             sheet_text += title + "\n"
             grid_props = properties.get("gridProperties")
             rows = grid_props.get("rowCount")
             cols = grid_props.get("columnCount")
-            range_pattern = f"R1C1:R{rows}C{cols}"
+            range_pattern = self._sheet_range(title, rows, cols)
             response = (
                 sheets_service.spreadsheets()
                 .values()
@@ -154,15 +179,13 @@ class GoogleSheetsReader(BasePydanticReader):
         sheets_service = discovery.build("sheets", "v4", credentials=credentials)
         sheet = sheets_service.spreadsheets()
         spreadsheet_data = sheet.get(spreadsheetId=spreadsheet_id).execute()
-        sheets = spreadsheet_data.get("sheets")
         dataframes = []
-        for sheet in sheets:
-            properties = sheet.get("properties")
+        for properties in self._grid_sheets(spreadsheet_data):
             title = properties.get("title")
             grid_props = properties.get("gridProperties")
             rows = grid_props.get("rowCount")
             cols = grid_props.get("columnCount")
-            range_pattern = f"{title}!R1C1:R{rows}C{cols}"
+            range_pattern = self._sheet_range(title, rows, cols)
             response = (
                 sheets_service.spreadsheets()
                 .values()
