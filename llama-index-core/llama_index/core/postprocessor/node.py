@@ -91,7 +91,15 @@ class SimilarityPostprocessor(BaseNodePostprocessor):
                 similarity = node.score
                 if similarity is None:
                     should_use_node = False
-                elif cast(float, similarity) < cast(float, self.similarity_cutoff):
+                elif not (
+                    cast(float, similarity) >= cast(float, self.similarity_cutoff)
+                ):
+                    # Written as `not (score >= cutoff)` rather than
+                    # `score < cutoff` so that a NaN score is filtered out:
+                    # every comparison with NaN is False, so `nan < cutoff`
+                    # would let a NaN-scored node pass any cutoff, while
+                    # `not (nan >= cutoff)` correctly drops it, consistent
+                    # with how a None score is handled above.
                     should_use_node = False
 
             if should_use_node:
