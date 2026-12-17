@@ -75,16 +75,21 @@ def stream_completion_response_to_chat_response(
     """Convert a stream completion response to a stream chat response."""
 
     def gen() -> ChatResponseGen:
-        for response in completion_response_gen:
-            yield ChatResponse(
-                message=ChatMessage(
-                    role=MessageRole.ASSISTANT,
-                    content=response.text,
-                    additional_kwargs=response.additional_kwargs,
-                ),
-                delta=response.delta,
-                raw=response.raw,
-            )
+        try:
+            for response in completion_response_gen:
+                yield ChatResponse(
+                    message=ChatMessage(
+                        role=MessageRole.ASSISTANT,
+                        content=response.text,
+                        additional_kwargs=response.additional_kwargs,
+                    ),
+                    delta=response.delta,
+                    raw=response.raw,
+                )
+        finally:
+            close = getattr(completion_response_gen, "close", None)
+            if close is not None:
+                close()
 
     return gen()
 
@@ -95,16 +100,21 @@ def astream_completion_response_to_chat_response(
     """Convert an async stream completion to an async stream chat response."""
 
     async def gen() -> ChatResponseAsyncGen:
-        async for response in completion_response_gen:
-            yield ChatResponse(
-                message=ChatMessage(
-                    role=MessageRole.ASSISTANT,
-                    content=response.text,
-                    additional_kwargs=response.additional_kwargs,
-                ),
-                delta=response.delta,
-                raw=response.raw,
-            )
+        try:
+            async for response in completion_response_gen:
+                yield ChatResponse(
+                    message=ChatMessage(
+                        role=MessageRole.ASSISTANT,
+                        content=response.text,
+                        additional_kwargs=response.additional_kwargs,
+                    ),
+                    delta=response.delta,
+                    raw=response.raw,
+                )
+        finally:
+            close = getattr(completion_response_gen, "aclose", None)
+            if close is not None:
+                await close()
 
     return gen()
 
@@ -129,16 +139,21 @@ def stream_chat_response_to_completion_response(
     """Convert a stream chat response to a completion response."""
 
     def gen() -> CompletionResponseGen:
-        for response in chat_response_gen:
-            additional_kwargs = response.message.additional_kwargs
-            additional_kwargs.update(response.additional_kwargs)
+        try:
+            for response in chat_response_gen:
+                additional_kwargs = response.message.additional_kwargs
+                additional_kwargs.update(response.additional_kwargs)
 
-            yield CompletionResponse(
-                text=response.message.content or "",
-                additional_kwargs=additional_kwargs,
-                delta=response.delta,
-                raw=response.raw,
-            )
+                yield CompletionResponse(
+                    text=response.message.content or "",
+                    additional_kwargs=additional_kwargs,
+                    delta=response.delta,
+                    raw=response.raw,
+                )
+        finally:
+            close = getattr(chat_response_gen, "close", None)
+            if close is not None:
+                close()
 
     return gen()
 
@@ -274,16 +289,21 @@ def async_stream_completion_response_to_chat_response(
     """Convert a stream completion response to a stream chat response."""
 
     async def gen() -> ChatResponseAsyncGen:
-        async for response in completion_response_gen:
-            yield ChatResponse(
-                message=ChatMessage(
-                    role=MessageRole.ASSISTANT,
-                    content=response.text,
-                    additional_kwargs=response.additional_kwargs,
-                ),
-                delta=response.delta,
-                raw=response.raw,
-            )
+        try:
+            async for response in completion_response_gen:
+                yield ChatResponse(
+                    message=ChatMessage(
+                        role=MessageRole.ASSISTANT,
+                        content=response.text,
+                        additional_kwargs=response.additional_kwargs,
+                    ),
+                    delta=response.delta,
+                    raw=response.raw,
+                )
+        finally:
+            close = getattr(completion_response_gen, "aclose", None)
+            if close is not None:
+                await close()
 
     return gen()
 
@@ -294,16 +314,21 @@ def astream_chat_response_to_completion_response(
     """Convert a stream chat response to a completion response."""
 
     async def gen() -> CompletionResponseAsyncGen:
-        async for response in chat_response_gen:
-            additional_kwargs = response.message.additional_kwargs
-            additional_kwargs.update(response.additional_kwargs)
+        try:
+            async for response in chat_response_gen:
+                additional_kwargs = response.message.additional_kwargs
+                additional_kwargs.update(response.additional_kwargs)
 
-            yield CompletionResponse(
-                text=response.message.content or "",
-                additional_kwargs=additional_kwargs,
-                delta=response.delta,
-                raw=response.raw,
-            )
+                yield CompletionResponse(
+                    text=response.message.content or "",
+                    additional_kwargs=additional_kwargs,
+                    delta=response.delta,
+                    raw=response.raw,
+                )
+        finally:
+            close = getattr(chat_response_gen, "aclose", None)
+            if close is not None:
+                await close()
 
     return gen()
 
