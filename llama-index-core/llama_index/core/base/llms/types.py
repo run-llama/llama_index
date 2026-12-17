@@ -761,7 +761,12 @@ class DocumentBlock(BaseContentBlock):
             return self.document_mimetype
 
         if self.data:
-            guess = filetype.guess(self.data)
+            data = (
+                resolve_binary(self.data).read()
+                if isinstance(self.data, bytes)
+                else self.data
+            )
+            guess = filetype.guess(data)
             return str(guess.mime) if guess else None
 
         suffix = self.guess_format()
