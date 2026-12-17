@@ -454,7 +454,7 @@ class Anthropic(FunctionCallingLLM):
         response = self._client.messages.create(
             messages=anthropic_messages,
             stream=False,
-            system=system_prompt,
+            system=system_prompt or anthropic.omit,
             **all_kwargs,
         )
 
@@ -487,7 +487,10 @@ class Anthropic(FunctionCallingLLM):
         all_kwargs = self._get_all_kwargs(**kwargs)
 
         response = self._client.messages.create(
-            messages=anthropic_messages, system=system_prompt, stream=True, **all_kwargs
+            messages=anthropic_messages,
+            system=system_prompt or anthropic.omit,
+            stream=True,
+            **all_kwargs,
         )
 
         def gen() -> Generator[AnthropicChatResponse, None, None]:
@@ -710,7 +713,7 @@ class Anthropic(FunctionCallingLLM):
 
         response = await self._aclient.messages.create(
             messages=anthropic_messages,
-            system=system_prompt,
+            system=system_prompt or anthropic.omit,
             stream=False,
             **all_kwargs,
         )
@@ -744,7 +747,10 @@ class Anthropic(FunctionCallingLLM):
         all_kwargs = self._get_all_kwargs(**kwargs)
 
         response = await self._aclient.messages.create(
-            messages=anthropic_messages, system=system_prompt, stream=True, **all_kwargs
+            messages=anthropic_messages,
+            system=system_prompt or anthropic.omit,
+            stream=True,
+            **all_kwargs,
         )
 
         async def gen() -> ChatResponseAsyncGen:
@@ -1096,7 +1102,7 @@ class Anthropic(FunctionCallingLLM):
             model=self.model,
             max_tokens=(llm_kwargs or {}).get("max_tokens", 8192),
             output_format=output_cls,
-            system=system,
+            system=system or anthropic.omit,
             betas=["structured-outputs-2025-11-13"],
             **(llm_kwargs or {}),
         )
@@ -1130,7 +1136,7 @@ class Anthropic(FunctionCallingLLM):
             model=self.model,
             max_tokens=(llm_kwargs or {}).get("max_tokens", 8192),
             output_format=output_cls,
-            system=system,
+            system=system or anthropic.omit,
             betas=["structured-outputs-2025-11-13"],
             **(llm_kwargs or {}),
         )
@@ -1166,7 +1172,7 @@ class Anthropic(FunctionCallingLLM):
             model=self.model,
             max_tokens=(llm_kwargs or {}).get("max_tokens", 8192),
             output_format=output_cls,
-            system=system,
+            system=system or anthropic.omit,
             betas=["structured-outputs-2025-11-13"],
             **(llm_kwargs or {}),
         )
@@ -1207,7 +1213,7 @@ class Anthropic(FunctionCallingLLM):
             model=self.model,
             max_tokens=(llm_kwargs or {}).get("max_tokens", 8192),
             output_format=output_cls,
-            system=system,
+            system=system or anthropic.omit,
             betas=["structured-outputs-2025-11-13"],
             **(llm_kwargs or {}),
         )
