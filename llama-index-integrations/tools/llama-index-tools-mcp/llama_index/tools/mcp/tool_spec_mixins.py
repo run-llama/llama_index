@@ -87,7 +87,15 @@ class TypeResolutionMixin:
     ) -> Any:
         """Resolve a basic JSON Schema type."""
         json_type = schema.get("type", "string")
-        json_type = json_type[0] if isinstance(json_type, list) else json_type
+        if isinstance(json_type, list):
+            return Union[
+                tuple(
+                    self._resolve_basic_type({**schema, "type": member}, defs)
+                    for member in json_type
+                )
+            ]
+        if json_type == "null":
+            return type(None)
 
         if self._is_simple_array(schema):
             return self._create_list_type(schema, defs)
