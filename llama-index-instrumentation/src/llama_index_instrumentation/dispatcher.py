@@ -130,9 +130,17 @@ class Dispatcher(BaseModel):
         """Add handler to set of handlers."""
         self.event_handlers += [handler]
 
+    def remove_event_handler(self, handler: BaseEventHandler) -> None:
+        """Remove handler from set of handlers."""
+        self.event_handlers = [h for h in self.event_handlers if h is not handler]
+
     def add_span_handler(self, handler: BaseSpanHandler) -> None:
         """Add handler to set of handlers."""
         self.span_handlers += [handler]
+
+    def remove_span_handler(self, handler: BaseSpanHandler) -> None:
+        """Remove handler from set of handlers."""
+        self.span_handlers = [h for h in self.span_handlers if h is not handler]
 
     def event(self, event: BaseEvent, **kwargs: Any) -> None:
         """Dispatch event to all registered handlers."""
@@ -227,23 +235,17 @@ class Dispatcher(BaseModel):
         **kwargs: Any,
     ) -> None:
         """Send notice to handlers that a span with id_ is being dropped."""
-        c: Optional[Dispatcher] = self
-        while c:
-            for h in c.span_handlers:
-                try:
-                    h.span_drop(
-                        id_=id_,
-                        bound_args=bound_args,
-                        instance=instance,
-                        err=err,
-                        **kwargs,
-                    )
-                except BaseException:
-                    pass
-            if not c.propagate:
-                c = None
-            else:
-                c = c.parent
+        for h in reversed(list(self._walk_span_handlers())):
+            try:
+                h.span_drop(
+                    id_=id_,
+                    bound_args=bound_args,
+                    instance=instance,
+                    err=err,
+                    **kwargs,
+                )
+            except BaseException:
+                pass
 
     def span_exit(
         self,
@@ -254,23 +256,17 @@ class Dispatcher(BaseModel):
         **kwargs: Any,
     ) -> None:
         """Send notice to handlers that a span with id_ is exiting."""
-        c: Optional[Dispatcher] = self
-        while c:
-            for h in c.span_handlers:
-                try:
-                    h.span_exit(
-                        id_=id_,
-                        bound_args=bound_args,
-                        instance=instance,
-                        result=result,
-                        **kwargs,
-                    )
-                except BaseException:
-                    pass
-            if not c.propagate:
-                c = None
-            else:
-                c = c.parent
+        for h in reversed(list(self._walk_span_handlers())):
+            try:
+                h.span_exit(
+                    id_=id_,
+                    bound_args=bound_args,
+                    instance=instance,
+                    result=result,
+                    **kwargs,
+                )
+            except BaseException:
+                pass
 
     def capture_propagation_context(self) -> Dict[str, Any]:
         """
