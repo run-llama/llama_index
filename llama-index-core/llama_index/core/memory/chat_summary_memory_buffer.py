@@ -168,7 +168,10 @@ class ChatSummaryMemoryBuffer(BaseMemory):
         self, input: Optional[str] = None, initial_token_count: int = 0, **kwargs: Any
     ) -> List[ChatMessage]:
         """Get chat history."""
-        chat_history = self.get_all()
+        # Copy before splitting. SimpleChatStore.get_messages returns the
+        # live list, and _split_messages_summary_or_full_text pops from it.
+        # A later summarizer failure would otherwise drop those messages.
+        chat_history = list(self.get_all())
         if len(chat_history) == 0:
             return []
 
