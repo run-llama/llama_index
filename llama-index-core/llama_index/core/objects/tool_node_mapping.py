@@ -22,7 +22,9 @@ def convert_tool_to_node(tool: BaseTool) -> TextNode:
         node_text += f"Tool schema: {tool.metadata.fn_schema.model_json_schema()}\n"
 
     tool_identity = (
-        f"{tool.metadata.name}{tool.metadata.description}{tool.metadata.fn_schema}"
+        tool.metadata.name,
+        tool.metadata.description,
+        str(tool.metadata.fn_schema),
     )
 
     return TextNode(
