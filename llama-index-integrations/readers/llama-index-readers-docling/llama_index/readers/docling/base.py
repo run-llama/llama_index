@@ -1,13 +1,16 @@
 from enum import Enum
 from fsspec import AbstractFileSystem
-from pathlib import Path
+from io import BytesIO
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, Dict, Iterable, Optional, Protocol, runtime_checkable
 import json
 import uuid
 
+from docling.datamodel.base_models import DocumentStream
 from docling.document_converter import DocumentConverter
 from docling_core.types import DoclingDocument as DLDocument
 from llama_index.core.readers.base import BasePydanticReader
+from llama_index.core.readers.file.base import is_default_fs
 from llama_index.core import Document as LIDocument
 from pydantic import Field
 
@@ -55,6 +58,7 @@ class DoclingReader(BasePydanticReader):
         Args:
             file_path (str | Path | Iterable[str] | Iterable[Path]): Document file source as single str (URL or local file) or pathlib.Path — or iterable thereof
             extra_info (dict | None, optional): Any pre-existing metadata to include. Defaults to None.
+            fs (AbstractFileSystem | None, optional): File system to read the sources from, e.g. the one `SimpleDirectoryReader` or `S3Reader` passes for remote files. Defaults to None (local files and URLs).
 
         Returns:
             Iterable[LIDocument]: Iterable over the created LlamaIndex documents.
@@ -67,7 +71,20 @@ class DoclingReader(BasePydanticReader):
         )
 
         for source in file_paths:
-            dl_doc = self.doc_converter.convert(source).document
+            dl_source = source
+            if (
+                fs is not None
+                and not is_default_fs(fs)
+                and isinstance(source, (str, PurePath))
+            ):
+                # Docling can only open local paths and URLs, so read the file
+                # through `fs` and hand Docling the bytes.
+                with fs.open(str(source), "rb") as f:
+                    dl_source = DocumentStream(
+                        name=PurePosixPath(str(source)).name,
+                        stream=BytesIO(f.read()),
+                    )
+            dl_doc = self.doc_converter.convert(dl_source).document
             text: str
             if self.export_type == self.ExportType.MARKDOWN:
                 text = dl_doc.export_to_markdown(**self.md_export_kwargs)
