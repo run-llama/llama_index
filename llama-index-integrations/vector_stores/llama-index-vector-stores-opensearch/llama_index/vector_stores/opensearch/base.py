@@ -454,7 +454,11 @@ class OpensearchVectorClient:
 
     def _parse_filters_recursively(self, filters: MetadataFilters) -> dict:
         """Parse (possibly nested) MetadataFilters to equivalent OpenSearch expression."""
-        condition_map = {FilterCondition.AND: "must", FilterCondition.OR: "should"}
+        condition_map = {
+            FilterCondition.AND: "must",
+            FilterCondition.OR: "should",
+            FilterCondition.NOT: "must_not",
+        }
 
         bool_clause = condition_map[filters.condition]
         bool_query: dict[str, dict[str, list[dict]]] = {"bool": {bool_clause: []}}
