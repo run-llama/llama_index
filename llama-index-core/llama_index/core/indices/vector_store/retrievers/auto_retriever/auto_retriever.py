@@ -103,9 +103,11 @@ class VectorIndexAutoRetriever(BaseAutoRetriever):
         self._similarity_top_k = similarity_top_k
         self._empty_query_top_k = empty_query_top_k
         self._vector_store_query_mode = vector_store_query_mode
-        # if extra_filters is OR condition, we don't support that yet
+        # Only AND extra filters can be flattened into the generated filter list.
         if extra_filters is not None and extra_filters.condition == FilterCondition.OR:
             raise ValueError("extra_filters cannot be OR condition")
+        if extra_filters is not None and extra_filters.condition == FilterCondition.NOT:
+            raise ValueError("extra_filters cannot be NOT condition")
         self._extra_filters = extra_filters or MetadataFilters(filters=[])
         self._kwargs = kwargs
         super().__init__(
