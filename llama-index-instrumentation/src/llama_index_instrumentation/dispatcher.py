@@ -302,9 +302,8 @@ class Dispatcher(BaseModel):
                 h.restore_propagation_context(context)
             except BaseException:
                 _logger.warning("Error restoring propagation context", exc_info=True)
-        tags = context.get(_INSTRUMENT_TAGS_KEY)
-        if tags:
-            active_instrument_tags.set(dict(tags))
+        tags = context.get(_INSTRUMENT_TAGS_KEY) or {}
+        active_instrument_tags.set(dict(tags))
 
     def shutdown(self) -> None:
         """
