@@ -850,6 +850,11 @@ class LLM(BaseLLM):
                     verbose=verbose,
                 )
                 tool_outputs.append(tool_output)
+            if not tool_outputs:
+                return AgentChatResponse(
+                    response=_direct_answer_text(resp.response),
+                    sources=tool_outputs,
+                )
             output_text = "\n\n".join(
                 [tool_output.content for tool_output in tool_outputs]
             )
@@ -920,6 +925,11 @@ class LLM(BaseLLM):
                 )
                 tool_outputs.append(tool_output)
 
+            if not tool_outputs:
+                return AgentChatResponse(
+                    response=_direct_answer_text(resp.response),
+                    sources=tool_outputs,
+                )
             output_text = "\n\n".join(
                 [tool_output.content for tool_output in tool_outputs]
             )
@@ -944,3 +954,12 @@ class LLM(BaseLLM):
         from llama_index.core.llms.structured_llm import StructuredLLM
 
         return StructuredLLM(llm=self, output_cls=output_cls, **kwargs)
+
+
+def _direct_answer_text(message: ChatMessage) -> str:
+    """Keep the text after ``Answer:``, matching ``ReActAgent.finalize``."""
+    content = message.content or ""
+    marker = "Answer:"
+    if marker in content:
+        return content[content.find(marker) + len(marker) :].strip()
+    return content
