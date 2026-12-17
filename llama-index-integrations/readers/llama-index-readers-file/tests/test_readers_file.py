@@ -42,8 +42,10 @@ def raw_deflate(data: bytes) -> bytes:
     return compressor.compress(data) + compressor.flush()
 
 
-def hwp_text_record(text: str) -> bytes:
-    encoded_text = text.encode("utf-16")
+def hwp_text_record(*parts: str | bytes) -> bytes:
+    encoded_text = b"".join(
+        part.encode("utf-16-le") if isinstance(part, str) else part for part in parts
+    )
     header = 67 | (len(encoded_text) << 20)
     return struct.pack("<I", header) + encoded_text
 
@@ -120,3 +122,30 @@ def test_hwp_compressed_section_rejects_truncated_stream():
 
     with pytest.raises(zlib.error, match="ended before the stream was complete"):
         reader.get_text_from_section(load_file, "BodyText/Section0")
+
+
+def control_block(code: int, control_id: bytes) -> bytes:
+    data = control_id[::-1].ljust(12, b"\x00")
+    return struct.pack("<H", code) + data + struct.pack("<H", code)
+
+
+def test_hwp_para_text_skips_control_blocks():
+    reader = HWPReader()
+    section = hwp_text_record(
+        control_block(2, b"secd"),
+        control_block(11, b"tbl "),
+        "a",
+        control_block(9, b"\x00" * 4),
+        "b\r",
+    )
+    load_file = FakeHWPFile(raw_deflate(section))
+
+    assert reader.get_text_from_section(load_file, "BodyText/Section0") == "a\tb\r\n"
+
+
+def test_hwp_para_text_control_data_with_lone_surrogate():
+    reader = HWPReader()
+    section = hwp_text_record(control_block(11, b"\x00\x00\xd8\x00"), "text")
+    load_file = FakeHWPFile(raw_deflate(section))
+
+    assert reader.get_text_from_section(load_file, "BodyText/Section0") == "text\n"

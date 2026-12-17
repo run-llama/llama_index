@@ -7,6 +7,43 @@ from llama_index.core.readers.base import BaseReader
 from llama_index.core.schema import Document
 
 
+# HWP 5.0 paragraph text control codes (see the "control characters" table in
+# Hancom's HWP 5.0 spec). Extended and inline controls take 8 UTF-16 code units:
+# the code, 6 units of control data, and the code again. Char controls take 1.
+HWP_MULTI_UNIT_CONTROLS = frozenset((*range(1, 10), 11, 12, *range(14, 24)))
+HWP_TAB_CONTROL = 9
+HWP_CHAR_CONTROL_TEXT = {10: "\n", 13: "\r", 24: "-", 30: " ", 31: " "}
+
+
+def decode_hwp_para_text(data: bytes) -> str:
+    """Decode an HWPTAG_PARA_TEXT record, skipping inline and extended controls."""
+    text = []
+    run = bytearray()
+    i = 0
+    size = len(data) - len(data) % 2
+    while i < size:
+        code = data[i] | (data[i + 1] << 8)
+        if code >= 32:
+            run += data[i : i + 2]
+            i += 2
+            continue
+
+        if run:
+            text.append(run.decode("utf-16-le", errors="replace"))
+            run = bytearray()
+        if code in HWP_MULTI_UNIT_CONTROLS:
+            if code == HWP_TAB_CONTROL:
+                text.append("\t")
+            i += 16
+        else:
+            text.append(HWP_CHAR_CONTROL_TEXT.get(code, ""))
+            i += 2
+
+    if run:
+        text.append(run.decode("utf-16-le", errors="replace"))
+    return "".join(text)
+
+
 class HWPReader(BaseReader):
     """
     Hwp Reader. Reads contents from Hwp file.
@@ -107,7 +144,7 @@ class HWPReader(BaseReader):
 
             if rec_type in self.HWP_TEXT_TAGS:
                 rec_data = unpacked_data[i + 4 : i + 4 + rec_len]
-                text += rec_data.decode("utf-16")
+                text += decode_hwp_para_text(rec_data)
                 text += "\n"
 
             i += 4 + rec_len
