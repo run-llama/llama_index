@@ -222,11 +222,20 @@ class SQLDatabase:
         """
         # Mask strings, quoted identifiers and comments without changing offsets.
         # A regex over raw SQL would rewrite data such as SELECT 'FROM users'.
+        # Strings and quoted identifiers are masked with a NUL placeholder, not
+        # spaces: masking JOIN "orders" o with spaces would let the table regex
+        # below match across the masked identifier and prefix the alias (o).
+        # Comments keep space masking so FROM /* tenant */ users still matches.
+        # Backslash escapes a quote only in MySQL/MariaDB string literals; in
+        # standard-conforming dialects 'C:\' is a complete string, and treating
+        # the backslash as an escape would mask the rest of the statement.
+        backslash_escapes = self._engine.dialect.name in ("mysql", "mariadb")
         masked = list(command)
         i = 0
         while i < len(command):
             start = i
             char = command[i]
+            fill = "\x00"
             if char in ("'", '"', "`"):
                 i += 1
                 while i < len(command):
@@ -236,15 +245,22 @@ class SQLDatabase:
                             i += 1  # Escaped quote (e.g. SQL's '').
                         else:
                             break
-                    elif command[i] == "\\" and i + 1 < len(command):
+                    elif (
+                        char == "'"
+                        and backslash_escapes
+                        and command[i] == "\\"
+                        and i + 1 < len(command)
+                    ):
                         i += 2
                     else:
                         i += 1
             elif command.startswith("--", i):
+                fill = " "
                 i = command.find("\n", i)
                 if i == -1:
                     i = len(command)
             elif command.startswith("/*", i):
+                fill = " "
                 end = command.find("*/", i + 2)
                 i = len(command) if end == -1 else end + 2
             elif char == "$" and (match := re.match(r"\$[A-Za-z_0-9]*\$", command[i:])):
@@ -256,7 +272,7 @@ class SQLDatabase:
                 continue
             for position in range(start, i):
                 if command[position] != "\n":
-                    masked[position] = " "
+                    masked[position] = fill
 
         code = "".join(masked)
         cte_names: Set[str] = set()
@@ -280,7 +296,14 @@ class SQLDatabase:
         )
         for match in reversed(matches):
             table_ref = command[match.start(2) : match.end(2)]
-            if table_ref.lower() not in cte_names and "." not in table_ref:
+            # A trailing dot means a qualified name whose next part is quoted
+            # (myschema."users"); leave it alone instead of double-prefixing.
+            qualified = code[match.end(2) : match.end(2) + 1] == "."
+            if (
+                table_ref.lower() not in cte_names
+                and "." not in table_ref
+                and not qualified
+            ):
                 command = (
                     command[: match.start(2)]
                     + f"{self._schema}.{table_ref}"

@@ -269,3 +269,37 @@ def test_run_sql_schema_does_not_change_returned_literal() -> None:
     sql_database = SQLDatabase(engine=engine, schema="tenant")
     result, _ = sql_database.run_sql("SELECT 'FROM users', name FROM users")
     assert result == "[('FROM users', 'Ada')]"
+
+def test_schema_prefix_quoted_table_with_alias(sql_database: SQLDatabase) -> None:
+    sql_database._schema = "myschema"
+    assert sql_database._add_schema_prefix(
+        'SELECT * FROM users u JOIN "orders" o ON 1=1'
+    ) == 'SELECT * FROM myschema.users u JOIN "orders" o ON 1=1'
+    assert (
+        sql_database._add_schema_prefix('SELECT * FROM "users" u')
+        == 'SELECT * FROM "users" u'
+    )
+    assert (
+        sql_database._add_schema_prefix('SELECT * FROM myschema."users" u')
+        == 'SELECT * FROM myschema."users" u'
+    )
+
+
+def test_schema_prefix_backslash_in_string_literal(
+    sql_database: SQLDatabase,
+) -> None:
+    # sqlite (the fixture dialect) treats backslash as an ordinary character,
+    # so 'C:\' is a complete string and the table reference must still prefix.
+    sql_database._schema = "myschema"
+    assert sql_database._add_schema_prefix(
+        r"SELECT 'C:\' AS p FROM users"
+    ) == r"SELECT 'C:\' AS p FROM myschema.users"
+
+
+def test_schema_prefix_comment_between_from_and_table(
+    sql_database: SQLDatabase,
+) -> None:
+    sql_database._schema = "myschema"
+    assert sql_database._add_schema_prefix(
+        "SELECT * FROM /* tenant */ users"
+    ) == "SELECT * FROM /* tenant */ myschema.users"
