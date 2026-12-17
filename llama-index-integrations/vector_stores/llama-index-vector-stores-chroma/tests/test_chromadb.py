@@ -284,3 +284,27 @@ def test_clear(
         ]
     )
     assert len(res) == 0
+
+
+def test_empty_node_ids_selects_nothing(
+    vector_store: ChromaVectorStore, node_embeddings: List[TextNode]
+) -> None:
+    vector_store.add(node_embeddings)
+    filters = MetadataFilters(filters=[MetadataFilter(key="theme", value="Mafia")])
+
+    assert vector_store.get_nodes(node_ids=[], filters=filters) == []
+
+    query_res = vector_store.query(
+        VectorStoreQuery(
+            query_embedding=[1.0, 0.0, 0.0],
+            similarity_top_k=10,
+            node_ids=[],
+            filters=filters,
+        )
+    )
+    assert query_res.nodes == []
+    assert query_res.ids == []
+    assert query_res.similarities == []
+
+    vector_store.delete_nodes(node_ids=[], filters=filters)
+    assert len(vector_store.get_nodes(node_ids=None, filters=filters)) > 0
