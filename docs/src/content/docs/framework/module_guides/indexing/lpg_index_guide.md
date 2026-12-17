@@ -46,7 +46,7 @@ index = load_index_from_storage(
 # loading from existing graph store (and optional vector store)
 # load from existing graph/vector store
 index = PropertyGraphIndex.from_existing(
-    property_graph_store=graph_store, vector_store=vector_store, ...
+    property_graph_store=graph_store, vector_store=vector_store
 )
 ```
 
@@ -289,7 +289,6 @@ vector_retriever = VectorContextRetriever(
     # the depth of relations to follow after node retrieval
     path_depth=1,
     # can provide any other kwargs for the VectorStoreQuery class
-    ...,
 )
 
 retriever = index.as_retriever(sub_retrievers=[vector_retriever])
