@@ -35,7 +35,7 @@ requires-python = ">=3.11,<3.14"
 readme = "README.md"
 license = "MIT"
 dependencies = [
-    "redisvl>=0.4.1,<0.33",
+    "redisvl>=0.4.1,<0.36",
     "llama-index-core>=0.13.0,<0.15",
 ]
 
