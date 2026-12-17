@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from llama_index.core.base.embeddings.base import BaseEmbedding
+from llama_index.core.data_structs.data_structs import KG
 from llama_index.core.indices.knowledge_graph.base import KnowledgeGraphIndex
 from llama_index.core.schema import Document, TextNode
 from tests.mock_utils.mock_prompts import (
@@ -220,3 +221,17 @@ def test__parse_triplet_response(doc_triplets_with_text_around: List[Document]) 
     assert ("Foo", "Is", "Bar") in parsed_triplets[0]
     assert ("Hello", "Is not", "World") in parsed_triplets[0]
     assert ("Jane", "Is mother of", "Bob") in parsed_triplets[0]
+
+
+def test_kg_node_ids_with_empty_table() -> None:
+    assert KG().node_ids == set()
+
+
+def test_kg_node_ids_are_distinct_from_table_sets() -> None:
+    kg = KG(table={"apple": {"node-1"}, "banana": {"node-1", "node-2"}})
+
+    node_ids = kg.node_ids
+    node_ids.add("node-3")
+
+    assert kg.node_ids == {"node-1", "node-2"}
+    assert kg.table == {"apple": {"node-1"}, "banana": {"node-1", "node-2"}}
