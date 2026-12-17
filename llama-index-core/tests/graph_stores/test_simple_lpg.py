@@ -117,6 +117,21 @@ def test_get_nodes() -> None:
     assert g.get_llama_nodes(["n1", "n2"]) == [n1, n2]
 
 
+def test_get_llama_nodes_logs_unconvertible_nodes(caplog) -> None:
+    g = SimplePropertyGraphStore()
+
+    n1 = TextNode(id_="n1", text="n1")
+    g.upsert_llama_nodes([n1])
+    # A plain entity has none of the metadata needed to rebuild a llama node.
+    g.upsert_nodes([EntityNode(name="plain")])
+
+    with caplog.at_level("WARNING", logger="llama_index.core.graph_stores.types"):
+        result = g.get_llama_nodes(["n1", "plain"])
+
+    assert result == [n1]
+    assert "Skipping graph node 'plain'" in caplog.text
+
+
 def test_persist_utf8_round_trip() -> None:
     """Test that persist/load works with non-ASCII characters (issue #21109)."""
     g = SimplePropertyGraphStore()

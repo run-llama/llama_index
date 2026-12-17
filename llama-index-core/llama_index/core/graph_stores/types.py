@@ -1,4 +1,5 @@
 import fsspec
+import logging
 from abc import ABC, abstractmethod
 from typing import (
     Any,
@@ -21,6 +22,8 @@ from llama_index.core.vector_stores.utils import (
     node_to_metadata_dict,
 )
 from llama_index.core.vector_stores.types import VectorStoreQuery
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_PERSIST_DIR = "./storage"
 DEFAULT_PERSIST_FNAME = "graph_store.json"
@@ -337,10 +340,20 @@ class PropertyGraphStore(ABC):
         converted_nodes = []
         for node in nodes:
             try:
-                converted_nodes.append(metadata_dict_to_node(node.properties))
-                converted_nodes[-1].set_content(node.text)  # type: ignore
-            except Exception:
+                llama_node = metadata_dict_to_node(node.properties)
+                llama_node.set_content(node.text)  # type: ignore
+            except Exception as e:
+                # Graph nodes not created from llama-index nodes lack the
+                # metadata needed to rebuild them; skip them, but visibly.
+                logger.warning(
+                    "Skipping graph node %r: cannot convert it to a llama-index "
+                    "node (%s: %s)",
+                    node.id,
+                    type(e).__name__,
+                    e,
+                )
                 continue
+            converted_nodes.append(llama_node)
 
         return converted_nodes
 
@@ -473,10 +486,20 @@ class PropertyGraphStore(ABC):
         converted_nodes = []
         for node in nodes:
             try:
-                converted_nodes.append(metadata_dict_to_node(node.properties))
-                converted_nodes[-1].set_content(node.text)  # type: ignore
-            except Exception:
+                llama_node = metadata_dict_to_node(node.properties)
+                llama_node.set_content(node.text)  # type: ignore
+            except Exception as e:
+                # Graph nodes not created from llama-index nodes lack the
+                # metadata needed to rebuild them; skip them, but visibly.
+                logger.warning(
+                    "Skipping graph node %r: cannot convert it to a llama-index "
+                    "node (%s: %s)",
+                    node.id,
+                    type(e).__name__,
+                    e,
+                )
                 continue
+            converted_nodes.append(llama_node)
 
         return converted_nodes
 
