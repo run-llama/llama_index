@@ -1,6 +1,9 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional
 
+from fsspec import AbstractFileSystem
+from fsspec.implementations.local import LocalFileSystem
+
 from llama_index.core.readers.base import BaseReader
 from llama_index.core.schema import Document
 
@@ -26,14 +29,20 @@ class HTMLTagReader(BaseReader):
         super().__init__()
 
     def load_data(
-        self, file: Path, extra_info: Optional[Dict] = None
+        self,
+        file: Path,
+        extra_info: Optional[Dict] = None,
+        fs: Optional[AbstractFileSystem] = None,
     ) -> List[Document]:
+        """Read HTML from the supplied filesystem, or the local filesystem by default."""
         try:
             from bs4 import BeautifulSoup
         except ImportError:
             raise ImportError("bs4 is required to read HTML files.")
 
-        with open(file, encoding="utf-8") as html_file:
+        if fs is None:
+            fs = LocalFileSystem()
+        with fs.open(str(file), "r", encoding="utf-8") as html_file:
             soup = BeautifulSoup(html_file, "html.parser")
 
         tags = soup.find_all(self._tag)
