@@ -38,6 +38,21 @@ IMPORT_ERROR_MSG = """
 """
 
 
+def _load_legacy_pickle_config(config_path: Path, allow_pickle: bool) -> Any:
+    """Load a config pickled by older versions, only if explicitly allowed."""
+    # Same opt-in env variable txtai uses for its own pickled index data.
+    env_allows = os.environ.get("ALLOW_PICKLE", "False") in ("True", "1")
+    if not (allow_pickle or env_allows):
+        raise ValueError(
+            f"{config_path} is a legacy pickle file, which can execute code when "
+            "loaded. If you created this store yourself, load it with "
+            "allow_pickle=True and persist it again to save config.json."
+        )
+    logger.warning("Loading legacy pickled txtai config from %s.", config_path)
+    with open(config_path, "rb") as f:
+        return pickle.load(f)
+
+
 class TxtaiVectorStore(BasePydanticVectorStore):
     """
     txtai Vector Store.
@@ -88,6 +103,7 @@ class TxtaiVectorStore(BasePydanticVectorStore):
         cls,
         persist_dir: str = DEFAULT_PERSIST_DIR,
         fs: Optional[fsspec.AbstractFileSystem] = None,
+        allow_pickle: bool = False,
     ) -> "TxtaiVectorStore":
         persist_path = os.path.join(
             persist_dir,
@@ -96,14 +112,26 @@ class TxtaiVectorStore(BasePydanticVectorStore):
         # only support local storage for now
         if fs and not isinstance(fs, LocalFileSystem):
             raise NotImplementedError("txtai only supports local storage for now.")
-        return cls.from_persist_path(persist_path=persist_path, fs=None)
+        return cls.from_persist_path(
+            persist_path=persist_path, fs=None, allow_pickle=allow_pickle
+        )
 
     @classmethod
     def from_persist_path(
         cls,
         persist_path: str,
         fs: Optional[fsspec.AbstractFileSystem] = None,
+        allow_pickle: bool = False,
     ) -> "TxtaiVectorStore":
+        """
+        Load a vector store saved with ``persist``.
+
+        ``allow_pickle`` only matters for stores written by older versions, whose
+        configuration is a pickle file (``config``). Unpickling runs arbitrary
+        code, so enable it (or set txtai's ``ALLOW_PICKLE=True`` env variable)
+        only for stores you created yourself, then persist them again to switch
+        to ``config.json``.
+        """
         try:
             import txtai
         except ImportError:
@@ -118,12 +146,13 @@ class TxtaiVectorStore(BasePydanticVectorStore):
         logger.info(f"Loading {__name__} config from {persist_path}.")
         parent_directory = Path(persist_path).parent
         config_path = parent_directory / "config.json"
-        jsonconfig = config_path.exists()
-        # Determine if config is json or pickle
-        config_path = config_path if jsonconfig else parent_directory / "config"
-        # Load configuration
-        with open(config_path, "r" if jsonconfig else "rb") as f:
-            config = json.load(f) if jsonconfig else pickle.load(f)
+        if config_path.exists():
+            with open(config_path, encoding="utf-8") as f:
+                config = json.load(f)
+        else:
+            config = _load_legacy_pickle_config(
+                parent_directory / "config", allow_pickle
+            )
 
         logger.info(f"Loading {__name__} from {persist_path}.")
         txtai_index = txtai.ann.ANNFactory.create(config)
@@ -181,24 +210,9 @@ class TxtaiVectorStore(BasePydanticVectorStore):
         dirpath = Path(persist_path).parent
         dirpath.mkdir(exist_ok=True)
 
-        jsonconfig = self._txtai_index.config.get("format", "pickle") == "json"
-        # Determine if config is json or pickle
-        config_path = dirpath / "config.json" if jsonconfig else dirpath / "config"
-
-        # Write configuration
-        with open(
-            config_path,
-            "w" if jsonconfig else "wb",
-            encoding="utf-8" if jsonconfig else None,
-        ) as f:
-            if jsonconfig:
-                # Write config as JSON
-                json.dump(self._txtai_index.config, f, default=str)
-            else:
-                from txtai.version import __pickle__
-
-                # Write config as pickle format
-                pickle.dump(self._txtai_index.config, f, protocol=__pickle__)
+        # Always JSON: a pickled config would run code when the store is loaded.
+        with open(dirpath / "config.json", "w", encoding="utf-8") as f:
+            json.dump(self._txtai_index.config, f, default=str)
 
         self._txtai_index.save(persist_path)
 
