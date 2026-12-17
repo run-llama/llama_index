@@ -4,6 +4,10 @@ from pathlib import Path
 from typing import Optional, Type, Union
 from unittest import mock
 import os
+import pickle
+import subprocess
+import sys
+import tempfile
 import time
 
 import pytest
@@ -35,6 +39,62 @@ def test_tokenizer() -> None:
     text = "hello world foo bar"
     tokenizer = get_tokenizer()
     assert len(tokenizer(text)) == 4
+
+
+def test_tokenizer_unpickles_offline_using_bundled_cache() -> None:
+    """Unpickling the default tokenizer in a spawned offline worker uses the bundled cache."""
+    from llama_index.core.node_parser import SentenceSplitter
+
+    splitter = SentenceSplitter()
+    payload = pickle.dumps(splitter)
+
+    with tempfile.TemporaryDirectory() as empty_tmp:
+        offline_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "TMPDIR": empty_tmp,
+            "DATA_GYM_CACHE_DIR": os.path.join(empty_tmp, "data-gym-cache"),
+            "HTTPS_PROXY": "http://127.0.0.1:9",
+            "HTTP_PROXY": "http://127.0.0.1:9",
+            "https_proxy": "http://127.0.0.1:9",
+            "http_proxy": "http://127.0.0.1:9",
+        }
+        worker_script = (
+            "import os, pickle, sys; "
+            "s = pickle.loads(sys.stdin.buffer.read()); "
+            "assert 'TIKTOKEN_CACHE_DIR' not in os.environ; "
+            "assert len(s._tokenizer('hello world foo bar')) == 4; "
+            "print('worker ok')"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", worker_script],
+            input=payload,
+            env=offline_env,
+            capture_output=True,
+            timeout=60,
+        )
+        assert done.returncode == 0, done.stderr.decode()
+        assert "worker ok" in done.stdout.decode()
+
+
+def test_tokenizer_preserves_explicit_tiktoken_cache_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An explicitly set TIKTOKEN_CACHE_DIR is preserved when loading the default tokenizer."""
+    import llama_index.core
+
+    bundled = Path(llama_index.core.__file__).parent / "_static" / "tiktoken_cache"
+    custom_cache = tmp_path / "custom_tiktoken_cache"
+    custom_cache.mkdir()
+    for cached_file in bundled.iterdir():
+        if cached_file.is_file():
+            (custom_cache / cached_file.name).write_bytes(cached_file.read_bytes())
+
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(custom_cache))
+    monkeypatch.setattr(llama_index.core, "global_tokenizer", None)
+
+    tokenizer = get_tokenizer()
+    assert len(tokenizer("hello world")) == 2
+    assert os.environ.get("TIKTOKEN_CACHE_DIR") == str(custom_cache)
 
 
 call_count = 0
