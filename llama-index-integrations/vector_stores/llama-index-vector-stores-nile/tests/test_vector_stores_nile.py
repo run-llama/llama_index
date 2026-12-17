@@ -97,5 +97,16 @@ class TestNileVectorStore(unittest.TestCase):
         assert isinstance(results, VectorStoreQueryResult)
 
 
+
+def test_process_query_results_converts_distance_to_similarity():
+    store = NileVectorStore.__new__(NileVectorStore)
+    rows = [
+        ("same", {}, "identical vector", 0.0),
+        ("far", {}, "orthogonal vector", 1.0),
+    ]
+    result = store._process_query_results(rows)
+    assert result.similarities == [1.0, 0.0]
+
+
 if __name__ == "__main__":
     unittest.main()
