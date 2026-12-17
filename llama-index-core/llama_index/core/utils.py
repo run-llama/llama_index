@@ -150,33 +150,52 @@ def set_global_tokenizer(tokenizer: Union[Tokenizer, Callable[[str], list]]) -> 
         llama_index.core.global_tokenizer = tokenizer
 
 
+def _load_tiktoken_encode(model_name: str) -> Callable[..., List[int]]:
+    tiktoken_import_err = (
+        "`tiktoken` package not found, please run `pip install tiktoken`"
+    )
+    try:
+        import tiktoken
+    except ImportError:
+        raise ImportError(tiktoken_import_err)
+
+    # set tokenizer cache temporarily unless the caller already configured one
+    should_revert = False
+    if "TIKTOKEN_CACHE_DIR" not in os.environ:
+        should_revert = True
+        os.environ["TIKTOKEN_CACHE_DIR"] = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "_static/tiktoken_cache",
+        )
+
+    try:
+        enc = tiktoken.encoding_for_model(model_name)
+    finally:
+        if should_revert:
+            os.environ.pop("TIKTOKEN_CACHE_DIR", None)
+
+    return partial(enc.encode, allowed_special="all")
+
+
+class _TiktokenTokenizer:
+    """Picklable wrapper around a tiktoken encoder that reuses the bundled cache on unpickle."""
+
+    def __init__(self, model_name: str) -> None:
+        self._model_name = model_name
+        self._encode = _load_tiktoken_encode(model_name)
+
+    def __call__(self, text: str, *args: Any, **kwargs: Any) -> List[int]:
+        return self._encode(text, *args, **kwargs)
+
+    def __reduce__(self) -> tuple[type["_TiktokenTokenizer"], tuple[str]]:
+        return (_TiktokenTokenizer, (self._model_name,))
+
+
 def get_tokenizer(model_name: str = "gpt-3.5-turbo") -> Callable[[str], List]:
     import llama_index.core
 
     if llama_index.core.global_tokenizer is None:
-        tiktoken_import_err = (
-            "`tiktoken` package not found, please run `pip install tiktoken`"
-        )
-        try:
-            import tiktoken
-        except ImportError:
-            raise ImportError(tiktoken_import_err)
-
-        # set tokenizer cache temporarily
-        should_revert = False
-        if "TIKTOKEN_CACHE_DIR" not in os.environ:
-            should_revert = True
-            os.environ["TIKTOKEN_CACHE_DIR"] = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)),
-                "_static/tiktoken_cache",
-            )
-
-        enc = tiktoken.encoding_for_model(model_name)
-        tokenizer = partial(enc.encode, allowed_special="all")
-        set_global_tokenizer(tokenizer)
-
-        if should_revert:
-            del os.environ["TIKTOKEN_CACHE_DIR"]
+        set_global_tokenizer(_TiktokenTokenizer(model_name))
 
     assert llama_index.core.global_tokenizer is not None
     return llama_index.core.global_tokenizer
