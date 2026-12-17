@@ -97,7 +97,9 @@ class MultiModalFaithfulnessEvaluator(BaseEvaluator):
                 )
 
             self._multi_modal_llm: LLM = OpenAIResponses(
-                model="gpt-6-luna", max_output_tokens=1000
+                model="gpt-6-luna",
+                max_output_tokens=1000,
+                reasoning_options={"effort": "low"},
             )
         else:
             self._multi_modal_llm = multi_modal_llm
