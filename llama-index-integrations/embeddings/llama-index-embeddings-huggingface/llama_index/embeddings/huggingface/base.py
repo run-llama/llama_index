@@ -162,14 +162,33 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
             device=device,
             cache_folder=cache_folder,
             trust_remote_code=trust_remote_code,
-            prompts={
-                "query": query_instruction
-                or get_query_instruct_for_model_name(model_name),
-                "text": text_instruction
-                or get_text_instruct_for_model_name(model_name),
-            },
             **model_kwargs,
         )
+        # Explicit instructions win. Otherwise keep a prompt saved with the model
+        # (config_sentence_transformers.json) and only fall back to the built-in
+        # defaults when the model does not define that prompt itself. Documents are
+        # encoded with prompt_name="text"; models usually save that prompt as
+        # "document" or "passage".
+        for prompt_name, instruction, default_instruction, saved_names in (
+            (
+                "query",
+                query_instruction,
+                get_query_instruct_for_model_name(model_name),
+                ("query",),
+            ),
+            (
+                "text",
+                text_instruction,
+                get_text_instruct_for_model_name(model_name),
+                ("text", "document", "passage"),
+            ),
+        ):
+            saved_prompt = next(
+                (model.prompts[n] for n in saved_names if model.prompts.get(n)), None
+            )
+            model.prompts[prompt_name] = (
+                instruction or saved_prompt or default_instruction
+            )
         if max_length:
             model.max_seq_length = max_length
         else:
