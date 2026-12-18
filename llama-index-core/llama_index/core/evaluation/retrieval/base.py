@@ -2,11 +2,11 @@
 
 from abc import abstractmethod
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from llama_index.core.async_utils import asyncio_run
 from llama_index.core.bridge.pydantic import BaseModel, Field, ConfigDict
-from llama_index.core.evaluation.retrieval.metrics import resolve_metrics
+from llama_index.core.evaluation.retrieval.metrics import GradedNDCG, resolve_metrics
 from llama_index.core.evaluation.retrieval.metrics_base import (
     BaseRetrievalMetric,
     RetrievalMetricResult,
@@ -106,6 +106,8 @@ class BaseRetrievalEvaluator(BaseModel):
         expected_ids: List[str],
         expected_texts: Optional[List[str]] = None,
         mode: RetrievalEvalMode = RetrievalEvalMode.TEXT,
+        *,
+        expected_relevance: Optional[Mapping[str, float]] = None,
         **kwargs: Any,
     ) -> RetrievalEvalResult:
         """
@@ -114,6 +116,7 @@ class BaseRetrievalEvaluator(BaseModel):
         Args:
             query (str): Query string
             expected_ids (List[str]): Expected ids
+            expected_relevance: Optional grades for the graded_ndcg metric.
 
         Returns:
             RetrievalEvalResult: Evaluation result
@@ -125,6 +128,11 @@ class BaseRetrievalEvaluator(BaseModel):
                 expected_ids=expected_ids,
                 expected_texts=expected_texts,
                 mode=mode,
+                **(
+                    {"expected_relevance": expected_relevance}
+                    if expected_relevance is not None
+                    else {}
+                ),
                 **kwargs,
             )
         )
@@ -136,6 +144,8 @@ class BaseRetrievalEvaluator(BaseModel):
         expected_ids: List[str],
         expected_texts: Optional[List[str]] = None,
         mode: RetrievalEvalMode = RetrievalEvalMode.TEXT,
+        *,
+        expected_relevance: Optional[Mapping[str, float]] = None,
         **kwargs: Any,
     ) -> RetrievalEvalResult:
         """
@@ -143,16 +153,27 @@ class BaseRetrievalEvaluator(BaseModel):
         and generated response string.
 
         Subclasses can override this method to provide custom evaluation logic and
-        take in additional arguments.
+        take in additional arguments. Expected relevance grades are passed only
+        to the opt-in graded NDCG metric.
         """
         retrieved_ids, retrieved_texts = await self._aget_retrieved_ids_and_texts(
             query, mode
         )
         metric_dict = {}
         for metric in self.metrics:
-            eval_result = metric.compute(
-                query, expected_ids, retrieved_ids, expected_texts, retrieved_texts
-            )
+            if isinstance(metric, GradedNDCG):
+                eval_result = metric.compute(
+                    query,
+                    expected_ids,
+                    retrieved_ids,
+                    expected_texts,
+                    retrieved_texts,
+                    expected_relevance=expected_relevance,
+                )
+            else:
+                eval_result = metric.compute(
+                    query, expected_ids, retrieved_ids, expected_texts, retrieved_texts
+                )
             metric_dict[metric.metric_name] = eval_result
 
         return RetrievalEvalResult(
