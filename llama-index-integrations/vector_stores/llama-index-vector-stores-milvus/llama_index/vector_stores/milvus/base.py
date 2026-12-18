@@ -26,6 +26,7 @@ from llama_index.vector_stores.milvus.utils import (
 )
 from llama_index.core.vector_stores.types import (
     BasePydanticVectorStore,
+    FilterCondition,
     FilterOperator,
     MetadataFilter,
     MetadataFilters,
@@ -96,6 +97,27 @@ def _to_milvus_filter(
         )
     else:
         return ""
+
+
+def _delete_filters(
+    node_ids: Optional[List[str]], filters: Optional[MetadataFilters]
+) -> MetadataFilters:
+    """
+    The filters selecting the nodes to delete: those among `node_ids` that
+    also match `filters`.
+
+    The id condition is ANDed with `filters` as a whole, never added to its
+    list, where an `or` condition would delete every node matching any one
+    filter, whatever its id.
+    """
+    if not node_ids:
+        return deepcopy(filters) or MetadataFilters(filters=[])
+    by_id = MetadataFilter(key="id", value=node_ids, operator=FilterOperator.IN)
+    if filters is None or not filters.filters:
+        return MetadataFilters(filters=[by_id])
+    return MetadataFilters(
+        filters=[by_id, deepcopy(filters)], condition=FilterCondition.AND
+    )
 
 
 def _get_index_metric_type(
@@ -638,17 +660,7 @@ class MilvusVectorStore(BasePydanticVectorStore):
                 - `milvus_partition_name` (Optional[str]): Specific Milvus partition.
 
         """
-        filters_cpy = deepcopy(filters) or MetadataFilters(filters=[])
-
-        if node_ids:
-            filters_cpy.filters.append(
-                MetadataFilter(key="id", value=node_ids, operator=FilterOperator.IN)
-            )
-
-        if filters_cpy is not None:
-            filter = _to_milvus_filter(filters_cpy)
-        else:
-            filter = None
+        filter = _to_milvus_filter(_delete_filters(node_ids, filters))
 
         self.client.delete(
             collection_name=self.collection_name,
@@ -668,17 +680,7 @@ class MilvusVectorStore(BasePydanticVectorStore):
         assert self._async_milvusclient is not None, (
             "Async Client should be non-null to perform async operations. Pass `use_async_client = True` to the constructor to instantiate an async client"
         )
-        filters_cpy = deepcopy(filters) or MetadataFilters(filters=[])
-
-        if node_ids:
-            filters_cpy.filters.append(
-                MetadataFilter(key="id", value=node_ids, operator=FilterOperator.IN)
-            )
-
-        if filters_cpy is not None:
-            filter = _to_milvus_filter(filters_cpy)
-        else:
-            filter = None
+        filter = _to_milvus_filter(_delete_filters(node_ids, filters))
 
         await self.aclient.delete(
             collection_name=self.collection_name,
