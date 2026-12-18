@@ -230,3 +230,19 @@ class TestInstructionFunctionality:
         # Verify instructions are accessible as attributes
         assert embedder.query_instruction == "Query:"
         assert embedder.text_instruction == "Text:"
+
+
+def test_async_client_follows_event_loop() -> None:
+    import asyncio
+
+    embedding = OllamaEmbedding(model_name="test")
+
+    async def get_client():
+        first = embedding.async_client
+        assert embedding.async_client is first
+        return first
+
+    first = asyncio.run(get_client())
+    second = asyncio.run(get_client())
+    # The first client is bound to a closed loop, so a new one is needed.
+    assert first is not second

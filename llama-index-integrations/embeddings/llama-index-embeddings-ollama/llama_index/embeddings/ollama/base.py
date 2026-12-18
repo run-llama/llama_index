@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Dict, List, Optional, Union
 
 from llama_index.core.base.embeddings.base import BaseEmbedding
@@ -34,7 +35,9 @@ class OllamaEmbedding(BaseEmbedding):
     )
 
     _client: Client = PrivateAttr()
-    _async_client: AsyncClient = PrivateAttr()
+    _async_client: Optional[AsyncClient] = PrivateAttr(default=None)
+    _async_client_loop: Optional[asyncio.AbstractEventLoop] = PrivateAttr(default=None)
+    _client_kwargs: Dict[str, Any] = PrivateAttr(default_factory=dict)
 
     def __init__(
         self,
@@ -63,7 +66,20 @@ class OllamaEmbedding(BaseEmbedding):
 
         client_kwargs = client_kwargs or {}
         self._client = Client(host=self.base_url, **client_kwargs)
-        self._async_client = AsyncClient(host=self.base_url, **client_kwargs)
+        self._client_kwargs = client_kwargs
+
+    @property
+    def async_client(self) -> AsyncClient:
+        # The underlying httpx client is bound to the event loop it first ran
+        # on, so make a new client when we are called from a different loop.
+        try:
+            loop: Optional[asyncio.AbstractEventLoop] = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if self._async_client is None or loop is not self._async_client_loop:
+            self._async_client_loop = loop
+            self._async_client = AsyncClient(host=self.base_url, **self._client_kwargs)
+        return self._async_client
 
     @classmethod
     def class_name(cls) -> str:
@@ -111,7 +127,7 @@ class OllamaEmbedding(BaseEmbedding):
 
     async def aget_general_text_embeddings(self, texts: List[str]) -> List[List[float]]:
         """Asynchronously get Ollama embeddings."""
-        result = await self._async_client.embed(
+        result = await self.async_client.embed(
             model=self.model_name,
             input=texts,
             options=self.ollama_additional_kwargs,
@@ -131,7 +147,7 @@ class OllamaEmbedding(BaseEmbedding):
 
     async def aget_general_text_embedding(self, prompt: str) -> List[float]:
         """Asynchronously get Ollama embedding."""
-        result = await self._async_client.embed(
+        result = await self.async_client.embed(
             model=self.model_name,
             input=prompt,
             options=self.ollama_additional_kwargs,
