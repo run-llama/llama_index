@@ -125,6 +125,25 @@ def test_predict_and_call(
     assert all(tool_output.is_error for tool_output in response.sources)
 
 
+@pytest.mark.parametrize("parallel", [False, True])
+def test_predict_and_call_without_tool_calls(
+    person_tool: FunctionTool, parallel: bool
+) -> None:
+    llm = MockFunctionCallingLLM([])
+    answer = ChatResponse(
+        message=ChatMessage(role="assistant", content="Direct answer")
+    )
+    with patch.object(MockFunctionCallingLLM, "chat", return_value=answer):
+        response = llm.predict_and_call(
+            tools=[person_tool],
+            allow_parallel_tool_calls=parallel,
+            error_on_no_tool_call=False,
+        )
+
+    assert response.response == "Direct answer"
+    assert response.sources == []
+
+
 def test_predict_and_call_throws_if_error_on_tool(
     person_tool: FunctionTool, person_tool_selection: ToolSelection
 ) -> None:
@@ -142,6 +161,26 @@ async def test_apredict_and_call(
     llm = MockFunctionCallingLLM([person_tool_selection])
     response = await llm.apredict_and_call(tools=[person_tool])
     assert all(tool_output.is_error for tool_output in response.sources)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("parallel", [False, True])
+async def test_apredict_and_call_without_tool_calls(
+    person_tool: FunctionTool, parallel: bool
+) -> None:
+    llm = MockFunctionCallingLLM([])
+    answer = ChatResponse(
+        message=ChatMessage(role="assistant", content="Direct answer")
+    )
+    with patch.object(MockFunctionCallingLLM, "achat", return_value=answer):
+        response = await llm.apredict_and_call(
+            tools=[person_tool],
+            allow_parallel_tool_calls=parallel,
+            error_on_no_tool_call=False,
+        )
+
+    assert response.response == "Direct answer"
+    assert response.sources == []
 
 
 @pytest.mark.asyncio
