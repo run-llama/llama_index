@@ -1,7 +1,7 @@
 """Node postprocessor."""
 
 import logging
-from typing import Dict, List, Optional, cast
+from typing import Dict, List, Optional, Set, cast
 
 from llama_index.core.bridge.pydantic import (
     Field,
@@ -16,7 +16,12 @@ from llama_index.core.response_synthesizers import (
     ResponseMode,
     get_response_synthesizer,
 )
-from llama_index.core.schema import NodeRelationship, NodeWithScore, QueryBundle
+from llama_index.core.schema import (
+    NodeRelationship,
+    NodeWithScore,
+    QueryBundle,
+    RelatedNodeInfo,
+)
 from llama_index.core.settings import Settings
 from llama_index.core.storage.docstore import BaseDocumentStore
 
@@ -266,6 +271,46 @@ DEFAULT_REFINE_INFER_PREV_NEXT_TMPL = (
 )
 
 
+def _order_by_chain(all_nodes: Dict[str, NodeWithScore]) -> List[NodeWithScore]:
+    """
+    Order nodes by their prev/next chains.
+
+    Each chain is emitted in source order; chains and unlinked nodes keep
+    first-encounter order. Only links between the given nodes are used.
+    """
+    prev_ids: Dict[str, str] = {}
+    next_ids: Dict[str, str] = {}
+    for node_id, node_with_score in all_nodes.items():
+        rels = node_with_score.node.relationships
+        prev_info = rels.get(NodeRelationship.PREVIOUS)
+        next_info = rels.get(NodeRelationship.NEXT)
+        if isinstance(prev_info, RelatedNodeInfo) and prev_info.node_id in all_nodes:
+            prev_ids[node_id] = prev_info.node_id
+            next_ids[prev_info.node_id] = node_id
+        if isinstance(next_info, RelatedNodeInfo) and next_info.node_id in all_nodes:
+            next_ids[node_id] = next_info.node_id
+            prev_ids[next_info.node_id] = node_id
+
+    ordered: List[NodeWithScore] = []
+    visited: Set[str] = set()
+    for node_id in all_nodes:
+        if node_id in visited:
+            continue
+        head = node_id
+        seen = {head}
+        while head in prev_ids and prev_ids[head] not in seen:
+            head = prev_ids[head]
+            seen.add(head)
+        cur: Optional[str] = head
+        while cur is not None and cur not in visited:
+            visited.add(cur)
+            ordered.append(all_nodes[cur])
+            cur = next_ids.get(cur)
+    # forked or inconsistent links can leave nodes unreached: never drop them
+    ordered.extend(nwc for nid, nwc in all_nodes.items() if nid not in visited)
+    return ordered
+
+
 class AutoPrevNextNodePostprocessor(BaseNodePostprocessor):
     """
     Previous/Next Node post-processor.
@@ -359,8 +404,7 @@ class AutoPrevNextNodePostprocessor(BaseNodePostprocessor):
             else:
                 raise ValueError(f"Invalid mode: {mode}")
 
-        sorted_nodes = sorted(all_nodes.values(), key=lambda x: x.node.node_id)
-        return list(sorted_nodes)
+        return _order_by_chain(all_nodes)
 
 
 class LongContextReorder(BaseNodePostprocessor):

@@ -2,10 +2,14 @@
 
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Dict, cast
+from typing import Any, Dict, Generator, List, Tuple, cast
 
 import pytest
+from llama_index.core.base.llms.types import CompletionResponse, LLMMetadata
+from llama_index.core.llms.callbacks import llm_completion_callback
+from llama_index.core.llms.custom import CustomLLM
 from llama_index.core.postprocessor.node import (
+    AutoPrevNextNodePostprocessor,
     KeywordNodePostprocessor,
     PrevNextNodePostprocessor,
 )
@@ -153,6 +157,165 @@ def test_forward_back_processor(tmp_path: Path) -> None:
     # check that raises value error for invalid mode
     with pytest.raises(ValueError):
         PrevNextNodePostprocessor(docstore=docstore, num_nodes=4, mode="asdfasdf")
+
+
+class _FixedAnswerLLM(CustomLLM):
+    """LLM that always answers with the same string."""
+
+    answer: str = "NEXT"
+
+    @property
+    def metadata(self) -> LLMMetadata:
+        return LLMMetadata(context_window=4096, num_output=16, model_name="fixed")
+
+    @llm_completion_callback()
+    def complete(
+        self, prompt: str, formatted: bool = False, **kwargs: Any
+    ) -> CompletionResponse:
+        return CompletionResponse(text=self.answer)
+
+    @llm_completion_callback()
+    def stream_complete(
+        self, prompt: str, formatted: bool = False, **kwargs: Any
+    ) -> Generator[CompletionResponse, None, None]:
+        yield CompletionResponse(text=self.answer, delta=self.answer)
+
+
+def _linked_docstore(
+    node_ids: List[str],
+) -> Tuple[List[TextNode], SimpleDocumentStore]:
+    """Build a chain of nodes whose ids do not sort in chain order."""
+    nodes = [TextNode(text=f"Section {i}", id_=nid) for i, nid in enumerate(node_ids)]
+    for i, node in enumerate(nodes):
+        if i > 0:
+            node.relationships[NodeRelationship.PREVIOUS] = RelatedNodeInfo(
+                node_id=nodes[i - 1].node_id
+            )
+        if i < len(nodes) - 1:
+            node.relationships[NodeRelationship.NEXT] = RelatedNodeInfo(
+                node_id=nodes[i + 1].node_id
+            )
+    docstore = SimpleDocumentStore()
+    docstore.add_documents(nodes)
+    return nodes, docstore
+
+
+@pytest.mark.parametrize(
+    ("answer", "retrieved", "expected"),
+    [
+        ("NEXT", [1], ["Section 1", "Section 2", "Section 3"]),
+        ("PREVIOUS", [3], ["Section 1", "Section 2", "Section 3"]),
+    ],
+)
+def test_auto_prev_next_keeps_reading_order(
+    answer: str, retrieved: List[int], expected: List[str]
+) -> None:
+    """Expanded nodes follow prev/next order, not node id order."""
+    nodes, docstore = _linked_docstore(["d", "c", "b", "a"])
+    postprocessor = AutoPrevNextNodePostprocessor(
+        docstore=docstore, llm=_FixedAnswerLLM(answer=answer), num_nodes=2
+    )
+    processed = postprocessor.postprocess_nodes(
+        [NodeWithScore(node=nodes[i], score=0.9) for i in retrieved],
+        query_bundle=QueryBundle("what comes next?"),
+    )
+    assert [n.node.text for n in processed] == expected
+
+
+def test_auto_prev_next_keeps_unrelated_nodes_in_retrieval_order() -> None:
+    """Nodes that are not neighbours keep the order they were retrieved in."""
+    nodes, docstore = _linked_docstore(["d", "c", "b", "a"])
+    postprocessor = AutoPrevNextNodePostprocessor(
+        docstore=docstore, llm=_FixedAnswerLLM(answer="NONE"), num_nodes=1
+    )
+    processed = postprocessor.postprocess_nodes(
+        [
+            NodeWithScore(node=nodes[0], score=0.9),
+            NodeWithScore(node=nodes[3], score=0.8),
+        ],
+        query_bundle=QueryBundle("what is this?"),
+    )
+    assert [n.node.text for n in processed] == ["Section 0", "Section 3"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "retrieved", "expected"),
+    [
+        ("NEXT", [3, 0], [0, 1, 2, 3, 4]),
+        ("PREVIOUS", [1, 4], [0, 1, 2, 3, 4]),
+    ],
+)
+def test_auto_prev_next_joins_adjacent_windows(
+    answer: str, retrieved: List[int], expected: List[int]
+) -> None:
+    """Windows from several hits are joined into one chain in source order."""
+    nodes, docstore = _linked_docstore(["e", "d", "c", "b", "a"])
+    postprocessor = AutoPrevNextNodePostprocessor(
+        docstore=docstore, llm=_FixedAnswerLLM(answer=answer), num_nodes=2
+    )
+    hits = [
+        NodeWithScore(node=nodes[i], score=1.0 - 0.1 * k)
+        for k, i in enumerate(retrieved)
+    ]
+    processed = postprocessor.postprocess_nodes(hits, query_bundle=QueryBundle("q"))
+    assert [n.node.text for n in processed] == [f"Section {i}" for i in expected]
+
+
+def test_auto_prev_next_terminates_on_cyclic_links() -> None:
+    """A cycle in the prev/next links does not loop or drop nodes."""
+    nodes, docstore = _linked_docstore(["c", "b", "a"])
+    nodes[0].relationships[NodeRelationship.PREVIOUS] = RelatedNodeInfo(
+        node_id=nodes[2].node_id
+    )
+    nodes[2].relationships[NodeRelationship.NEXT] = RelatedNodeInfo(
+        node_id=nodes[0].node_id
+    )
+    docstore.add_documents(nodes)
+    postprocessor = AutoPrevNextNodePostprocessor(
+        docstore=docstore, llm=_FixedAnswerLLM(answer="NONE"), num_nodes=1
+    )
+    processed = postprocessor.postprocess_nodes(
+        [NodeWithScore(node=n, score=1.0) for n in nodes],
+        query_bundle=QueryBundle("q"),
+    )
+    texts = [n.node.text for n in processed]
+    assert len(texts) == 3
+    assert sorted(texts) == [f"Section {i}" for i in range(3)]
+
+
+def test_auto_prev_next_never_drops_nodes_on_forked_links() -> None:
+    """Forked links (two nodes claiming the same predecessor) lose nothing."""
+    nodes = [TextNode(text=t, id_=i) for t, i in (("A", "a"), ("B", "b"), ("C", "c"))]
+    nodes[0].relationships[NodeRelationship.NEXT] = RelatedNodeInfo(node_id="b")
+    nodes[1].relationships[NodeRelationship.PREVIOUS] = RelatedNodeInfo(node_id="a")
+    nodes[2].relationships[NodeRelationship.PREVIOUS] = RelatedNodeInfo(node_id="a")
+    docstore = SimpleDocumentStore()
+    docstore.add_documents(nodes)
+    postprocessor = AutoPrevNextNodePostprocessor(
+        docstore=docstore, llm=_FixedAnswerLLM(answer="NONE"), num_nodes=1
+    )
+    processed = postprocessor.postprocess_nodes(
+        [NodeWithScore(node=n, score=1.0) for n in nodes],
+        query_bundle=QueryBundle("q"),
+    )
+    assert sorted(n.node.text for n in processed) == ["A", "B", "C"]
+
+
+def test_auto_prev_next_ignores_list_valued_relationships() -> None:
+    """A list-valued PREVIOUS relationship must not raise for answer NONE."""
+    node = TextNode(text="A", id_="a")
+    node.relationships[NodeRelationship.PREVIOUS] = [  # type: ignore[assignment]
+        RelatedNodeInfo(node_id="x")
+    ]
+    postprocessor = AutoPrevNextNodePostprocessor(
+        docstore=SimpleDocumentStore(),
+        llm=_FixedAnswerLLM(answer="NONE"),
+        num_nodes=1,
+    )
+    processed = postprocessor.postprocess_nodes(
+        [NodeWithScore(node=node, score=1.0)], query_bundle=QueryBundle("q")
+    )
+    assert [n.node.text for n in processed] == ["A"]
 
 
 def test_fixed_recency_postprocessor() -> None:
