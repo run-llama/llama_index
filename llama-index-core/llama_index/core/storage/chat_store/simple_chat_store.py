@@ -88,7 +88,7 @@ class SimpleChatStore(BaseChatStore):
         fs = fs or fsspec.filesystem("file")
         dirpath = os.path.dirname(persist_path)
         if not fs.exists(dirpath):
-            fs.makedirs(dirpath)
+            fs.makedirs(dirpath, exist_ok=True)
 
         with fs.open(persist_path, "w", encoding="utf-8") as f:
             # model_dump_json writes non-ascii characters as-is, while BaseComponent.json()
