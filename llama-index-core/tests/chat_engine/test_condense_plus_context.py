@@ -142,3 +142,132 @@ async def test_chat_astream(chat_engine: CondensePlusContextChatEngine):
     assert "Hello World!" in str(response)
     assert "What is the capital of the moon?" in str(response)
     assert len(chat_engine.chat_history) == 4
+
+
+def _empty_chat_engine(
+    fallback_to_llm: bool = False,
+) -> CondensePlusContextChatEngine:
+    index = VectorStoreIndex.from_documents([], embed_model=MockEmbedding(embed_dim=3))
+    retriever = index.as_retriever()
+    return CondensePlusContextChatEngine.from_defaults(
+        retriever,
+        llm=MockLLM(),
+        system_prompt=SYSTEM_PROMPT,
+        fallback_to_llm=fallback_to_llm,
+    )
+
+
+def test_empty_retrieval_defaults_to_empty_response():
+    engine = _empty_chat_engine(fallback_to_llm=False)
+    response = engine.chat("Hello World!")
+    assert str(response) == "Empty Response"
+    assert response.source_nodes == []
+
+
+@pytest.mark.asyncio
+async def test_empty_retrieval_astream_defaults_to_empty_response():
+    engine = _empty_chat_engine(fallback_to_llm=False)
+    response = await engine.astream_chat("Hello World!")
+    tokens = [token async for token in response.async_response_gen()]
+    assert "".join(tokens) == "Empty Response"
+    assert response.source_nodes == []
+
+
+def test_empty_retrieval_fallback_to_llm_chat():
+    engine = _empty_chat_engine(fallback_to_llm=True)
+    response = engine.chat("Hello World!")
+    assert str(response) != "Empty Response"
+    assert SYSTEM_PROMPT in str(response)
+    assert "Hello World!" in str(response)
+    assert response.source_nodes == []
+    assert len(engine.chat_history) == 2
+
+    followup = engine.chat("Follow up question")
+    assert SYSTEM_PROMPT in str(followup)
+    assert "Hello World!" in str(followup)
+    assert "Follow up question" in str(followup)
+    assert len(engine.chat_history) == 4
+
+
+def test_empty_retrieval_fallback_to_llm_stream_chat():
+    engine = _empty_chat_engine(fallback_to_llm=True)
+    response = engine.stream_chat("Hello World!")
+    tokens = list(response.response_gen)
+    assert len(tokens) > 1
+    assert str(response) != "Empty Response"
+    assert SYSTEM_PROMPT in str(response)
+    assert "Hello World!" in str(response)
+    assert response.source_nodes == []
+    assert len(engine.chat_history) == 2
+
+
+@pytest.mark.asyncio
+async def test_empty_retrieval_fallback_to_llm_achat():
+    engine = _empty_chat_engine(fallback_to_llm=True)
+    response = await engine.achat("Hello World!")
+    assert str(response) != "Empty Response"
+    assert SYSTEM_PROMPT in str(response)
+    assert "Hello World!" in str(response)
+    assert response.source_nodes == []
+    assert len(engine.chat_history) == 2
+
+    followup = await engine.achat("Follow up question")
+    assert SYSTEM_PROMPT in str(followup)
+    assert "Hello World!" in str(followup)
+    assert "Follow up question" in str(followup)
+    assert len(engine.chat_history) == 4
+
+
+@pytest.mark.asyncio
+async def test_empty_retrieval_fallback_to_llm_astream_chat():
+    engine = _empty_chat_engine(fallback_to_llm=True)
+    response = await engine.astream_chat("Hello World!")
+    tokens = [token async for token in response.async_response_gen()]
+    assert len(tokens) > 1
+    assert str(response) != "Empty Response"
+    assert SYSTEM_PROMPT in str(response)
+    assert "Hello World!" in str(response)
+    assert response.source_nodes == []
+    assert len(engine.chat_history) == 2
+
+
+def test_fallback_to_llm_uses_context_when_nodes_present():
+    doc_text = "Unique knowledge base fact: zorblax-42."
+    index = VectorStoreIndex.from_documents(
+        [Document(text=doc_text)], embed_model=MockEmbedding(embed_dim=3)
+    )
+    engine = CondensePlusContextChatEngine.from_defaults(
+        index.as_retriever(),
+        llm=MockLLM(),
+        system_prompt=SYSTEM_PROMPT,
+        fallback_to_llm=True,
+    )
+    response = engine.chat("What is zorblax?")
+    assert doc_text in str(response)
+    assert len(response.source_nodes) == 1
+
+
+@pytest.mark.asyncio
+async def test_empty_retrieval_fallback_normalizes_non_str_content_to_str(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from types import SimpleNamespace
+
+    engine = _empty_chat_engine(fallback_to_llm=True)
+    fake_response = SimpleNamespace(
+        message=SimpleNamespace(content=[{"type": "text", "text": "hi"}])
+    )
+    monkeypatch.setattr(MockLLM, "chat", lambda *_a, **_kw: fake_response)
+
+    async def _fake_achat(*_a, **_kw):
+        return fake_response
+
+    monkeypatch.setattr(MockLLM, "achat", _fake_achat)
+
+    sync_resp = engine.chat("Hello")
+    assert isinstance(sync_resp.response, str)
+    assert "hi" in sync_resp.response
+
+    async_resp = await engine.achat("Hello")
+    assert isinstance(async_resp.response, str)
+    assert "hi" in async_resp.response
