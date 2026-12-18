@@ -1,3 +1,5 @@
+from typing import Any, Dict, List, Union
+
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 
 
@@ -9,7 +11,7 @@ class SalesforceToolSpec(BaseToolSpec):
 
     """
 
-    spec_functions = ["execute_sosl", "execute_soql"]
+    spec_functions = ["execute_sosl", "execute_soql", "describe_object"]
 
     def __init__(self, **kargs) -> None:
         """Initialize with parameters for Salesforce connection."""
@@ -56,3 +58,41 @@ class SalesforceToolSpec(BaseToolSpec):
         except SalesforceError as err:
             return f"Error running SOQL query: {err}"
         return res
+
+    def describe_object(self, object_name: str) -> Union[str, List[Dict[str, Any]]]:
+        """
+        Returns the fields of a Salesforce object, so that valid SOQL and SOSL
+        can be written without guessing field names.
+
+        Each field is a dict with its API `name`, `label` and `type`. Picklist
+        fields also list their active `picklistValues`, and lookup fields list
+        the objects they point to in `referenceTo`.
+
+        Arguments:
+        * object_name -- the API name of the object, e.g. `Account`,
+                         `Opportunity` or `Invoice__c`.
+
+        """
+        from simple_salesforce import SalesforceError
+
+        try:
+            res = getattr(self.sf, object_name).describe()
+        except SalesforceError as err:
+            return f"Error describing {object_name}: {err}"
+
+        fields = []
+        for field in res.get("fields", []):
+            info = {
+                "name": field["name"],
+                "label": field.get("label"),
+                "type": field.get("type"),
+            }
+            if field.get("referenceTo"):
+                info["referenceTo"] = field["referenceTo"]
+            picklist = [
+                v["value"] for v in field.get("picklistValues") or [] if v.get("active")
+            ]
+            if picklist:
+                info["picklistValues"] = picklist
+            fields.append(info)
+        return fields
