@@ -306,9 +306,16 @@ class ChromaVectorStore(BasePydanticVectorStore):
                 metadata_dict = node_to_metadata_dict(
                     node, remove_text=True, flat_metadata=self.flat_metadata
                 )
-                for key in metadata_dict:
-                    if metadata_dict[key] is None:
-                        metadata_dict[key] = ""
+                # Chroma rejects None metadata values. Drop those keys
+                # instead of writing "", which would make a null field
+                # match an empty-string filter (and miss != / nin filters).
+                # The original metadata, None included, is still restored
+                # from _node_content on read.
+                metadata_dict = {
+                    key: value
+                    for key, value in metadata_dict.items()
+                    if value is not None
+                }
                 metadatas.append(metadata_dict)
                 ids.append(node.node_id)
                 documents.append(node.get_content(metadata_mode=MetadataMode.NONE))
