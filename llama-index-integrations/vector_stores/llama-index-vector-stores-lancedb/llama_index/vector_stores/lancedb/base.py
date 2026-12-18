@@ -397,8 +397,11 @@ class LanceDBVectorStore(BasePydanticVectorStore):
             metadata = node_to_metadata_dict(
                 node, remove_text=False, flat_metadata=self.flat_metadata
             )
-            if not self._metadata_keys:
-                self._metadata_keys = list(metadata.keys())
+            if self._metadata_keys is None:
+                self._metadata_keys = []
+            for key in metadata:
+                if key not in self._metadata_keys:
+                    self._metadata_keys.append(key)
             append_data = {
                 "id": node.node_id,
                 self.doc_id_key: node.ref_doc_id,

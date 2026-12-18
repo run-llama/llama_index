@@ -513,3 +513,40 @@ def test_filter_fixes(tmp_path: Path, embed_model) -> None:
     assert len(res_int) == 2
     ids_int = sorted([n.text for n in res_int])
     assert ids_int == ["node1", "node3"]
+
+
+@pytest.mark.skipif(
+    deps is None,
+    reason="Need to install lancedb locally to run this test.",
+)
+def test_filter_on_key_missing_from_first_node(tmp_path: Path, embed_model) -> None:
+    """Metadata keys of every added node are known, not only the first node's."""
+    vector_store = LanceDBVectorStore(uri=str(tmp_path / "test_lancedb_keys"))
+
+    vector_store.add(
+        [
+            TextNode(
+                id_="a",
+                text="node1",
+                metadata={"author": "Ann"},
+                embedding=embed_model.get_text_embedding("node1"),
+            ),
+            TextNode(
+                id_="b",
+                text="node2",
+                metadata={"author": "Bob", "year": 2020},
+                embedding=embed_model.get_text_embedding("node2"),
+            ),
+        ]
+    )
+
+    def matching_ids(key: str, value: Any) -> list[str]:
+        query = VectorStoreQuery(
+            query_embedding=embed_model.get_text_embedding("node"),
+            similarity_top_k=5,
+            filters=MetadataFilters(filters=[MetadataFilter(key=key, value=value)]),
+        )
+        return sorted(vector_store.query(query).ids)
+
+    assert matching_ids("author", "Bob") == ["b"]
+    assert matching_ids("year", 2020) == ["b"]
