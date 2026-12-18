@@ -2,6 +2,7 @@
 
 from typing import List
 
+import numpy as np
 import pytest
 
 from llama_index.core.base.embeddings.base import BaseEmbedding
@@ -53,8 +54,8 @@ def test_embedding_retriever(index: DocumentSummaryIndex) -> None:
     assert results[1].node.ref_doc_id == "doc_4"
 
 
-def test_embedding_retriever_returns_similarity_scores(patch_llm_predictor) -> None:
-    index = DocumentSummaryIndex.from_documents(
+def _keyword_index() -> DocumentSummaryIndex:
+    return DocumentSummaryIndex.from_documents(
         [
             Document(text="This is a test.", id_="doc_1"),
             Document(text="Hello world.", id_="doc_2"),
@@ -66,13 +67,36 @@ def test_embedding_retriever_returns_similarity_scores(patch_llm_predictor) -> N
         summary_query="summary_query",
         embed_model=KeywordEmbedding(),
     )
-    retriever = index.as_retriever(similarity_top_k=2)
+
+
+def test_embedding_retriever_returns_similarity_scores(patch_llm_predictor) -> None:
+    retriever = _keyword_index().as_retriever(similarity_top_k=2)
     assert isinstance(retriever, DocumentSummaryIndexEmbeddingRetriever)
 
     results = retriever.retrieve("Test query")
 
     # each node carries the similarity score of the summary it was retrieved by
     assert [r.node.ref_doc_id for r in results] == ["doc_2", "doc_1"]
+    assert [r.score for r in results] == pytest.approx([1.0, 0.6])
+
+
+def test_embedding_retriever_accepts_array_similarities(
+    patch_llm_predictor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # vector stores such as DocArray return the similarities as a NumPy array
+    index = _keyword_index()
+    vector_store_cls = type(index.vector_store)
+    query = vector_store_cls.query
+
+    def array_query(self, *args, **kwargs):
+        result = query(self, *args, **kwargs)
+        result.similarities = np.array(result.similarities)
+        return result
+
+    monkeypatch.setattr(vector_store_cls, "query", array_query)
+
+    results = index.as_retriever(similarity_top_k=2).retrieve("Test query")
+
     assert [r.score for r in results] == pytest.approx([1.0, 0.6])
 
 

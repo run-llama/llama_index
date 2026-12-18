@@ -184,7 +184,10 @@ class DocumentSummaryIndexEmbeddingRetriever(BaseRetriever):
             )
 
         # propagate each summary's similarity score to the nodes it maps to
-        similarities = query_result.similarities or []
+        # some vector stores (e.g. DocArray) return a NumPy array, so no truth test
+        similarities = (
+            query_result.similarities if query_result.similarities is not None else []
+        )
         results = []
         for idx, summary_id in enumerate(top_k_summary_ids):
             score = similarities[idx] if idx < len(similarities) else None
