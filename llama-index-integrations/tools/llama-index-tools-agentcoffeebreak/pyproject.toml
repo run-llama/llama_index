@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-mock==3.11.1",
+]
+
+[project]
+name = "llama-index-tools-agentcoffeebreak"
+version = "0.1.0"
+description = "llama-index tools agentcoffeebreak integration: delegate timers, watches and fetches to a hosted wake/watch service instead of polling"
+authors = [{name = "AgentCoffeeBreak", email = "hello@agentcoffeebreak.com"}]
+requires-python = ">=3.11,<4.0"
+readme = "README.md"
+license = "MIT"
+maintainers = [{name = "AgentCoffeeBreak"}]
+dependencies = [
+    "llama-index-core>=0.13.0,<0.15",
+    "agentcoffeebreak>=0.7.1",
+]
+
+[tool.hatch.build.targets.sdist]
+include = ["llama_index/"]
+exclude = ["**/BUILD"]
+
+[tool.hatch.build.targets.wheel]
+include = ["llama_index/"]
+exclude = ["**/BUILD"]
+
+[tool.llamahub]
+contains_example = false
+import_path = "llama_index.tools.agentcoffeebreak"
+
+[tool.llamahub.class_authors]
+AgentCoffeeBreakToolSpec = "AgentCoffeeBreak"
