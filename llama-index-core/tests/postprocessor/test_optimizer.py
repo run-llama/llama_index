@@ -1,11 +1,17 @@
 """Test optimization."""
 
+import re
 from typing import Any, List
 from unittest.mock import patch
 
 from llama_index.core.embeddings.mock_embed_model import MockEmbedding
 from llama_index.core.postprocessor.optimizer import SentenceEmbeddingOptimizer
-from llama_index.core.schema import NodeWithScore, QueryBundle, TextNode
+from llama_index.core.schema import (
+    MetadataMode,
+    NodeWithScore,
+    QueryBundle,
+    TextNode,
+)
 
 
 def mock_tokenizer_fn(text: str) -> List[str]:
@@ -143,3 +149,38 @@ def test_optimizer(_mock_embeds: Any, _mock_embed: Any) -> None:
         [NodeWithScore(node=orig_node)], query
     )[0]
     assert optimized_node.node.get_content() == "world foo bar"
+
+
+class CapitalEmbedding(MockEmbedding):
+    """Embed a sentence by the countries it mentions."""
+
+    def _get_text_embedding(self, text: str) -> List[float]:
+        return [float("France" in text), float("Japan" in text)]
+
+    def _get_text_embeddings(self, texts: List[str]) -> List[List[float]]:
+        return [self._get_text_embedding(text) for text in texts]
+
+
+def test_optimizer_does_not_copy_metadata_into_text() -> None:
+    """The shortened text must not contain the node's metadata header."""
+    optimizer = SentenceEmbeddingOptimizer(
+        embed_model=CapitalEmbedding(embed_dim=2),
+        tokenizer_fn=lambda text: re.split(r"(?<=\.)\s+", text),
+        threshold_cutoff=0.5,
+        context_before=0,
+        context_after=0,
+    )
+    query = QueryBundle(query_str="France", embedding=[1.0, 0.0])
+    orig_node = TextNode(
+        text="Paris is in France. Tokyo is in Japan.",
+        metadata={"file_name": "atlas.txt"},
+    )
+    optimized_node = optimizer.postprocess_nodes(
+        [NodeWithScore(node=orig_node)], query
+    )[0]
+
+    assert optimized_node.node.get_content() == "Paris is in France."
+    assert (
+        optimized_node.node.get_content(metadata_mode=MetadataMode.LLM)
+        == "file_name: atlas.txt\n\nParis is in France."
+    )
