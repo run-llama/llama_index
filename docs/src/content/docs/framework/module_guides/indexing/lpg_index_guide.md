@@ -246,7 +246,7 @@ prompt = (
 )
 
 
-def parse_fn(self, output: str) -> list[str]:
+def parse_fn(output: str) -> list[str]:
     matches = output.strip().split("^")
 
     # capitalize to normalize with ingestion
@@ -267,6 +267,8 @@ synonym_retriever = LLMSynonymRetriever(
 
 retriever = index.as_retriever(sub_retrievers=[synonym_retriever])
 ```
+
+A custom `output_parsing_fn` controls the case of the entity IDs it returns. Keep the IDs in the case used by your graph store. The built-in parser still capitalizes each match for the default ingestion pipeline.
 
 #### (default, if supported) `VectorContextRetriever`
 
