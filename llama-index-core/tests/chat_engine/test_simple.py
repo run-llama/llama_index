@@ -137,6 +137,45 @@ async def test_streaming_response_awrite_history_handles_multiblock_message():
     assert message.blocks == [TextBlock(text="new text")]
 
 
+@pytest.mark.asyncio
+async def test_streaming_response_awrite_history_cancelled_does_not_livelock() -> None:
+    stream_started = asyncio.Event()
+    never_finish = asyncio.Event()
+
+    async def blocked_chat_stream() -> AsyncIterator[ChatResponse]:
+        stream_started.set()
+        await never_finish.wait()
+        yield ChatResponse(
+            message=ChatMessage(role=MessageRole.ASSISTANT, content=""),
+            delta="",
+        )
+
+    memory = MockMemory()
+    response = StreamingAgentChatResponse(achat_stream=blocked_chat_stream())
+    response.awrite_response_to_history_task = asyncio.create_task(
+        response.awrite_response_to_history(memory)  # type: ignore[arg-type]
+    )
+
+    async def consume() -> list[str]:
+        return [chunk async for chunk in response.async_response_gen()]
+
+    consumer_task = asyncio.create_task(consume())
+    await stream_started.wait()
+    await asyncio.sleep(0)
+
+    response.awrite_response_to_history_task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(consumer_task, timeout=1.0)
+
+    assert response.is_done is True
+    assert response.new_item_event is not None and response.new_item_event.is_set()
+    assert (
+        response.is_function_false_event is not None
+        and response.is_function_false_event.is_set()
+    )
+
+
 def test_simple_chat_engine_astream_exception_handling():
     """
     Test that an exception thrown while retrieving the streamed LLM response gets bubbled up to the user.
