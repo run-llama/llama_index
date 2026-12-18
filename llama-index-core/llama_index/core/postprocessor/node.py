@@ -146,6 +146,54 @@ def get_backward_nodes(
     return nodes
 
 
+def _order_by_relationships(
+    all_nodes: Dict[str, NodeWithScore],
+) -> List[NodeWithScore]:
+    """
+    Order nodes by their previous/next relationships.
+
+    Linked nodes come out in reading order, using either side of a link.
+    Separate runs keep the order in which their first node appears in
+    ``all_nodes``. Every node is returned exactly once.
+    """
+    prev_ids: Dict[str, str] = {}
+    next_ids: Dict[str, str] = {}
+    for node_id, node in all_nodes.items():
+        prev_info = node.node.prev_node
+        next_info = node.node.next_node
+        if prev_info is not None and prev_info.node_id in all_nodes:
+            prev_ids[node_id] = prev_info.node_id
+        if next_info is not None and next_info.node_id in all_nodes:
+            next_ids[node_id] = next_info.node_id
+    # A link set on one side only still counts for the other side.
+    for node_id, prev_id in list(prev_ids.items()):
+        next_ids.setdefault(prev_id, node_id)
+    for node_id, next_id in list(next_ids.items()):
+        prev_ids.setdefault(next_id, node_id)
+
+    ordered: List[NodeWithScore] = []
+    seen: set[str] = set()
+    for node_id in all_nodes:
+        if node_id in seen:
+            continue
+        seen.add(node_id)
+        before: List[str] = []
+        current = prev_ids.get(node_id)
+        while current is not None and current not in seen:
+            seen.add(current)
+            before.append(current)
+            current = prev_ids.get(current)
+        after: List[str] = []
+        current = next_ids.get(node_id)
+        while current is not None and current not in seen:
+            seen.add(current)
+            after.append(current)
+            current = next_ids.get(current)
+        run = [*reversed(before), node_id, *after]
+        ordered.extend(all_nodes[run_id] for run_id in run)
+    return ordered
+
+
 class PrevNextNodePostprocessor(BaseNodePostprocessor):
     """
     Previous/Next Node post-processor.
@@ -359,8 +407,7 @@ class AutoPrevNextNodePostprocessor(BaseNodePostprocessor):
             else:
                 raise ValueError(f"Invalid mode: {mode}")
 
-        sorted_nodes = sorted(all_nodes.values(), key=lambda x: x.node.node_id)
-        return list(sorted_nodes)
+        return _order_by_relationships(all_nodes)
 
 
 class LongContextReorder(BaseNodePostprocessor):
