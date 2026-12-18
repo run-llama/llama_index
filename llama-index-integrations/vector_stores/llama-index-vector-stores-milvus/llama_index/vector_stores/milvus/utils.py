@@ -112,8 +112,16 @@ def parse_filter_value(filter_value: any, is_text_match: bool = False):
         return filter_value
 
     if is_text_match:
-        # Per Milvus, "only prefix pattern match like ab% and equal match like ab(no wildcards) are supported"
-        return f"'{filter_value!s}%'"
+        # Escape LIKE wildcards (%, _) and backslash/single quotes so literal values
+        # do not act as unintended wildcards in Milvus prefix LIKE filters.
+        escaped = (
+            str(filter_value)
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        return f"'{escaped}%'"
 
     if isinstance(filter_value, str):
         # Escape single quotes in strings
