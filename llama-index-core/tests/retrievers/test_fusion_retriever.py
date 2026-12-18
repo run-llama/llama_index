@@ -33,3 +33,36 @@ async def test_aretrieve_uses_async_query_generation():
     await retriever.aretrieve("test query")
 
     assert async_called
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        (" \n```\nfirst\nsecond\n```\n", ["first", "second"]),
+        ("```text\nfirst\nsecond\n```", ["first", "second"]),
+        ("```markdown\nfirst\nsecond\n```", ["first", "second"]),
+        ("```TXT\nfirst\nsecond\n```", ["first", "second"]),
+        ("```如何学习Python\nPython实战\n```", ["如何学习Python", "Python实战"]),
+        ("```first\nsecond\n```", ["first", "second"]),
+        (" \n```plaintext\r\nfirst\r\nsecond\r\nthird\r\n``` ", ["first", "second"]),
+        (" first \n\n second \nthird", ["first", "second"]),
+        ("```first query\nsecond", ["first query", "second"]),
+        ("```first query\nsecond\n```", ["first query", "second"]),
+        ("\n  ", []),
+    ],
+)
+async def test_query_parsing_and_limit(use_async, response, expected):
+    retriever = QueryFusionRetriever(
+        retrievers=[MockRetriever()],
+        llm=MockLLM(),
+        query_gen_prompt="{query}",
+        num_queries=3,
+    )
+    if use_async:
+        queries = await retriever._aget_queries(response)
+    else:
+        queries = retriever._get_queries(response)
+
+    assert [q.query_str for q in queries] == expected
