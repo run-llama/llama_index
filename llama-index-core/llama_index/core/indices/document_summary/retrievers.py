@@ -183,11 +183,17 @@ class DocumentSummaryIndexEmbeddingRetriever(BaseRetriever):
                 "Vector store query result should return at least one of nodes or ids."
             )
 
+        # propagate each summary's similarity score to the nodes it maps to
+        # some vector stores (e.g. DocArray) return a NumPy array, so no truth test
+        similarities = (
+            query_result.similarities if query_result.similarities is not None else []
+        )
         results = []
-        for summary_id in top_k_summary_ids:
+        for idx, summary_id in enumerate(top_k_summary_ids):
+            score = similarities[idx] if idx < len(similarities) else None
             node_ids = self._index_struct.summary_id_to_node_ids[summary_id]
             nodes = self._docstore.get_nodes(node_ids)
-            results.extend([NodeWithScore(node=n) for n in nodes])
+            results.extend([NodeWithScore(node=n, score=score) for n in nodes])
         return results
 
 
