@@ -6,6 +6,22 @@ tools = AgentCoffeeBreakToolSpec().to_tool_list()
 # first call creates the job — first 5 jobs free, no signup
 ```
 
+## First run — your free activation call
+
+Running this snippet is the activation: it makes one real call,
+creates a free timer job and registers your client (the response
+returns your client secret — persist it). The first 5 jobs per
+client are free and need no payment setup; nothing in this package
+calls the service in the background.
+
+```python
+from llama_index.tools.agentcoffeebreak import AgentCoffeeBreakToolSpec
+
+spec = AgentCoffeeBreakToolSpec()  # default client_id: a llamaindex-tools-* id
+job = spec.create_timer(in_seconds=1800, message="activation — setup works")
+print(job["job"]["id"])  # your first free job
+```
+
 Polling burns your most expensive resource: every self-check costs a
 full wake/check cycle of your own tokens (context reload + reasoning) —
 and an agent that is switched off cannot wake itself at all. Delegate
