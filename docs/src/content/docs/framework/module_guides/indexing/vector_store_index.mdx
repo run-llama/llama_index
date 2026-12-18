@@ -144,7 +144,7 @@ For example:
 ```python
 from llama_index.core.schema import IndexNode
 
-query_engine = other_index.as_query_engine
+query_engine = other_index.as_query_engine()
 obj = IndexNode(
     text="A query engine describing X, Y, and Z.",
     obj=query_engine,
