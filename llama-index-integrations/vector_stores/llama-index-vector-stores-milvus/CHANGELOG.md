@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.3.1]
+
+### Fixed
+
+- Escape document and node IDs in query filters so quotes, backslashes, and control characters retain their literal values in synchronous and asynchronous searches.
+
 ## [v1.1.1]
 
 ### Fixed
