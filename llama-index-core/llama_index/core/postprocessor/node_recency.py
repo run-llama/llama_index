@@ -134,8 +134,10 @@ class EmbeddingRecencyPostprocessor(BaseNodePostprocessor):
         )
         sorted_nodes = [nodes[idx] for idx in reversed(ascending_idxs)]
 
-        # get embeddings for each node
-        texts = [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes]
+        # Keep each embedding at the index used by the deduplication loop.
+        texts = [
+            node.get_content(metadata_mode=MetadataMode.EMBED) for node in sorted_nodes
+        ]
         text_embeddings = self.embed_model.get_text_embedding_batch(texts=texts)
 
         node_ids_to_skip: Set[str] = set()
