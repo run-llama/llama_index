@@ -95,7 +95,11 @@ class FactExtractionMemoryBlock(BaseMemoryBlock[str]):
         description="Template for the fact condense prompt.",
     )
 
-    @field_validator("fact_extraction_prompt_template", mode="before")
+    @field_validator(
+        "fact_extraction_prompt_template",
+        "fact_condense_prompt_template",
+        mode="before",
+    )
     @classmethod
     def validate_fact_extraction_prompt_template(
         cls, v: Union[str, BasePromptTemplate]
