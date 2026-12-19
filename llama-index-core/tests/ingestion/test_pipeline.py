@@ -665,3 +665,106 @@ async def test_docstore_strategy_not_mutated_on_arun_without_vector_store() -> N
             await pipeline.arun(documents=[Document.example()])
 
         assert pipeline.docstore_strategy is strategy
+
+
+def _chunks(*docs: str) -> list:
+    """Chunk nodes as a fresh parse would make them: new ids every time."""
+    return [
+        TextNode(
+            text=f"{text} chunk {i}",
+            relationships={
+                NodeRelationship.SOURCE: RelatedNodeInfo(node_id=doc_id),
+            },
+        )
+        for doc_id, text in (d.split(":") for d in docs)
+        for i in range(2)
+    ]
+
+
+def _chunk_pipeline(
+    strategy: DocstoreStrategy = DocstoreStrategy.UPSERTS, **kwargs: Any
+) -> IngestionPipeline:
+    return IngestionPipeline(
+        transformations=[MockEmbedding(embed_dim=1)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+        docstore_strategy=strategy,
+        disable_cache=True,
+        **kwargs,
+    )
+
+
+def _stored(pipeline: IngestionPipeline) -> list:
+    assert len(pipeline.vector_store.data.embedding_dict) == len(pipeline.docstore.docs)
+    return sorted(n.get_content() for n in pipeline.docstore.docs.values())
+
+
+def _texts(*texts: str) -> list:
+    return sorted(f"{text} chunk {i}" for text in texts for i in range(2))
+
+
+UPSERT_STRATEGIES = [DocstoreStrategy.UPSERTS, DocstoreStrategy.UPSERTS_AND_DELETE]
+
+
+@pytest.mark.parametrize("strategy", UPSERT_STRATEGIES)
+def test_upsert_by_ref_doc_replaces_changed_documents(
+    strategy: DocstoreStrategy,
+) -> None:
+    pipeline = _chunk_pipeline(strategy, upsert_by_ref_doc=True)
+
+    assert len(pipeline.run(nodes=_chunks("1:old", "2:other"))) == 4
+    for _ in range(2):
+        assert len(pipeline.run(nodes=_chunks("1:old", "2:other"))) == 0
+    assert _stored(pipeline) == _texts("old", "other")
+
+    assert len(pipeline.run(nodes=_chunks("1:new", "2:other"))) == 2
+    assert _stored(pipeline) == _texts("new", "other")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strategy", UPSERT_STRATEGIES)
+async def test_upsert_by_ref_doc_replaces_changed_documents_async(
+    strategy: DocstoreStrategy,
+) -> None:
+    pipeline = _chunk_pipeline(strategy, upsert_by_ref_doc=True)
+
+    assert len(await pipeline.arun(nodes=_chunks("1:old", "2:other"))) == 4
+    assert len(await pipeline.arun(nodes=_chunks("1:old", "2:other"))) == 0
+    assert len(await pipeline.arun(nodes=_chunks("1:new", "2:other"))) == 2
+    assert _stored(pipeline) == _texts("new", "other")
+
+
+def test_upsert_by_ref_doc_deletes_missing_documents() -> None:
+    pipeline = _chunk_pipeline(
+        DocstoreStrategy.UPSERTS_AND_DELETE, upsert_by_ref_doc=True
+    )
+
+    pipeline.run(nodes=_chunks("1:old", "2:other"))
+    pipeline.run(nodes=_chunks("1:old"))
+
+    assert _stored(pipeline) == _texts("old")
+
+
+def test_upsert_by_ref_doc_keeps_identical_documents() -> None:
+    pipeline = _chunk_pipeline(upsert_by_ref_doc=True)
+
+    pipeline.run(nodes=_chunks("1:same", "2:same"))
+    assert len(pipeline.run(nodes=_chunks("1:same", "2:same"))) == 0
+
+    assert len(pipeline.docstore.docs) == 4
+
+
+def test_document_split_across_runs() -> None:
+    first, second = _chunks("1:part"), _chunks("1:rest")
+
+    # By default nodes are compared one by one, so both runs are kept.
+    pipeline = _chunk_pipeline()
+    pipeline.run(nodes=first)
+    pipeline.run(nodes=second)
+    assert _stored(pipeline) == _texts("part", "rest")
+
+    # Grouped by document, each run is the whole document, so the last one wins.
+    pipeline = _chunk_pipeline(upsert_by_ref_doc=True)
+    pipeline.run(nodes=first)
+    pipeline.run(nodes=second)
+    assert _stored(pipeline) == _texts("rest")
