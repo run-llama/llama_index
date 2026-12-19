@@ -1385,7 +1385,7 @@ wheels = [
 
 [[package]]
 name = "google-ai-generativelanguage"
-version = "0.6.4"
+version = "0.6.15"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-api-core", version = "2.25.2", source = { registry = "https://pypi.org/simple" }, extra = ["grpc"], marker = "python_full_version >= '3.14'" },
@@ -1394,9 +1394,9 @@ dependencies = [
     { name = "proto-plus" },
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/01/3d/d94fd449dc5dbcd7efa55c90a31509f8f1ae9b541d1032c69a15e2c1ed20/google-ai-generativelanguage-0.6.4.tar.gz", hash = "sha256:1750848c12af96cb24ae1c3dd05e4bfe24867dc4577009ed03e1042d8421e874", size = 715303, upload-time = "2024-05-16T20:56:35.669Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/11/d1/48fe5d7a43d278e9f6b5ada810b0a3530bbeac7ed7fcbcd366f932f05316/google_ai_generativelanguage-0.6.15.tar.gz", hash = "sha256:8f6d9dc4c12b065fe2d0289026171acea5183ebf2d0b11cefe12f3821e159ec3", size = 1375443, upload-time = "2025-01-13T21:50:47.459Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/9c/f1790d6fbd66789969eb54c119f36e7c7e1476db2afce8b6623e9e61f486/google_ai_generativelanguage-0.6.4-py3-none-any.whl", hash = "sha256:730e471aa549797118fb1c88421ba1957741433ada575cf5dd08d3aebf903ab1", size = 679102, upload-time = "2024-05-16T20:56:32.953Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/a3/67b8a6ff5001a1d8864922f2d6488dc2a14367ceb651bc3f09a947f2f306/google_ai_generativelanguage-0.6.15-py3-none-any.whl", hash = "sha256:5a03ef86377aa184ffef3662ca28f19eeee158733e45d7947982eb953c6ebb6c", size = 1327356, upload-time = "2025-01-13T21:50:44.174Z" },
 ]
 
 [[package]]
@@ -1498,7 +1498,7 @@ wheels = [
 
 [[package]]
 name = "google-generativeai"
-version = "0.5.4"
+version = "0.8.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-ai-generativelanguage" },
@@ -1512,7 +1512,7 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6c/ae/219536da4726a1b4ababdc2988b0894037505200faa704796099254cc968/google_generativeai-0.5.4-py3-none-any.whl", hash = "sha256:036d63ee35e7c8aedceda4f81c390a5102808af09ff3a6e57e27ed0be0708f3c", size = 150712, upload-time = "2024-05-17T01:25:53.892Z" },
+    { url = "https://files.pythonhosted.org/packages/97/0f/ef33b5bb71437966590c6297104c81051feae95d54b11ece08533ef937d3/google_generativeai-0.8.6-py3-none-any.whl", hash = "sha256:37a0eaaa95e5bbf888828e20a4a1b2c196cc9527d194706e58a68ff388aeb0fa", size = 155098, upload-time = "2025-12-16T17:53:58.61Z" },
 ]
 
 [[package]]
@@ -2305,7 +2305,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-response-synthesizers-google"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "." }
 dependencies = [
     { name = "llama-index-core" },
@@ -2337,7 +2337,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
-    { name = "llama-index-vector-stores-google", specifier = ">=0.4.0,<0.5" },
+    { name = "llama-index-vector-stores-google", specifier = ">=0.4.0,<0.8" },
 ]
 
 [package.metadata.requires-dev]
@@ -2364,15 +2364,15 @@ dev = [
 
 [[package]]
 name = "llama-index-vector-stores-google"
-version = "0.4.1"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-generativeai" },
     { name = "llama-index-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8e/83/3a6fe2841c6ed73162adfd3c84580c46591d1b1a196d147a300db9350b31/llama_index_vector_stores_google-0.4.1.tar.gz", hash = "sha256:fbb2f1fff34d8d87b451658e98b4f16a32ab7e31bd391795a4f80ea0ed9f7339", size = 11414, upload-time = "2025-09-08T20:33:39.445Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f3/d7/08ee99e7e46b1e99cb167e6cc73d742a50bb073fb11ade89b335d21a2b82/llama_index_vector_stores_google-0.7.0.tar.gz", hash = "sha256:bf41ff3cead53d53435ee2574957c227d2a18d3dae31128262b71e2c9dcf7712", size = 11405, upload-time = "2026-11-14T02:37:33.549Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4c/9f/784f4923ed288a1f909ea9602b55675a7be7a4a7cff718bebbb618ed18bb/llama_index_vector_stores_google-0.4.1-py3-none-any.whl", hash = "sha256:20f9f7aea6f8926231a783021c3c9aad968fae144783f52c61af0c928ede91de", size = 12148, upload-time = "2025-09-08T20:33:38.711Z" },
+    { url = "https://files.pythonhosted.org/packages/08/67/d82c99bab46511df69661ddf6f681abf7be427a1f7702b0b57b1313916e1/llama_index_vector_stores_google-0.7.0-py3-none-any.whl", hash = "sha256:3e64db078d59ba94aaf4b83bbe84688232993dbd782ee71ed35f10e6d7bd98c9", size = 12149, upload-time = "2026-11-14T02:37:32.527Z" },
 ]
 
 [[package]]

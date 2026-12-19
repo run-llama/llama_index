@@ -2413,15 +2413,15 @@ wheels = [
 
 [[package]]
 name = "llama-index-embeddings-vertex"
-version = "0.4.1"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-cloud-aiplatform" },
     { name = "llama-index-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/80/cf/2398e65cbf88adc46a38fad23e28105cfc1cf78edb2cd6b93cce7167bf0c/llama_index_embeddings_vertex-0.4.1.tar.gz", hash = "sha256:882b7bd35a6ff9900a291f125b749456ee18a55b7cfa9f49c1b66c85ffa02f8d", size = 5989, upload-time = "2025-09-08T20:50:36.058Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/46/ca782bf968819cece83a227ddc9784c1165a0d4c820a8359959ab9be7503/llama_index_embeddings_vertex-0.7.0.tar.gz", hash = "sha256:f26c6df22addae608dccbcf76ddc40f4a955f60b5f6d12e7179904232c9537ea", size = 5977, upload-time = "2026-11-14T02:08:57.84Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/52/82/4b9ec3315b68084f9ec1a67c238e670623ce52e86086dd195ba21316aeba/llama_index_embeddings_vertex-0.4.1-py3-none-any.whl", hash = "sha256:37d6e43b292f611e3e4d6d87d5d01899072e27d2ebbbc42f8e616af8a15ec350", size = 5636, upload-time = "2025-09-08T20:50:34.891Z" },
+    { url = "https://files.pythonhosted.org/packages/85/ed/b6759a9394713a31d071d771146af7aa5868e030b413a7ec70cb12ca2a4c/llama_index_embeddings_vertex-0.7.0-py3-none-any.whl", hash = "sha256:7aa2738125930ccd968f36212a45a63342b28b93a84dac44f58ce89e960b98e1", size = 5634, upload-time = "2026-11-14T02:08:56.997Z" },
 ]
 
 [[package]]
@@ -2440,7 +2440,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-vector-stores-vertexaivectorsearch"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 default-groups = ["ci", "dev"]
 dependencies = [
@@ -2499,7 +2499,7 @@ requires-dist = [
     { name = "google-cloud-storage", specifier = ">=2.16.0,<3" },
     { name = "google-cloud-vectorsearch", marker = "extra == 'v2'", specifier = ">=0.11.0" },
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
-    { name = "llama-index-embeddings-vertex", specifier = ">=0.4.0,<0.5" },
+    { name = "llama-index-embeddings-vertex", specifier = ">=0.4.0,<0.8" },
     { name = "pydantic", specifier = ">=2.8.0" },
     { name = "typing-extensions", specifier = ">=4.5.0" },
 ]
