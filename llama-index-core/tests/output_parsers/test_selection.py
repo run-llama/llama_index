@@ -71,6 +71,22 @@ def test_parse(
     assert parsed.parsed_output[0].reason == "just because"
 
 
+@pytest.mark.parametrize(
+    "output",
+    [
+        '{"answer": {"choice": 1, "reason": "just because"}, "metadata": {"count": 1}}',
+        '{"answers": [{"choice": 1, "reason": "just because"}, {"count": 1}]}',
+        '{"answer": {"choice": 1, "reason": "just because", "metadata": {"count": 1}}}',
+    ],
+)
+def test_parse_nested_answer_with_metadata(
+    output_parser: SelectionOutputParser, output: str
+) -> None:
+    parsed = output_parser.parse(output=output)
+    assert parsed.parsed_output[0].choice == 1
+    assert parsed.parsed_output[0].reason == "just because"
+
+
 def test_failed_parse(output_parser: SelectionOutputParser) -> None:
     no_json_in_response = (
         " Based on the given choices, the most relevant choice for the question"
