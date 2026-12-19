@@ -60,6 +60,7 @@ class EmbeddingSingleSelector(BaseSelector):
         top_similarities, top_ids = get_top_k_embeddings(
             query_embedding,
             text_embeddings,
+            similarity_fn=self._embed_model.similarity,
             similarity_top_k=1,
             embedding_ids=list(range(len(choices))),
         )
@@ -82,6 +83,7 @@ class EmbeddingSingleSelector(BaseSelector):
         top_similarities, top_ids = get_top_k_embeddings(
             query_embedding,
             text_embeddings,
+            similarity_fn=self._embed_model.similarity,
             similarity_top_k=1,
             embedding_ids=list(range(len(choices))),
         )
