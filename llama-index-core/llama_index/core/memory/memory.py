@@ -493,19 +493,21 @@ class Memory(BaseMemory):
         )
         truncated_content = content_per_memory_block.copy()
 
-        # Truncate memory blocks based on priority
-        for memory_block in sorted(
-            self.memory_blocks, key=lambda x: x.priority
-        ):  # Lower priority first
-            # Skip memory blocks with priority 0, they should never be truncated
-            if memory_block.priority == 0:
-                continue
-
+        # Only blocks that returned content can contribute to the token budget.
+        truncatable_blocks = sorted(
+            (
+                block
+                for block in self.memory_blocks
+                if block.priority != 0 and block.name in truncated_content
+            ),
+            key=lambda block: block.priority,
+        )
+        for memory_block in truncatable_blocks:
             if tokens_to_truncate <= 0:
                 break
 
             # Truncate content and measure tokens saved
-            content = truncated_content.get(memory_block.name, [])
+            content = truncated_content[memory_block.name]
 
             truncated_block_content = await memory_block.atruncate(
                 content, tokens_to_truncate
@@ -530,10 +532,7 @@ class Memory(BaseMemory):
 
         # handle case where we still have tokens to truncate
         # just remove the blocks starting from the least priority
-        for memory_block in sorted(self.memory_blocks, key=lambda x: x.priority):
-            if memory_block.priority == 0:
-                continue
-
+        for memory_block in truncatable_blocks:
             if tokens_to_truncate <= 0:
                 break
 
