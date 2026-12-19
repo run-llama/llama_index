@@ -133,6 +133,8 @@ class CorrectnessEvaluator(BaseEvaluator):
 
         if query is None or response is None:
             raise ValueError("query, and response must be provided")
+        if reference is None or reference == "":
+            raise ValueError("reference must be provided when using CorrectnessEvaluator")
 
         eval_response = await self._llm.apredict(
             prompt=self._eval_template,
