@@ -79,6 +79,7 @@ def get_tokens_from_response(
 def get_llm_token_counts(
     token_counter: TokenCounter, payload: Dict[str, Any], event_id: str = ""
 ) -> TokenCountingEvent:
+    from llama_index.core.base.llms.types import ToolCallBlock
     from llama_index.core.llms import ChatMessage
 
     if EventPayload.PROMPT in payload:
@@ -122,19 +123,18 @@ def get_llm_token_counts(
 
         if completion_tokens == 0:
             if response is not None:
-                # A tool-call reply has no text content: str() renders it as
-                # "assistant: None" and drops the generated calls entirely,
-                # while this estimator already measures tool-call blocks on
-                # the prompt side. Estimate from the message itself and
-                # record the calls so the completion is not a bare "None".
-                completion_tokens = token_counter.estimate_tokens_in_messages(
-                    [response.message]
-                )
-                rendered = "\n".join(
-                    str(block) for block in response.message.blocks if str(block)
-                )
-                if rendered:
-                    response_str = rendered
+                message = response.message
+                tool_blocks = [
+                    block for block in message.blocks if isinstance(block, ToolCallBlock)
+                ]
+                if tool_blocks:
+                    # Count generated calls without changing plain-text or empty
+                    # estimates. Preserve the existing text for mixed replies.
+                    completion_tokens = token_counter.estimate_tokens_in_messages(
+                        [message]
+                    )
+                    if not message.content:
+                        response_str = "\n".join(str(block) for block in tool_blocks)
             if completion_tokens == 0:
                 completion_tokens = token_counter.get_string_tokens(response_str)
 
