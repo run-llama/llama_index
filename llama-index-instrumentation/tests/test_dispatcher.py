@@ -1224,8 +1224,31 @@ async def test_aevent_no_propagation():
 
 def test_remove_span_and_event_handler():
     """remove_span_handler and remove_event_handler remove only the matching handler."""
+
+    class _SimpleSpanHandler(BaseSpanHandler[Any]):
+        def new_span(
+            self,
+            id_,
+            bound_args,
+            instance=None,
+            parent_span_id=None,
+            tags=None,
+            **kwargs,
+        ):
+            return None
+
+        def prepare_to_exit_span(
+            self, id_, bound_args, instance=None, result=None, **kwargs
+        ):
+            return None
+
+        def prepare_to_drop_span(
+            self, id_, bound_args, instance=None, err=None, **kwargs
+        ):
+            return None
+
     d = Dispatcher(name="test")
-    sh1, sh2 = _TestSpanHandler(), _TestSpanHandler()
+    sh1, sh2 = _SimpleSpanHandler(), _SimpleSpanHandler()
     eh1, eh2 = _TestEventHandler(), _TestEventHandler()
 
     d.add_span_handler(sh1)
@@ -1246,6 +1269,7 @@ def test_remove_span_and_event_handler():
 def test_span_exit_and_drop_unwind_lifo_across_handlers_and_parents():
     """span_exit and span_drop must invoke handlers in reverse (LIFO) order."""
     import contextvars
+    from pydantic import Field
 
     ctx_var: contextvars.ContextVar[str] = contextvars.ContextVar(
         "lifo_test", default="root"
@@ -1253,8 +1277,13 @@ def test_span_exit_and_drop_unwind_lifo_across_handlers_and_parents():
     order: list[tuple[str, str]] = []
 
     class ContextSpanHandler(BaseSpanHandler[Any]):
-        label: str
+        label: str = ""
         tokens: dict[str, contextvars.Token[str]] = Field(default_factory=dict)
+
+        def __init__(self, label: str = "") -> None:
+            super().__init__()
+            self.label = label
+            self.tokens = {}
 
         def new_span(
             self,
