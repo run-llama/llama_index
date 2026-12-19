@@ -11,12 +11,13 @@ from llama_index.core.indices.struct_store.sql_query import (
     SQLStructStoreQueryEngine,
     SQLTableRetrieverQueryEngine,
 )
+from llama_index.core.indices.struct_store.sql_retriever import DefaultSQLParser
 from llama_index.core.objects import (
     SQLTableNodeMapping,
     ObjectIndex,
     SQLTableSchema,
 )
-from llama_index.core.schema import Document, TextNode
+from llama_index.core.schema import Document, QueryBundle, TextNode
 from llama_index.core.utilities.sql_wrapper import SQLDatabase
 from sqlalchemy import (
     Column,
@@ -419,3 +420,10 @@ def test_sql_table_retriever_query_engine_with_cols_retriever(
 | 2 | bar |
 | 8 | hello |"""
     )
+
+
+@pytest.mark.parametrize("language", ["SQL", "Sql", "sql", ""])
+def test_default_sql_parser_preserves_literal_backticks(language: str) -> None:
+    query = "SELECT '```sql' AS marker"
+    response = f"SQLQuery: ```{language}\n{query}\n```\nSQLResult: ignored"
+    assert DefaultSQLParser().parse_response_to_sql(response, QueryBundle("q")) == query
