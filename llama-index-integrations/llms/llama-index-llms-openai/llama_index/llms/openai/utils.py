@@ -851,6 +851,65 @@ def to_openai_message_dicts(
         ]
 
 
+def _nested_content_text(value: Any) -> str:
+    """Flatten a text/thinking payload that may nest further blocks."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(_nested_content_text(item) for item in value)
+    if isinstance(value, dict):
+        for key in ("text", "thinking", "reasoning", "content"):
+            if key in value:
+                return _nested_content_text(value[key])
+        return ""
+    for attr in ("text", "thinking", "reasoning", "content"):
+        nested = getattr(value, attr, None)
+        if nested is not None:
+            return _nested_content_text(nested)
+    return ""
+
+
+def extract_content_text_and_thinking(content: Any) -> Tuple[str, str]:
+    """Return ``(text, thinking)`` for a message ``content`` value.
+
+    Most providers return a plain string, but some OpenAI-compatible
+    endpoints (e.g. Mistral reasoning models) return a list of content
+    blocks such as ``{"type": "thinking", "thinking": [...]}`` followed
+    by ``{"type": "text", "text": "..."}``. Unknown block types are
+    ignored rather than crashing the whole response.
+    """
+    if content is None:
+        return "", ""
+    if isinstance(content, str):
+        return content, ""
+    if not isinstance(content, list):
+        return "", ""
+
+    text_parts: List[str] = []
+    thinking_parts: List[str] = []
+    for block in content:
+        if isinstance(block, str):
+            text_parts.append(block)
+            continue
+        if isinstance(block, dict):
+            block_type = block.get("type")
+            text_value = block.get("text")
+            thinking_value = block.get("thinking") or block.get("reasoning")
+        else:
+            block_type = getattr(block, "type", None)
+            text_value = getattr(block, "text", None)
+            thinking_value = getattr(block, "thinking", None) or getattr(
+                block, "reasoning", None
+            )
+        if block_type == "text":
+            text_parts.append(_nested_content_text(text_value))
+        elif block_type in ("thinking", "reasoning"):
+            thinking_parts.append(_nested_content_text(thinking_value))
+        elif block_type is None and text_value is not None:
+            text_parts.append(_nested_content_text(text_value))
+    return "".join(text_parts), "".join(thinking_parts)
+
+
 def from_openai_message(
     openai_message: ChatCompletionMessage, modalities: List[str]
 ) -> ChatMessage:
@@ -861,12 +920,18 @@ def from_openai_message(
     # Extract reasoning content if present. Many OpenAI-compatible providers
     # use reasoning_content, while vLLM exposes the same trace as reasoning.
     reasoning_content = get_openai_reasoning_content(openai_message)
-    if isinstance(reasoning_content, str) and reasoning_content:
-        blocks.append(ThinkingBlock(content=reasoning_content))
+    # Some OpenAI-compatible providers return content as a list of blocks
+    # (thinking + text) instead of a plain string.
+    content_text, content_thinking = extract_content_text_and_thinking(
+        openai_message.content
+    )
+    thinking = reasoning_content or content_thinking
+    if isinstance(thinking, str) and thinking:
+        blocks.append(ThinkingBlock(content=thinking))
 
     # NOTE: Azure OpenAI returns function calling messages without a content key
-    if "text" in modalities and openai_message.content:
-        blocks.append(TextBlock(text=openai_message.content or ""))
+    if "text" in modalities and content_text:
+        blocks.append(TextBlock(text=content_text))
 
     additional_kwargs: Dict[str, Any] = {}
     if openai_message.tool_calls:
@@ -972,7 +1037,13 @@ def from_openai_message_dict(message_dict: dict) -> ChatMessage:
         for elem in content:
             t = elem.get("type")
             if t == "text":
-                blocks.append(TextBlock(text=elem.get("text")))
+                blocks.append(TextBlock(text=elem.get("text") or ""))
+            elif t in ("thinking", "reasoning"):
+                thinking_text = _nested_content_text(
+                    elem.get("thinking") or elem.get("reasoning")
+                )
+                if thinking_text:
+                    blocks.append(ThinkingBlock(content=thinking_text))
             elif t == "image_url":
                 img = elem["image_url"]["url"]
                 detail = elem["image_url"]["detail"]
