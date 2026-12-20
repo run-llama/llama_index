@@ -9,6 +9,7 @@ from typing import (
     Dict,
     Iterator,
     List,
+    NamedTuple,
     Optional,
     Sequence,
     Type,
@@ -45,15 +46,56 @@ class IncompleteToolCallError(RuntimeError):
     """
 
 
-def _tool_call_key(
-    tool_call_id: Optional[str], tool_name: Optional[str], index: int
-) -> str:
-    """Build a stable key for a tool call across streaming chunks."""
-    if tool_call_id:
-        return f"id:{tool_call_id}"
-    if tool_name:
-        return f"name:{tool_name}:{index}"
-    return f"index:{index}"
+def _repeating_unit(value: str) -> str:
+    """Return the shortest string whose repetition is ``value``."""
+    return value[: (value + value).find(value, 1)]
+
+
+def _ids_name_the_same_call(
+    previous_id: Optional[str], current_id: Optional[str]
+) -> bool:
+    """
+    Return True when two streamed ids belong to the same tool call.
+
+    Integrations do not agree on how they carry the id across chunks. Some
+    repeat it in every chunk, some only send it once the provider has one, and
+    some append each chunk's id to the stored one (``t.id += delta.id``), so a
+    stable-looking id like ``call_1`` grows into ``call_1call_1`` and then
+    ``call_1call_1call_1``. Compare the repeating unit so every length of that
+    growth still names the same call. An empty id is also the same call; a
+    genuinely different id is not.
+    """
+    if not previous_id or not current_id:
+        return True
+    return _repeating_unit(previous_id) == _repeating_unit(current_id)
+
+
+def _merge_streamed_arguments(previous: str, incoming: str) -> str:
+    """
+    Combine the arguments of two chunks of the same tool call.
+
+    Most integrations repeat the arguments accumulated so far, in which case
+    the newer string replaces the older one. An integration that only sends
+    the new fragment is joined with what came before.
+    """
+    if not previous or incoming.startswith(previous):
+        return incoming
+    if previous.startswith(incoming):
+        return previous
+    return previous + incoming
+
+
+def _merge_streamed_name(
+    previous: Optional[str], current: Optional[str]
+) -> Optional[str]:
+    """Keep the accumulated tool name when a provider repeats it per chunk."""
+    if not previous:
+        return current
+    if not current:
+        return previous
+    if current.startswith(previous):
+        return current
+    return previous
 
 
 def _get_legacy_tool_call_fields(
@@ -94,9 +136,9 @@ def _get_legacy_tool_call_fields(
 
 def _iter_tool_call_arguments(
     message: ChatMessage,
-) -> Iterator[tuple[str, Optional[str], Optional[str]]]:
+) -> Iterator[tuple[Optional[str], Optional[str], Optional[str]]]:
     """
-    Yield ``(key, tool name, raw arguments)`` for every tool call in a message.
+    Yield ``(call id, tool name, raw arguments)`` for every tool call in a message.
 
     Raw arguments are only returned when the provider kept them as a string.
     A value of ``None`` means the arguments were already parsed into a mapping
@@ -106,22 +148,18 @@ def _iter_tool_call_arguments(
         block for block in message.blocks if isinstance(block, ToolCallBlock)
     ]
     if tool_call_blocks:
-        for index, block in enumerate(tool_call_blocks):
+        for block in tool_call_blocks:
             raw_arguments = (
                 block.tool_kwargs if isinstance(block.tool_kwargs, str) else None
             )
-            yield (
-                _tool_call_key(block.tool_call_id, block.tool_name, index),
-                block.tool_name,
-                raw_arguments,
-            )
+            yield block.tool_call_id, block.tool_name, raw_arguments
         return
 
     legacy_tool_calls = message.additional_kwargs.get("tool_calls") or []
-    for index, tool_call in enumerate(legacy_tool_calls):
+    for tool_call in legacy_tool_calls:
         call_id, tool_name, raw_arguments = _get_legacy_tool_call_fields(tool_call)
         yield (
-            _tool_call_key(call_id, tool_name, index),
+            call_id,
             tool_name,
             raw_arguments if isinstance(raw_arguments, str) else None,
         )
@@ -169,27 +207,53 @@ def _finish_reason_state(response: ChatResponse) -> tuple[bool, bool]:
     return bool(reasons), any(reason is not None for reason in reasons)
 
 
+class _ToolCallAccumulation(NamedTuple):
+    """The streamed state of one tool call, keyed by its position in a chunk."""
+
+    call_id: Optional[str]
+    tool_name: Optional[str]
+    arguments: str
+
+
 class _ToolCallValidationState:
     """Accumulate streamed tool-call arguments and validate them at stream end."""
 
     def __init__(self) -> None:
-        self._arguments: Dict[str, tuple[Optional[str], str]] = {}
+        self._calls: List[_ToolCallAccumulation] = []
         self._saw_tool_calls = False
         self._saw_finish_reason_field = False
         self._saw_terminal_finish_reason = False
 
+    def _slot_for(self, index: int, call_id: Optional[str]) -> int:
+        """Find the accumulated call a chunk's tool call belongs to."""
+        if index < len(self._calls) and _ids_name_the_same_call(
+            self._calls[index].call_id, call_id
+        ):
+            return index
+        if call_id:
+            for slot, accumulation in enumerate(self._calls):
+                if accumulation.call_id and _ids_name_the_same_call(
+                    accumulation.call_id, call_id
+                ):
+                    return slot
+        self._calls.append(_ToolCallAccumulation(None, None, ""))
+        return len(self._calls) - 1
+
     def observe(self, response: ChatResponse) -> None:
-        for key, tool_name, raw_arguments in _iter_tool_call_arguments(
-            response.message
+        for index, (call_id, tool_name, raw_arguments) in enumerate(
+            _iter_tool_call_arguments(response.message)
         ):
             self._saw_tool_calls = True
-            if raw_arguments is None:
-                continue
-
-            previous_arguments = self._arguments.get(key)
-            if previous_arguments is not None and not tool_name:
-                tool_name = previous_arguments[0]
-            self._arguments[key] = (tool_name, raw_arguments)
+            slot = self._slot_for(index, call_id)
+            previous = self._calls[slot]
+            arguments = previous.arguments
+            if raw_arguments is not None:
+                arguments = _merge_streamed_arguments(arguments, raw_arguments)
+            self._calls[slot] = _ToolCallAccumulation(
+                call_id=call_id or previous.call_id,
+                tool_name=_merge_streamed_name(previous.tool_name, tool_name),
+                arguments=arguments,
+            )
 
         saw_field, saw_terminal = _finish_reason_state(response)
         self._saw_finish_reason_field = self._saw_finish_reason_field or saw_field
@@ -198,7 +262,7 @@ class _ToolCallValidationState:
         )
 
     def validate(self, *, require_finish_reason: bool) -> None:
-        for tool_name, raw_arguments in self._arguments.values():
+        for _, tool_name, raw_arguments in self._calls:
             if not _is_complete_tool_call_arguments(raw_arguments):
                 preview = (
                     raw_arguments
