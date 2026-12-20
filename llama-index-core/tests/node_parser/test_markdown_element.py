@@ -1,4 +1,5 @@
 from llama_index.core.llms.mock import MockLLM
+from llama_index.core.node_parser.relational.base_element import Element
 from llama_index.core.node_parser.relational.markdown_element import (
     MarkdownElementNodeParser,
 )
@@ -2755,6 +2756,21 @@ def test_extract_html_table():
     assert test_document.text[nodes[3].start_char_idx : nodes[3].end_char_idx] == table2
     assert type(nodes[4]) is TextNode
     assert test_document.text[nodes[4].start_char_idx : nodes[4].end_char_idx] == table2
+
+
+def test_extract_html_table_with_attributes() -> None:
+    """HTML tables with attributes should be extracted as table elements."""
+    parser = MarkdownElementNodeParser(llm=MockLLM())
+    html = (
+        'Intro\n<table class="dataframe" id="t1">\n<tr><td>A</td></tr>\n</table>\nOutro'
+    )
+    elements = parser.extract_html_tables([Element(id="1", type="text", element=html)])
+
+    assert [element.type for element in elements] == ["text", "table_text", "text"]
+    assert elements[0].element == "Intro"
+    assert elements[1].element.startswith('<table class="dataframe" id="t1">')
+    assert elements[1].element.endswith("</table>")
+    assert elements[2].element == "Outro"
 
 
 def test_code_block_extraction() -> None:
