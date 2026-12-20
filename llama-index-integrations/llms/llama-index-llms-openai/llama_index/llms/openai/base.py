@@ -69,6 +69,7 @@ from llama_index.core.types import BaseOutputParser, PydanticProgramMode
 from llama_index.llms.openai.utils import (
     O1_MODELS,
     create_retry_decorator,
+    extract_content_text_and_thinking,
     from_openai_completion_logprobs,
     get_openai_reasoning_content,
     from_openai_message,
@@ -566,11 +567,17 @@ class OpenAI(FunctionCallingLLM):
 
                 # update using deltas
                 role = delta.role or MessageRole.ASSISTANT
-                content_delta = delta.content or ""
+                # Some OpenAI-compatible providers stream content as a list
+                # of thinking/text blocks instead of a plain string.
+                content_delta, content_thinking_delta = (
+                    extract_content_text_and_thinking(delta.content)
+                )
                 content += content_delta
 
                 # Extract reasoning text for chain-of-thought streaming.
-                reasoning_delta = get_openai_reasoning_content(delta) or ""
+                reasoning_delta = (
+                    get_openai_reasoning_content(delta) or ""
+                ) + content_thinking_delta
                 reasoning_content += reasoning_delta
 
                 if reasoning_content:
@@ -858,11 +865,17 @@ class OpenAI(FunctionCallingLLM):
 
                 # update using deltas
                 role = delta.role or MessageRole.ASSISTANT
-                content_delta = delta.content or ""
+                # Some OpenAI-compatible providers stream content as a list
+                # of thinking/text blocks instead of a plain string.
+                content_delta, content_thinking_delta = (
+                    extract_content_text_and_thinking(delta.content)
+                )
                 content += content_delta
 
                 # Extract reasoning text for chain-of-thought streaming.
-                reasoning_delta = get_openai_reasoning_content(delta) or ""
+                reasoning_delta = (
+                    get_openai_reasoning_content(delta) or ""
+                ) + content_thinking_delta
                 reasoning_content += reasoning_delta
 
                 if reasoning_content:
