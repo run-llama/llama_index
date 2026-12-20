@@ -58,3 +58,27 @@ http_client = BasicMCPClient("https://example.com/mcp")
 # Local process
 local_client = BasicMCPClient("python", args=["server.py"])
 ```
+
+### Custom HTTP Headers
+
+Pass an optional `headers` mapping to `BasicMCPClient` for HTTP authentication or a descriptive user agent when a server requires one. Keep real credentials out of source code.
+
+```python
+http_client = BasicMCPClient(
+    "https://example.com/mcp",
+    headers={
+        "Authorization": "Bearer <your-token>",
+        "User-Agent": "my-llm-app/1.0",
+    },
+)
+```
+
+### Try a Public Streamable HTTP Server
+
+Health Vietnam operates a public, read-only Streamable HTTP server that does not require an API key. It can be used to try `to_tool_list_async()` without starting a local MCP server. As with any third-party service, review its content and usage policies before use.
+
+```python
+public_client = BasicMCPClient("https://healthvietnam.com/mcp")
+public_tool_spec = McpToolSpec(client=public_client)
+public_tools = await public_tool_spec.to_tool_list_async()
+```
