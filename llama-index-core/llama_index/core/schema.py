@@ -1356,6 +1356,9 @@ class ImageDocument(Document):
 
         super().__init__(**kwargs)
 
+        if text_embedding is not None:
+            self.text_embedding = text_embedding
+
     @property
     def image(self) -> str | None:
         if self.image_resource and self.image_resource.data:

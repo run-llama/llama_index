@@ -362,6 +362,13 @@ def test_image_document_embeddings():
     assert doc.text_resource.embeddings == {"dense": [1.0, 2.0, 3.0]}
 
 
+def test_image_document_text_embedding_in_constructor():
+    doc = ImageDocument(text="foo", text_embedding=[1.0, 2.0, 3.0])
+    assert doc.text_embedding == [1.0, 2.0, 3.0]
+    assert doc.text_resource is not None
+    assert doc.text_resource.embeddings == {"dense": [1.0, 2.0, 3.0]}
+
+
 def test_image_document_path_serialization(tmp_path: Path):
     content = httpx.get(
         "https://astrabert.github.io/hophop-science/images/whale_doing_science.png"
