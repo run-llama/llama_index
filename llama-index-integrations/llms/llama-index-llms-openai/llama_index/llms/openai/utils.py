@@ -8,6 +8,7 @@ from tenacity import (
     RetryCallState,
     before_sleep_log,
     retry,
+    retry_if_exception,
     retry_if_exception_type,
     stop_after_attempt,
     stop_after_delay,
@@ -326,6 +327,22 @@ def _parse_retry_after(exc: openai.RateLimitError) -> Optional[float]:
     return value
 
 
+def _is_retryable_status_error(exc: BaseException) -> bool:
+    """Match the statuses the OpenAI client retries on its own.
+
+    Non-streaming calls build the client with ``max_retries=0`` so this
+    decorator is the only retry layer; without this check, disabling the
+    client's retries would also drop its 408/409 (and ``x-should-retry``)
+    retries.
+    """
+    if not isinstance(exc, openai.APIStatusError):
+        return False
+    if exc.status_code in (408, 409):
+        return True
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    return bool(headers) and headers.get("x-should-retry") == "true"
+
+
 def create_retry_decorator(
     max_retries: int,
     random_exponential: bool = False,
@@ -357,6 +374,7 @@ def create_retry_decorator(
                     openai.InternalServerError,
                 )
             )
+            | retry_if_exception(_is_retryable_status_error)
         ),
         before_sleep=before_sleep_log(logger, logging.WARNING),
     )
