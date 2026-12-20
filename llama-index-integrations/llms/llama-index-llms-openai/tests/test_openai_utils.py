@@ -1009,3 +1009,37 @@ def test_update_tool_calls_repeated_id_is_one_call() -> None:
     ):
         tool_calls = update_tool_calls(tool_calls, _deltas([raw]))
     assert _summary(tool_calls) == [("c1", "f", "{}")]
+
+
+@pytest.mark.parametrize("index", [None, 0])
+def test_update_tool_calls_repeated_id_and_name(index: int | None) -> None:
+    tool_calls: list = []
+    for arguments in ('{"city"', ": ", '"Paris"}'):
+        tool_calls = update_tool_calls(
+            tool_calls,
+            _deltas(
+                [
+                    {
+                        "index": index,
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "get_weather", "arguments": arguments},
+                    }
+                ]
+            ),
+        )
+    assert _summary(tool_calls) == [("call_1", "get_weather", '{"city": "Paris"}')]
+
+
+@pytest.mark.parametrize("index", [None, 0])
+def test_update_tool_calls_accumulates_function_name_fragments(
+    index: int | None,
+) -> None:
+    tool_calls: list = []
+    for raw in (
+        {"id": "call_1", "function": {"name": "get_", "arguments": ""}},
+        {"function": {"name": "get_", "arguments": ""}},
+        {"id": "call_1", "function": {"name": "weather", "arguments": "{}"}},
+    ):
+        tool_calls = update_tool_calls(tool_calls, _deltas([{"index": index, **raw}]))
+    assert _summary(tool_calls) == [("call_1", "get_get_weather", "{}")]

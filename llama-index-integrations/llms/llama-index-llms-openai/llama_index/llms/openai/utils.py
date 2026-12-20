@@ -1150,7 +1150,15 @@ def update_tool_calls(
         # Update with delta values. The id is set once: some servers repeat it on
         # every fragment of a call, and appending would mangle it.
         t.function.arguments += tc_delta.function.arguments or ""
-        t.function.name += tc_delta.function.name or ""
+        # Some compatible servers repeat the full name together with the id.
+        # Only skip an exact repeat for the same id; other name deltas are
+        # still fragments and must be appended.
+        if not (
+            tc_delta.id
+            and tc_delta.id == t.id
+            and tc_delta.function.name == t.function.name
+        ):
+            t.function.name += tc_delta.function.name or ""
         if tc_delta.id and not t.id:
             t.id = tc_delta.id
     return tool_calls
