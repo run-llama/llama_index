@@ -26,14 +26,15 @@ def _depth_first_yield(
 
     """
     if isinstance(json_data, (dict, list)):
-        # only try to collapse if we're not at a leaf node
-        json_str = json.dumps(json_data, ensure_ascii=ensure_ascii)
-        if collapse_length is not None and len(json_str) <= collapse_length:
-            new_path = path[-levels_back:]
-            new_path.append(json_str)
-            yield " ".join(new_path)
-            return
-        elif isinstance(json_data, dict):
+        if collapse_length is not None:
+            json_str = json.dumps(json_data, ensure_ascii=ensure_ascii)
+            if len(json_str) <= collapse_length:
+                new_path = path[-levels_back:]
+                new_path.append(json_str)
+                yield " ".join(new_path)
+                return
+
+        if isinstance(json_data, dict):
             for key, value in json_data.items():
                 new_path = path[:]
                 new_path.append(key)
