@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
+import string
 from typing import Any, Optional, Sequence, Union
 
 from llama_index.core.evaluation.base import BaseEvaluator, EvaluationResult
@@ -12,6 +15,8 @@ from llama_index.core.prompts import BasePromptTemplate, PromptTemplate
 from llama_index.core.prompts.mixin import PromptDictType
 from llama_index.core.schema import Document
 from llama_index.core.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_EVAL_TEMPLATE = PromptTemplate(
     "Your task is to evaluate if the response for the query \
@@ -38,6 +43,49 @@ DEFAULT_REFINE_TEMPLATE = PromptTemplate(
     "Otherwise answer NO.\n"
 )
 
+# Punctuation that may surround a verdict. "/" and "?" are excluded because they
+# are meaningful to the ambiguity checks below ("YES/NO", "YES?").
+_VERDICT_DECORATION = (
+    string.punctuation.replace("/", "").replace("?", "") + " \t\r\n–—•“”‘’"
+)
+
+_VERDICT_LABEL_PATTERN = re.compile(
+    r"^(?:(?:the\s+)?final\s+)?(?:the\s+)?(?:answer|verdict)\b\s*[*_`~]*\s*"
+    r"(?:(?:is\s*)?[:\-–—]|is\b)\s*",
+    re.IGNORECASE,
+)
+_VERDICT_PATTERN = re.compile(r"^(?P<verdict>yes|no)\b", re.IGNORECASE)
+_ALTERNATIVE_VERDICT_PATTERN = re.compile(
+    r"^(?:/\s*|(?:or|versus|vs\.?)\s+)(?:yes|no)\b",
+    re.IGNORECASE,
+)
+
+
+def _parse_verdict(raw_response_txt: str) -> Optional[bool]:
+    """
+    Parse the leading YES/NO verdict in a judge response.
+
+    Returns True for YES, False for NO, and None when the response does not
+    start with a recognizable verdict. Leading markdown, punctuation, and an
+    optional "Answer:" or "Verdict:" label are allowed, as is an explanation
+    after the verdict. An ambiguous answer such as "YES or NO" is not a verdict.
+    """
+    text = raw_response_txt.strip(_VERDICT_DECORATION)
+
+    label_match = _VERDICT_LABEL_PATTERN.match(text)
+    if label_match is not None:
+        text = text[label_match.end() :].lstrip(_VERDICT_DECORATION)
+
+    verdict_match = _VERDICT_PATTERN.match(text)
+    if verdict_match is None:
+        return None
+
+    remainder = text[verdict_match.end() :].lstrip(_VERDICT_DECORATION)
+    if remainder.startswith("?") or _ALTERNATIVE_VERDICT_PATTERN.match(remainder):
+        return None
+
+    return verdict_match.group("verdict").lower() == "yes"
+
 
 class RelevancyEvaluator(BaseEvaluator):
     """
@@ -45,6 +93,11 @@ class RelevancyEvaluator(BaseEvaluator):
 
     Evaluates the relevancy of retrieved contexts and response to a query.
     This evaluator considers the query string, retrieved contexts, and response string.
+
+    The judge reply is read from its start: leading markdown, punctuation or an
+    ``Answer:``/``Verdict:`` label may precede an explicit YES or NO verdict,
+    and an explanation may follow it. Ambiguous replies and replies without a
+    leading verdict are non-passing.
 
     Args:
         raise_error(Optional[bool]):
@@ -124,12 +177,17 @@ class RelevancyEvaluator(BaseEvaluator):
 
         raw_response_txt = str(response_obj)
 
-        if "yes" in raw_response_txt.lower():
-            passing = True
-        else:
-            if self._raise_error:
-                raise ValueError("The response is invalid")
-            passing = False
+        verdict = _parse_verdict(raw_response_txt)
+
+        if verdict is None:
+            logger.warning(
+                "RelevancyEvaluator could not parse a YES/NO verdict from response: %s",
+                raw_response_txt,
+            )
+
+        passing = verdict is True
+        if not passing and self._raise_error:
+            raise ValueError("The response is invalid")
 
         return EvaluationResult(
             query=query,
