@@ -48,7 +48,7 @@ class SimplePropertyGraphStore(PropertyGraphStore):
             nodes = [
                 n
                 for n in nodes
-                if any(n.properties.get(k) == v for k, v in properties.items())
+                if all(n.properties.get(k) == v for k, v in properties.items())
             ]
 
         # Filter by node_ids
@@ -85,10 +85,8 @@ class SimplePropertyGraphStore(PropertyGraphStore):
                 t
                 for t in triplets
                 if any(
-                    t[0].properties.get(k) == v
-                    or t[1].properties.get(k) == v
-                    or t[2].properties.get(k) == v
-                    for k, v in properties.items()
+                    all(part.properties.get(k) == v for k, v in properties.items())
+                    for part in t
                 )
             ]
 

@@ -144,3 +144,31 @@ def test_persist_utf8_round_trip() -> None:
     assert loaded_nodes[e1.id].name == "定义图"
     assert loaded_nodes[e2.id].name == "テスト"
     assert loaded_nodes[e3.id].name == "émojis_✨🚀"
+
+
+def test_get_requires_all_properties() -> None:
+    g = SimplePropertyGraphStore()
+
+    alice = EntityNode(name="alice", properties={"city": "NY", "age": 30})
+    bob = EntityNode(name="bob", properties={"city": "NY", "age": 5})
+    carol = EntityNode(name="carol", properties={"city": "LA", "age": 30})
+    g.upsert_nodes([alice, bob, carol])
+
+    matched = g.get(properties={"city": "NY", "age": 30})
+    assert [node.name for node in matched] == ["alice"]
+
+
+def test_get_triplets_requires_all_properties() -> None:
+    g = SimplePropertyGraphStore()
+
+    bob = EntityNode(name="bob", properties={"city": "NY", "age": 5})
+    carol = EntityNode(name="carol", properties={"city": "LA", "age": 30})
+    relation = Relation(label="KNOWS", source_id=bob.id, target_id=carol.id)
+    g.upsert_nodes([bob, carol])
+    g.upsert_relations([relation])
+
+    # Neither endpoint has both requested properties, so the triplet should not match.
+    assert g.get_triplets(properties={"city": "NY", "age": 30}) == []
+    assert g.get_triplets(properties={"city": "NY", "age": 5}) == [
+        (bob, relation, carol)
+    ]
