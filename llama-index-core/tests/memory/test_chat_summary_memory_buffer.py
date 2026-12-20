@@ -437,3 +437,19 @@ def test_pickle() -> None:
     memory = ChatSummaryMemoryBuffer.from_defaults()
     bytes_ = pickle.dumps(memory)
     assert isinstance(pickle.loads(bytes_), ChatSummaryMemoryBuffer)
+
+
+def test_token_count_treats_none_content_as_empty() -> None:
+    memory = ChatSummaryMemoryBuffer.from_defaults(
+        tokenizer_fn=lambda text: text.split()
+    )
+    none_message = ChatMessage(role=MessageRole.ASSISTANT, content=None)
+    empty_message = ChatMessage(role=MessageRole.ASSISTANT, content="")
+    literal_none = ChatMessage(role=MessageRole.ASSISTANT, content="None")
+
+    assert none_message.content is None
+    assert memory._token_count_for_messages([none_message]) == 0
+    assert memory._token_count_for_messages(
+        [none_message]
+    ) == memory._token_count_for_messages([empty_message])
+    assert memory._token_count_for_messages([literal_none]) == 1

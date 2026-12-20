@@ -228,7 +228,7 @@ class ChatSummaryMemoryBuffer(BaseMemory):
         if len(messages) <= 0:
             return 0
 
-        msg_str = " ".join(str(m.content) for m in messages)
+        msg_str = " ".join(m.content or "" for m in messages)
         return len(self.tokenizer_fn(msg_str))
 
     def _split_messages_summary_or_full_text(
