@@ -1,3 +1,4 @@
+import asyncio
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -143,6 +144,8 @@ class Ollama(FunctionCallingLLM):
 
     _client: Optional[Client] = PrivateAttr()
     _async_client: Optional[AsyncClient] = PrivateAttr()
+    _async_client_loop: Optional[asyncio.AbstractEventLoop] = PrivateAttr(default=None)
+    _owns_async_client: bool = PrivateAttr(default=True)
 
     def __init__(
         self,
@@ -180,6 +183,7 @@ class Ollama(FunctionCallingLLM):
 
         self._client = client
         self._async_client = async_client
+        self._owns_async_client = async_client is None
 
     @classmethod
     def class_name(cls) -> str:
@@ -209,7 +213,16 @@ class Ollama(FunctionCallingLLM):
 
     @property
     def async_client(self) -> AsyncClient:
-        if self._async_client is None:
+        # The underlying httpx client is bound to the event loop it first ran
+        # on, so make a new client when we are called from a different loop.
+        try:
+            loop: Optional[asyncio.AbstractEventLoop] = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if self._owns_async_client and (
+            self._async_client is None or loop is not self._async_client_loop
+        ):
+            self._async_client_loop = loop
             self._async_client = AsyncClient(
                 host=self.base_url,
                 timeout=self.request_timeout,
