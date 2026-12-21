@@ -2773,6 +2773,34 @@ def test_extract_html_table_with_attributes() -> None:
     assert elements[2].element == "Outro"
 
 
+def test_extract_html_table_skips_empty_tables() -> None:
+    """Empty HTML tables should stay text and not become table elements."""
+    parser = MarkdownElementNodeParser(llm=MockLLM())
+    cases = [
+        "<table></table>",
+        "<table>\n  \n</table>",
+        '<table class="dataframe"></table>',
+        '<table class="dataframe" id="t1">\n</table>',
+    ]
+    for html in cases:
+        elements = parser.extract_html_tables(
+            [Element(id="1", type="text", element=html)]
+        )
+        assert [element.type for element in elements] == ["text"]
+        assert elements[0].element == html.strip()
+        assert all(element.type != "table_text" for element in elements)
+
+    mixed = (
+        'Before<table></table>Middle<table class="dataframe">'
+        "<tr><td>A</td></tr></table>After"
+    )
+    elements = parser.extract_html_tables([Element(id="1", type="text", element=mixed)])
+    assert [element.type for element in elements] == ["text", "table_text", "text"]
+    assert elements[0].element == "Before<table></table>Middle"
+    assert elements[1].element.startswith('<table class="dataframe">')
+    assert elements[2].element == "After"
+
+
 def test_code_block_extraction() -> None:
     """Test that code blocks are properly extracted as code elements."""
     node_parser = MarkdownElementNodeParser(llm=MockLLM())

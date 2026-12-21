@@ -98,6 +98,15 @@ class MarkdownElementNodeParser(BaseElementNodeParser):
                         # not a valid <table>...</table>
                         break
 
+                    # Empty or whitespace-only tables (including ones whose only
+                    # extra content is attributes on the opening tag) used to be
+                    # skipped. Leave them in the surrounding text so they do not
+                    # become table elements and trigger a summary call.
+                    inner = text[open_match.end() : table_end]
+                    if not inner.strip():
+                        i = open_match.end()
+                        continue
+
                     # extract text before the table
                     pre_text = text[last_pos:table_start].strip()
                     if pre_text:
