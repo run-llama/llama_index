@@ -10,7 +10,7 @@ import textwrap
 import uuid
 from abc import abstractmethod
 from binascii import Error as BinasciiError
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields, is_dataclass
 from enum import Enum, auto
 from hashlib import sha256
 from io import BytesIO
@@ -24,12 +24,16 @@ from typing import (
     Literal,
     Optional,
     Sequence,
+    Set,
+    Type,
+    TypeVar,
     Union,
+    get_args,
+    get_origin,
 )
 
 import filetype
 import requests
-from dataclasses_json import DataClassJsonMixin
 from deprecated import deprecated
 from typing_extensions import Self
 from PIL import Image
@@ -72,6 +76,87 @@ WRAP_WIDTH = 70
 ImageType = Union[str, BytesIO]
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound="DataClassJsonMixin")
+
+
+class DataClassJsonMixin:
+    def to_dict(self) -> Dict[str, Any]:
+        return self._recursive_to_dict(asdict(self))
+
+    def _recursive_to_dict(self, obj: Any) -> Any:
+        if isinstance(obj, dict):
+            return {k: self._recursive_to_dict(v) for k, v in obj.items()}
+        elif isinstance(obj, (list, tuple)):
+            return [self._recursive_to_dict(v) for v in obj]
+        elif isinstance(obj, set):
+            return [self._recursive_to_dict(v) for v in obj]
+        elif isinstance(obj, Enum):
+            return obj.value
+        return obj
+
+    @classmethod
+    def from_dict(cls: Type[T], data: Dict[str, Any]) -> T:
+        field_types = {f.name: f.type for f in fields(cls)}
+        kwargs = {}
+        for f in fields(cls):
+            if f.name in data:
+                kwargs[f.name] = cls._decode_value(field_types[f.name], data[f.name])
+        return cls(**kwargs)
+
+    @classmethod
+    def _decode_value(cls, field_type: Any, value: Any) -> Any:
+        if value is None:
+            return None
+
+        origin = get_origin(field_type)
+        args = get_args(field_type)
+
+        # Handle Union (including Optional)
+        if origin is Union:
+            non_none_args = [a for a in args if a is not type(None)]
+            if len(non_none_args) == 1:
+                return cls._decode_value(non_none_args[0], value)
+            return value
+
+        if origin in (list, List, tuple, Sequence):
+            if args:
+                return [cls._decode_value(args[0], v) for v in value]
+            return value
+        if origin in (dict, Dict):
+            if args:
+                key_type, val_type = args
+                return {
+                    cls._decode_value(key_type, k): cls._decode_value(val_type, v)
+                    for k, v in value.items()
+                }
+            return value
+        if origin in (set, Set):
+            if args:
+                return {cls._decode_value(args[0], v) for v in value}
+            return set(value)
+
+        if is_dataclass(field_type) and isinstance(value, dict):
+            if hasattr(field_type, "from_dict"):
+                return field_type.from_dict(value)
+            return field_type(**value)
+
+        # Handle Enums
+        if isinstance(field_type, type) and issubclass(field_type, Enum):
+            return field_type(value)
+
+        # Basic type conversion (especially for dict keys from JSON)
+        if field_type in (int, float, str, bool):
+            return field_type(value)
+
+        return value
+
+    def to_json(self, **kwargs: Any) -> str:
+        return json.dumps(self.to_dict(), **kwargs)
+
+    @classmethod
+    def from_json(cls: Type[T], json_str: str, **kwargs: Any) -> T:
+        return cls.from_dict(json.loads(json_str, **kwargs))
 
 EnumNameSerializer = PlainSerializer(
     lambda e: e.value, return_type="str", when_used="always"

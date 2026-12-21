@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Dict, Optional
 
-from dataclasses_json import DataClassJsonMixin
+from llama_index.core.schema import DataClassJsonMixin
 
 
 # TODO: migrate this to be a data_struct
