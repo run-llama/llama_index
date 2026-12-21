@@ -50,68 +50,51 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
         fetch_policy: Optional[Dict[str, Any]] = None,
     ) -> List[Document]:
         """
-        Search the web using Parallel Search API
-
-        Returns structured, compressed excerpts optimized for LLM consumption.
-        At least one of `objective` or `search_queries` must be provided.
+        Search the web and return documents with excerpts and source URLs.
 
         Args:
-            objective: Natural-language description of what the web search is
-                trying to find. This can include guidance about preferred sources
-                or freshness.
-            search_queries: Optional list of traditional keyword search queries
-                to guide the search. May contain search operators. Max 5 queries,
-                200 chars each.
-            max_results: Upper bound on the number of results to return (1-40).
-                The default is 10
-            mode: Search mode preset. 'one-shot' returns more comprehensive results
-                and longer excerpts for single response answers. 'agentic' returns
-                more concise, token-efficient results for use in an agentic loop.
-            excerpts: Optional settings to configure excerpt generation.
-                Example: {'max_chars_per_result': 1500}
-            source_policy: Optional source policy governing domain and date
-                preferences in search results.
-            fetch_policy: Policy for cached vs live content.
-                Example: {'max_age_seconds': 86400, 'timeout_seconds': 60}
-
-        Returns:
-            A list of Document objects containing search results with excerpts
-            and metadata including url, title, and publish_date.
+            objective: Research goal. Required if no queries are given.
+            search_queries: Up to five short queries, each at most 200 characters.
+            max_results: Result limit (up to 20).
+            mode: fast (default), advanced for complex searches, basic for
+                longer excerpts, or turbo for low latency.
+            excerpts: Set max_chars_total or max_chars_per_result.
+            source_policy: Domain and publication date filters.
+            fetch_policy: Cache age and live fetch settings.
 
         """
-        if not objective and not search_queries:
+        goal = (objective or "").strip()
+        queries = [q.strip() for q in search_queries or [] if q.strip()]
+        if not goal and not queries:
             raise ValueError(
                 "At least one of 'objective' or 'search_queries' must be provided"
             )
 
-        headers = {
-            "x-api-key": self.api_key,
-            "Content-Type": "application/json",
-            "parallel-beta": "search-extract-2025-10-10",
-        }
-
+        # v1 requires queries. Keep objective-only callers working within its limit.
+        modes = {"one-shot": "fast", "agentic": "advanced"}
+        settings: Dict[str, Any] = {"max_results": max_results}
         payload: Dict[str, Any] = {
-            "max_results": max_results,
+            "search_queries": queries or [goal[:200]],
+            "mode": modes.get(mode, mode) if mode else "fast",
+            "advanced_settings": settings,
         }
-
-        if objective:
-            payload["objective"] = objective
-        if search_queries:
-            payload["search_queries"] = search_queries
-        if mode:
-            payload["mode"] = mode
-        if excerpts:
-            payload["excerpts"] = excerpts
+        if goal and (queries or len(goal) > 200):
+            payload["objective"] = goal
         if source_policy:
-            payload["source_policy"] = source_policy
+            settings["source_policy"] = source_policy
         if fetch_policy:
-            payload["fetch_policy"] = fetch_policy
+            settings["fetch_policy"] = fetch_policy
+        per_result = None
+        if isinstance(excerpts, dict):
+            if "max_chars_total" in excerpts:
+                payload["max_chars_total"] = excerpts["max_chars_total"]
+            per_result = excerpts.get("max_chars_per_result")
 
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
-                    f"{self.base_url}/v1beta/search",
-                    headers=headers,
+                    f"{self.base_url}/v1/search",
+                    headers={"x-api-key": self.api_key},
                     json=payload,
                     timeout=60,
                 )
@@ -120,9 +103,10 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
 
             documents = []
             for result in data.get("results", []):
-                # combine excerpts into the document text
-                excerpts_list = result.get("excerpts", [])
-                text = "\n\n".join(excerpts_list) if excerpts_list else ""
+                # Search v1 only enforces a total budget across results.
+                text = "\n\n".join(result.get("excerpts") or [])
+                if isinstance(per_result, int) and per_result >= 0:
+                    text = text[:per_result]
 
                 doc = Document(
                     text=text,
@@ -151,54 +135,41 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
         fetch_policy: Optional[Dict[str, Any]] = None,
     ) -> List[Document]:
         """
-        Extract clean, structured content from web pages using Parallel AI's Extract API.
-
-        Converts public URLs into clean, LLM-optimized markdown including
-        JavaScript-heavy pages and PDFs
+        Extract relevant excerpts or full Markdown from web pages and PDFs.
 
         Args:
-            urls: List of URLs to extract content from.
-            objective: Natural language objective to focus extraction on specific
-                topics. The returned excerpts will be relevant to this objective.
-            search_queries: Specific keyword queries to focus extraction.
-            excerpts: Include relevant excerpts. Can be True/False or a dict with
-                settings like {'max_chars_per_result': 2000}. Excerpts are focused
-                on objective/queries if provided.
-            full_content: Include full page content. Can be True/False or a dict
-                with settings like {'max_chars_per_result': 3000}.
-            fetch_policy: Cache vs live content policy.
-                Example: {'max_age_seconds': 86400, 'timeout_seconds': 60,
-                         'disable_cache_fallback': False}
-
-        Returns:
-            A list of Document objects containing extracted content with metadata
-            including url, title, publish_date, and excerpts
+            urls: Up to 20 public URLs.
+            objective: Research goal to focus the excerpts.
+            search_queries: Keywords to focus the excerpts.
+            excerpts: Include excerpts or set max_chars_total and
+                max_chars_per_result. Use False with full_content=True
+                to omit excerpts from document metadata.
+            full_content: Return page text instead of excerpts. Pass a dict
+                with max_chars_per_result to limit each page.
+            fetch_policy: Cache age and live fetch settings.
 
         """
-        headers = {
-            "x-api-key": self.api_key,
-            "Content-Type": "application/json",
-            "parallel-beta": "search-extract-2025-10-10",
-        }
-
-        payload: Dict[str, Any] = {
-            "urls": urls,
-            "excerpts": excerpts,
-            "full_content": full_content,
-        }
-
+        settings: Dict[str, Any] = {"full_content": full_content}
+        payload: Dict[str, Any] = {"urls": urls, "advanced_settings": settings}
         if objective:
             payload["objective"] = objective
         if search_queries:
             payload["search_queries"] = search_queries
         if fetch_policy:
-            payload["fetch_policy"] = fetch_policy
+            settings["fetch_policy"] = fetch_policy
+        if isinstance(excerpts, dict):
+            if "max_chars_total" in excerpts:
+                payload["max_chars_total"] = excerpts["max_chars_total"]
+            if "max_chars_per_result" in excerpts:
+                settings["excerpt_settings"] = {
+                    "max_chars_per_result": excerpts["max_chars_per_result"]
+                }
 
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
-                    f"{self.base_url}/v1beta/extract",
-                    headers=headers,
+                    f"{self.base_url}/v1/extract",
+                    headers={"x-api-key": self.api_key},
                     json=payload,
                     timeout=60,
                 )
@@ -207,16 +178,11 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
 
             documents = []
             for result in data.get("results", []):
-                # Use full_content if available, otherwise combine excerpts
-                full_text = result.get("full_content")
-                excerpts_list = result.get("excerpts", [])
-
-                if full_text:
-                    text = full_text
-                elif excerpts_list:
-                    text = "\n\n".join(excerpts_list)
-                else:
-                    text = ""
+                # v1 always returns excerpts, even for full-page requests.
+                excerpts_list = (
+                    result.get("excerpts", []) if excerpts is not False else []
+                )
+                text = result.get("full_content") or "\n\n".join(excerpts_list)
 
                 doc = Document(
                     text=text,
@@ -232,11 +198,15 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
 
             # handle any errors in response
             for error in data.get("errors", []):
+                message = error.get("content") or error.get(
+                    "error_type", "Unknown error"
+                )
                 doc = Document(
-                    text=f"Error extracting content: {error.get('content', 'Unknown error')}",
+                    text=f"Error extracting content: {message}",
                     metadata={
                         "url": error.get("url"),
                         "error_type": error.get("error_type"),
+                        "http_status_code": error.get("http_status_code"),
                         "extract_id": data.get("extract_id"),
                     },
                 )

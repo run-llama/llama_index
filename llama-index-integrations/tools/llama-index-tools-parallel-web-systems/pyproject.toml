@@ -27,9 +27,8 @@ dev = [
 
 [project]
 name = "llama-index-tools-parallel-web-systems"
-version = "0.3.0"
+version = "0.3.1"
 description = "LlamaIndex integration for Parallel AI Search and Extract APIs"
-authors = [{name = "Your Name", email = "you@example.com"}]
 requires-python = ">=3.10,<4.0"
 readme = "README.md"
 license = "MIT"

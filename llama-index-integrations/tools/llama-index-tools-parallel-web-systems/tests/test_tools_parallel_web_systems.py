@@ -71,6 +71,15 @@ class TestParallelWebSystemsToolSpec:
             objective="What was the GDP of France in 2023?", max_results=5
         )
 
+        call = mock_client.post.call_args
+        assert call.args[0] == "https://api.parallel.ai/v1/search"
+        assert call.kwargs["headers"] == {"x-api-key": "test-key"}
+        assert call.kwargs["json"] == {
+            "mode": "fast",
+            "search_queries": ["What was the GDP of France in 2023?"],
+            "advanced_settings": {"max_results": 5},
+        }
+
         # Assertions
         assert len(results) == 2
         assert all(isinstance(doc, Document) for doc in results)
@@ -96,10 +105,13 @@ class TestParallelWebSystemsToolSpec:
             max_results=10,
             mode="agentic",
         )
+        assert mock_client.post.call_args.kwargs["json"]["mode"] == "advanced"
 
     @patch("llama_index.tools.parallel_web_systems.base.httpx.AsyncClient")
     @pytest.mark.asyncio
-    async def test_search_api_error(self, mock_async_client: MagicMock, capsys) -> None:
+    async def test_search_api_error(
+        self, mock_async_client: MagicMock, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         """Test search handles API errors gracefully."""
         mock_client = AsyncMock()
         mock_client.post = AsyncMock(side_effect=Exception("API Error"))
@@ -139,7 +151,22 @@ class TestParallelWebSystemsToolSpec:
         results = await tool.extract(
             urls=["https://en.wikipedia.org/wiki/AI"],
             objective="What are the main applications of AI?",
+            search_queries=["AI applications"],
+            excerpts={"max_chars_total": 7000, "max_chars_per_result": 2000},
+            fetch_policy={"max_age_seconds": 3600},
         )
+
+        assert mock_client.post.call_args.kwargs["json"] == {
+            "urls": ["https://en.wikipedia.org/wiki/AI"],
+            "objective": "What are the main applications of AI?",
+            "search_queries": ["AI applications"],
+            "max_chars_total": 7000,
+            "advanced_settings": {
+                "full_content": False,
+                "fetch_policy": {"max_age_seconds": 3600},
+                "excerpt_settings": {"max_chars_per_result": 2000},
+            },
+        }
 
         assert len(results) == 1
         assert isinstance(results[0], Document)
@@ -161,7 +188,7 @@ class TestParallelWebSystemsToolSpec:
                     "url": "https://example.com/article",
                     "title": "Test Article",
                     "full_content": "# Full Article Content\n\nThis is the full content...",
-                    "excerpts": [],
+                    "excerpts": ["v1 returns these even for full pages"],
                 },
             ],
             "errors": [],
@@ -179,6 +206,13 @@ class TestParallelWebSystemsToolSpec:
 
         assert len(results) == 1
         assert "Full Article Content" in results[0].text
+        assert results[0].metadata["excerpts"] == []
+        call = mock_client.post.call_args
+        assert call.args[0] == "https://api.parallel.ai/v1/extract"
+        assert call.kwargs["json"] == {
+            "urls": ["https://example.com/article"],
+            "advanced_settings": {"full_content": True},
+        }
 
     @patch("llama_index.tools.parallel_web_systems.base.httpx.AsyncClient")
     @pytest.mark.asyncio
@@ -194,6 +228,12 @@ class TestParallelWebSystemsToolSpec:
                     "error_type": "fetch_failed",
                     "content": "Failed to fetch URL",
                 },
+                {
+                    "url": "https://httpbin.org/status/404",
+                    "error_type": "http_error",
+                    "http_status_code": 404,
+                    "content": None,
+                },
             ],
         }
         mock_client = AsyncMock()
@@ -201,16 +241,19 @@ class TestParallelWebSystemsToolSpec:
         mock_async_client.return_value.__aenter__.return_value = mock_client
 
         tool = ParallelWebSystemsToolSpec(api_key="test-key")
-        results = await tool.extract(urls=["https://invalid-url.com/"])
+        results = await tool.extract(
+            urls=["https://invalid-url.com/", "https://httpbin.org/status/404"]
+        )
 
-        assert len(results) == 1
-        assert "Error extracting content" in results[0].text
+        assert results[0].text == "Error extracting content: Failed to fetch URL"
         assert results[0].metadata["error_type"] == "fetch_failed"
+        assert results[1].text == "Error extracting content: http_error"
+        assert results[1].metadata["http_status_code"] == 404
 
     @patch("llama_index.tools.parallel_web_systems.base.httpx.AsyncClient")
     @pytest.mark.asyncio
     async def test_extract_api_error(
-        self, mock_async_client: MagicMock, capsys
+        self, mock_async_client: MagicMock, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """Test extract handles API errors gracefully."""
         mock_client = AsyncMock()
@@ -224,7 +267,54 @@ class TestParallelWebSystemsToolSpec:
         captured = capsys.readouterr()
         assert "Error calling Parallel AI Extract API" in captured.out
 
-    def test_spec_functions_list(self) -> None:
-        """Test that spec_functions contains expected methods."""
-        expected_functions = ["search", "extract"]
-        assert ParallelWebSystemsToolSpec.spec_functions == expected_functions
+    def test_agent_tools(self) -> None:
+        tools = ParallelWebSystemsToolSpec(api_key="test-key").to_tool_list()
+        schemas = [tool.metadata.to_openai_tool() for tool in tools]
+        assert [schema["function"]["name"] for schema in schemas] == [
+            "search",
+            "extract",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_search_excerpt_limits(self) -> None:
+        tool = ParallelWebSystemsToolSpec(api_key="test-key")
+        limits = {"max_chars_total": 7000, "max_chars_per_result": 7}
+        with patch("httpx.AsyncClient.post") as post:
+            post.return_value = MagicMock()
+            post.return_value.json.return_value = {
+                "results": [{"excerpts": ["one", "two"]}, {"excerpts": ["short"]}]
+            }
+            docs = await tool.search(
+                objective="Find the delimiters for inline metadata.",
+                search_queries=["PEP 723 metadata"],
+                excerpts=limits,
+                source_policy={"include_domains": ["peps.python.org"]},
+                fetch_policy={"max_age_seconds": 3600},
+                mode="one-shot",
+            )
+
+        assert [doc.text for doc in docs] == ["one\n\ntw", "short"]
+        assert post.call_args.kwargs["json"] == {
+            "objective": "Find the delimiters for inline metadata.",
+            "search_queries": ["PEP 723 metadata"],
+            "mode": "fast",
+            "max_chars_total": 7000,
+            "advanced_settings": {
+                "max_results": 10,
+                "source_policy": {"include_domains": ["peps.python.org"]},
+                "fetch_policy": {"max_age_seconds": 3600},
+            },
+        }
+
+    @pytest.mark.asyncio
+    async def test_long_objective_preserved(self) -> None:
+        tool = ParallelWebSystemsToolSpec(api_key="test-key")
+        goal = "Long objective " * 15 + "with a final constraint."
+        with patch("httpx.AsyncClient.post") as post:
+            post.return_value = MagicMock()
+            post.return_value.json.return_value = {"results": []}
+            await tool.search(objective=goal, search_queries=[" "])
+
+        payload = post.call_args.kwargs["json"]
+        assert payload["search_queries"] == [goal[:200]]
+        assert payload["objective"] == goal

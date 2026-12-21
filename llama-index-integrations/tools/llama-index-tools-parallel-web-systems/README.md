@@ -13,19 +13,21 @@ pip install llama-index-tools-parallel-web-systems
 
 ## Setup
 
-1. Get your API key from [Parallel AI Platform](https://platform.parallel.ai/)
-2. Set your API key as an environment variable or pass it directly
+Set `PARALLEL_API_KEY` to your [Parallel API key](https://platform.parallel.ai/). Run the examples in a notebook or inside an async function.
 
-## Usage
+## Optional agent example
+
+Install `llama-index-llms-openai` and set `OPENAI_API_KEY` to run this example. The Search and Extract examples below only need the Parallel package and API key.
 
 ```python
+import os
+
 from llama_index.tools.parallel_web_systems import ParallelWebSystemsToolSpec
 from llama_index.core.agent.workflow import FunctionAgent
 from llama_index.llms.openai import OpenAI
 
-# Initialize the tool with your API key
 parallel_tool = ParallelWebSystemsToolSpec(
-    api_key="your-api-key-here",
+    api_key=os.environ["PARALLEL_API_KEY"]
 )
 
 # Create an agent with the tool
@@ -48,27 +50,32 @@ Search the web using Parallel AI's Search API. Returns structured excerpts optim
 **Parameters:**
 
 - `objective` (str, optional): Natural-language description of what to search for
-- `search_queries` (list[str], optional): Traditional keyword search queries (max 5)
-- `max_results` (int): Maximum results to return, 1-40 (default: 10)
-- `mode` (str, optional): `'one-shot'` for comprehensive results, `'agentic'` for token-efficient results
-- `excerpts` (dict, optional): Excerpt settings, e.g., `{'max_chars_per_result': 1500}`
+- `search_queries` (list[str], optional): Up to five distinct keyword queries of at most 200 characters each
+- `max_results` (int): Maximum results to return (default 10, capped at 20)
+- `mode` (str, optional): `fast` by default, `advanced` for complex queries, `basic` for longer excerpts, or `turbo` for low latency
+- `excerpts` (dict, optional): Use `max_chars_total` for the API's overall excerpt budget. The tool applies `max_chars_per_result` locally to each document's text.
 - `source_policy` (dict, optional): Domain and date preferences
-- `fetch_policy` (dict, optional): Cache vs live content policy
+- `fetch_policy` (dict, optional): Search uses the index by default. Set `max_age_seconds` to request fresher pages.
 
-At least one of `objective` or `search_queries` must be provided.
+Pass an objective, keyword queries, or both. If you supply only an objective, the tool uses its first 200 characters as the query. The [v1 migration guide](https://docs.parallel.ai/search/search-migration-guide) maps `one-shot` to `fast` and `agentic` to `advanced`. Both older names still work.
 
 **Example:**
 
 ```python
+import os
+
 from llama_index.tools.parallel_web_systems import ParallelWebSystemsToolSpec
 
-parallel_tool = ParallelWebSystemsToolSpec(api_key="your-api-key")
+parallel_tool = ParallelWebSystemsToolSpec(
+    api_key=os.environ["PARALLEL_API_KEY"]
+)
 
 # Search with an objective
-results = parallel_tool.search(
+results = await parallel_tool.search(
     objective="What are the latest developments in renewable energy?",
     max_results=5,
-    mode="one-shot",
+    search_queries=["solar energy research", "wind power technology"],
+    mode="fast",
 )
 
 for doc in results:
@@ -78,10 +85,10 @@ for doc in results:
     print("---")
 
 # Search with specific queries
-results = parallel_tool.search(
+results = await parallel_tool.search(
     search_queries=["solar power 2024", "wind energy statistics"],
     max_results=8,
-    mode="agentic",
+    mode="advanced",
 )
 ```
 
@@ -91,22 +98,26 @@ Extract clean, structured content from web pages using Parallel AI's Extract API
 
 **Parameters:**
 
-- `urls` (list[str]): List of URLs to extract content from
+- `urls` (list[str]): Up to 20 public URLs
 - `objective` (str, optional): Natural language objective to focus extraction
 - `search_queries` (list[str], optional): Specific keyword queries to focus extraction
-- `excerpts` (bool | dict): Include excerpts (default: True). Can be dict like `{'max_chars_per_result': 2000}`
+- `excerpts` (bool | dict): Defaults to `True`. Set `max_chars_total` or `max_chars_per_result` in a dict to limit excerpts. With `full_content=True`, set `excerpts=False` to omit excerpts from document metadata.
 - `full_content` (bool | dict): Include full page content (default: False)
-- `fetch_policy` (dict, optional): Cache vs live content policy
+- `fetch_policy` (dict, optional): Extract can fetch live pages by default. Set `max_age_seconds` to control cache age.
 
 **Example:**
 
 ```python
+import os
+
 from llama_index.tools.parallel_web_systems import ParallelWebSystemsToolSpec
 
-parallel_tool = ParallelWebSystemsToolSpec(api_key="your-api-key")
+parallel_tool = ParallelWebSystemsToolSpec(
+    api_key=os.environ["PARALLEL_API_KEY"]
+)
 
 # Extract content focused on a specific objective
-results = parallel_tool.extract(
+results = await parallel_tool.extract(
     urls=["https://en.wikipedia.org/wiki/Artificial_intelligence"],
     objective="What are the main applications and ethical concerns of AI?",
     excerpts={"max_chars_per_result": 2000},
@@ -117,10 +128,10 @@ for doc in results:
     print(f"Content: {doc.text[:500]}...")
 
 # Extract full content from multiple URLs
-results = parallel_tool.extract(
+results = await parallel_tool.extract(
     urls=[
-        "https://example.com/article1",
-        "https://example.com/article2",
+        "https://peps.python.org/pep-0723/",
+        "https://peps.python.org/pep-0621/",
     ],
     full_content=True,
     excerpts=False,
@@ -129,18 +140,17 @@ results = parallel_tool.extract(
 
 ## Error Handling
 
-The tool includes built-in error handling. If an API call fails, it returns an empty list, allowing your agent to continue:
+Calling `search` without an objective or queries raises `ValueError`. If an HTTP request fails, the tool prints an error and returns an empty list.
+
+Extract can return both successful documents and errors. Check `error_type` before using a document's text.
 
 ```python
-results = parallel_tool.search(objective="test query")
-if not results:
-    print("No results found or API error occurred")
-```
-
-For extract operations, failed URLs are included in results with error information:
-
-```python
-results = parallel_tool.extract(urls=["https://invalid-url.com/"])
+results = await parallel_tool.extract(
+    urls=[
+        "https://peps.python.org/pep-0723/",
+        "https://httpbin.org/status/404",
+    ]
+)
 for doc in results:
     if doc.metadata.get("error_type"):
         print(f"Failed: {doc.metadata['url']} - {doc.text}")
