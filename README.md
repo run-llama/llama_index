@@ -143,7 +143,7 @@ from transformers import AutoTokenizer
 
 # set the LLM
 Settings.llm = Ollama(
-    model="llama-3.1:latest",
+    model="llama3.1:latest",
     request_timeout=360.0,
 )
 
