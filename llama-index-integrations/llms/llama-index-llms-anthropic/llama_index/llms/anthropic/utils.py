@@ -79,6 +79,18 @@ BEDROCK_INFERENCE_PROFILE_CLAUDE_MODELS: Dict[str, int] = {
     "anthropic.claude-fable-5": 1000000,
 }
 
+# Bedrock cross-region inference profile prefixes (same list as bedrock-converse)
+BEDROCK_INFERENCE_PROFILE_PREFIXES: Tuple[str, ...] = (
+    "us.",
+    "us-gov.",
+    "eu.",
+    "apac.",
+    "jp.",
+    "global.",
+    "ca.",
+    "au.",
+)
+
 # GCP Vertex AI Anthropic identifiers
 VERTEX_CLAUDE_MODELS: Dict[str, int] = {
     "claude-3-haiku@20240307": 200000,
@@ -188,9 +200,8 @@ def anthropic_modelname_to_contextsize(modelname: str) -> int:
 
     """
     for model, context_size in BEDROCK_INFERENCE_PROFILE_CLAUDE_MODELS.items():
-        # Only US & EU inference profiles are currently supported by AWS
-        CLAUDE_MODELS[f"us.{model}"] = context_size
-        CLAUDE_MODELS[f"eu.{model}"] = context_size
+        for prefix in BEDROCK_INFERENCE_PROFILE_PREFIXES:
+            CLAUDE_MODELS[f"{prefix}{model}"] = context_size
 
     if modelname not in CLAUDE_MODELS:
         raise ValueError(

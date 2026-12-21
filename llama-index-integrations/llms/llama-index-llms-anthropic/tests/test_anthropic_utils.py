@@ -502,3 +502,27 @@ def test_sonnet_5_6_has_1m_context_window(model: str) -> None:
     assert is_anthropic_prompt_caching_supported_model(model.removeprefix("anthropic."))
     assert is_anthropic_structured_output_supported(model.removeprefix("anthropic."))
     assert is_anthropic_structured_output_supported(model.removeprefix("anthropic."))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "us.anthropic.claude-opus-5-5",
+        "eu.anthropic.claude-opus-5-5",
+        "global.anthropic.claude-opus-5-5",
+        "apac.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "ca.anthropic.claude-opus-5-5",
+        "au.anthropic.claude-opus-5-5",
+    ],
+)
+def test_bedrock_inference_profile_prefixes(model: str) -> None:
+    """Every Bedrock cross-region inference profile prefix resolves, not just us./eu."""
+    expected = anthropic_modelname_to_contextsize(model.split(".", 1)[1])
+    assert anthropic_modelname_to_contextsize(model) == expected
+
+
+def test_unknown_prefixed_model_still_raises() -> None:
+    with pytest.raises(ValueError, match="Unknown model"):
+        anthropic_modelname_to_contextsize("global.anthropic.not-a-model")
