@@ -13,6 +13,22 @@ from typing_extensions import assert_never
 _AGG_FUNC: Dict[str, Callable] = {"mean": np.mean, "median": np.median, "max": np.max}
 
 
+def _relevance_flags(expected_ids: List[str], retrieved_ids: List[str]) -> List[bool]:
+    """
+    Return whether each retrieved id is relevant.
+
+    A relevant id is only credited at its first occurrence, so repeated ids in
+    ``retrieved_ids`` cannot push a score above 1.
+    """
+    expected_set = set(expected_ids)
+    seen: set = set()
+    flags = []
+    for doc_id in retrieved_ids:
+        flags.append(doc_id in expected_set and doc_id not in seen)
+        seen.add(doc_id)
+    return flags
+
+
 class HitRate(BaseRetrievalMetric):
     """
     Hit rate metric: Compute hit rate with two calculation options.
@@ -69,9 +85,8 @@ class HitRate(BaseRetrievalMetric):
 
         if self.use_granular_hit_rate:
             # Granular HitRate calculation: Calculate all hits and divide by the number of expected docs
-            expected_set = set(expected_ids)
-            hits = sum(1 for doc_id in retrieved_ids if doc_id in expected_set)
-            score = hits / len(expected_ids) if expected_ids else 0.0
+            hits = sum(_relevance_flags(expected_ids, retrieved_ids))
+            score = hits / len(set(expected_ids))
         else:
             # Default HitRate calculation: Check if there is a single hit
             is_hit = any(id in expected_ids for id in retrieved_ids)
@@ -136,11 +151,12 @@ class MRR(BaseRetrievalMetric):
 
         if self.use_granular_mrr:
             # Granular MRR calculation: All relevant retrieved docs have their reciprocal ranks summed and averaged
-            expected_set = set(expected_ids)
             reciprocal_rank_sum = 0.0
             relevant_docs_count = 0
-            for index, doc_id in enumerate(retrieved_ids):
-                if doc_id in expected_set:
+            for index, is_relevant in enumerate(
+                _relevance_flags(expected_ids, retrieved_ids)
+            ):
+                if is_relevant:
                     relevant_docs_count += 1
                     reciprocal_rank_sum += 1.0 / (index + 1)
             mrr_score = (
@@ -324,8 +340,10 @@ class AveragePrecision(BaseRetrievalMetric):
         expected_set = set(expected_ids)
 
         relevant_count, total_precision = 0, 0.0
-        for i, retrieved_id in enumerate(retrieved_ids, start=1):
-            if retrieved_id in expected_set:
+        for i, is_relevant in enumerate(
+            _relevance_flags(expected_ids, retrieved_ids), start=1
+        ):
+            if is_relevant:
                 relevant_count += 1
                 total_precision += relevant_count / i
 
@@ -411,16 +429,17 @@ class NDCG(BaseRetrievalMetric):
             raise ValueError("Retrieved ids and expected ids must be provided")
 
         mode = self.mode
-        expected_set = set(expected_ids)
 
         dcg = sum(
-            discounted_gain(rel=docid in expected_set, i=i, mode=mode)
-            for i, docid in enumerate(retrieved_ids, start=1)
+            discounted_gain(rel=is_relevant, i=i, mode=mode)
+            for i, is_relevant in enumerate(
+                _relevance_flags(expected_ids, retrieved_ids), start=1
+            )
         )
 
         idcg = sum(
             discounted_gain(rel=True, i=i, mode=mode)
-            for i in range(1, len(expected_ids) + 1)
+            for i in range(1, len(set(expected_ids)) + 1)
         )
 
         ndcg_score = dcg / idcg

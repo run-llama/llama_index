@@ -245,3 +245,35 @@ def test_exceptions(expected_ids, retrieved_ids, use_granular):
     with pytest.raises(ValueError):
         ndcg = NDCG()
         ndcg.compute(expected_ids=expected_ids, retrieved_ids=retrieved_ids)
+
+
+# A relevant id repeated in retrieved_ids must only be credited once (at its
+# first position), so scores stay within [0, 1].
+@pytest.mark.parametrize(
+    ("metric", "expected_ids", "retrieved_ids", "expected_result"),
+    [
+        (HitRate(use_granular_hit_rate=True), ["id1", "id2"], ["id1"] * 3, 1 / 2),
+        (
+            MRR(use_granular_mrr=True),
+            ["id1", "id2"],
+            ["id1", "id1", "id2"],
+            (1 + 1 / 3) / 2,
+        ),
+        (AveragePrecision(), ["id1"], ["id1", "id1"], 1.0),
+        (AveragePrecision(), ["id1", "id2"], ["id1", "id1", "id2"], (1 + 2 / 3) / 2),
+        (NDCG(), ["id1"], ["id1", "id1"], 1.0),
+        (
+            NDCG(),
+            ["id1", "id2"],
+            ["id1", "id1", "id2"],
+            (1 + 1 / log2(4)) / (1 + 1 / log2(3)),
+        ),
+        (NDCG(), ["id1", "id1"], ["id1"], 1.0),
+    ],
+)
+def test_duplicate_ids_counted_once(
+    metric, expected_ids, retrieved_ids, expected_result
+):
+    result = metric.compute(expected_ids=expected_ids, retrieved_ids=retrieved_ids)
+    assert result.score == pytest.approx(expected_result)
+    assert 0.0 <= result.score <= 1.0
