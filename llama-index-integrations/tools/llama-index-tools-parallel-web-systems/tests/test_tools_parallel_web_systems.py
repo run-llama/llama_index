@@ -71,6 +71,15 @@ class TestParallelWebSystemsToolSpec:
             objective="What was the GDP of France in 2023?", max_results=5
         )
 
+        call = mock_client.post.call_args
+        assert call.args[0] == "https://api.parallel.ai/v1/search"
+        assert call.kwargs["headers"] == {"x-api-key": "test-key"}
+        assert call.kwargs["json"] == {
+            "mode": "fast",
+            "search_queries": ["What was the GDP of France in 2023?"],
+            "advanced_settings": {"max_results": 5},
+        }
+
         # Assertions
         assert len(results) == 2
         assert all(isinstance(doc, Document) for doc in results)
@@ -96,6 +105,7 @@ class TestParallelWebSystemsToolSpec:
             max_results=10,
             mode="agentic",
         )
+        assert mock_client.post.call_args.kwargs["json"]["mode"] == "advanced"
 
     @patch("llama_index.tools.parallel_web_systems.base.httpx.AsyncClient")
     @pytest.mark.asyncio
@@ -161,7 +171,7 @@ class TestParallelWebSystemsToolSpec:
                     "url": "https://example.com/article",
                     "title": "Test Article",
                     "full_content": "# Full Article Content\n\nThis is the full content...",
-                    "excerpts": [],
+                    "excerpts": ["v1 returns these even for full pages"],
                 },
             ],
             "errors": [],
@@ -179,6 +189,13 @@ class TestParallelWebSystemsToolSpec:
 
         assert len(results) == 1
         assert "Full Article Content" in results[0].text
+        assert results[0].metadata["excerpts"] == []
+        call = mock_client.post.call_args
+        assert call.args[0] == "https://api.parallel.ai/v1/extract"
+        assert call.kwargs["json"] == {
+            "urls": ["https://example.com/article"],
+            "advanced_settings": {"full_content": True},
+        }
 
     @patch("llama_index.tools.parallel_web_systems.base.httpx.AsyncClient")
     @pytest.mark.asyncio
@@ -228,3 +245,45 @@ class TestParallelWebSystemsToolSpec:
         """Test that spec_functions contains expected methods."""
         expected_functions = ["search", "extract"]
         assert ParallelWebSystemsToolSpec.spec_functions == expected_functions
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("operation", ["search", "extract"])
+    async def test_v1_request_settings(self, operation: str) -> None:
+        tool = ParallelWebSystemsToolSpec(api_key="test-key")
+        limits = {"max_chars_total": 7000, "max_chars_per_result": 2000}
+        policy = {"max_age_seconds": 3600}
+        sources = {"include_domains": ["peps.python.org"]}
+        goal = "Find the delimiters for inline metadata."
+        url = "https://peps.python.org/pep-0723/"
+        with patch("httpx.AsyncClient.post") as post:
+            post.return_value = MagicMock()
+            post.return_value.json.return_value = {"results": []}
+            if operation == "search":
+                await tool.search(
+                    objective=goal,
+                    search_queries=["PEP 723 metadata"],
+                    excerpts=limits,
+                    source_policy=sources,
+                    fetch_policy=policy,
+                    mode="one-shot",
+                )
+            else:
+                await tool.extract(
+                    urls=[url], objective=goal, excerpts=limits, fetch_policy=policy
+                )
+
+        payload = post.call_args.kwargs["json"]
+        assert payload["objective"] == goal
+        assert payload["max_chars_total"] == 7000
+        assert "excerpts" not in payload
+        assert "fetch_policy" not in payload
+        settings = payload["advanced_settings"]
+        assert settings["fetch_policy"] == policy
+        assert settings["excerpt_settings"] == {"max_chars_per_result": 2000}
+        if operation == "search":
+            assert payload["mode"] == "fast"
+            assert payload["search_queries"] == ["PEP 723 metadata"]
+            assert settings["source_policy"] == sources
+        else:
+            assert payload["urls"] == [url]
+        assert limits["max_chars_total"] == 7000

@@ -8,6 +8,19 @@ from llama_index.core.schema import Document
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 
 
+def _set_excerpt_limits(
+    payload: Dict[str, Any], excerpts: Union[bool, Dict[str, Any], None]
+) -> None:
+    """Split the legacy excerpt options between the two v1 settings."""
+    if isinstance(excerpts, dict):
+        if "max_chars_total" in excerpts:
+            payload["max_chars_total"] = excerpts["max_chars_total"]
+        if "max_chars_per_result" in excerpts:
+            payload["advanced_settings"]["excerpt_settings"] = {
+                "max_chars_per_result": excerpts["max_chars_per_result"]
+            }
+
+
 class ParallelWebSystemsToolSpec(BaseToolSpec):
     """
     Parallel AI tool spec
@@ -59,14 +72,11 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
             objective: Natural-language description of what the web search is
                 trying to find. This can include guidance about preferred sources
                 or freshness.
-            search_queries: Optional list of traditional keyword search queries
-                to guide the search. May contain search operators. Max 5 queries,
-                200 chars each.
-            max_results: Upper bound on the number of results to return (1-40).
-                The default is 10
-            mode: Search mode preset. 'one-shot' returns more comprehensive results
-                and longer excerpts for single response answers. 'agentic' returns
-                more concise, token-efficient results for use in an agentic loop.
+            search_queries: Use one to three short keyword queries, distinct
+                from the objective. Maximum five queries of 200 characters each.
+            max_results: Upper bound on results. The API caps results at 20.
+            mode: Use 'fast' (default) for most searches, 'advanced' for complex
+                queries, 'basic' for longer excerpts, or 'turbo' for low latency.
             excerpts: Optional settings to configure excerpt generation.
                 Example: {'max_chars_per_result': 1500}
             source_policy: Optional source policy governing domain and date
@@ -79,39 +89,34 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
             and metadata including url, title, and publish_date.
 
         """
-        if not objective and not search_queries:
+        goal = (objective or "").strip()
+        queries = [q.strip() for q in search_queries or [] if q.strip()]
+        if not goal and not queries:
             raise ValueError(
                 "At least one of 'objective' or 'search_queries' must be provided"
             )
 
-        headers = {
-            "x-api-key": self.api_key,
-            "Content-Type": "application/json",
-            "parallel-beta": "search-extract-2025-10-10",
-        }
-
+        # v1 requires queries. Keep objective-only callers working within its limit.
+        modes = {"one-shot": "fast", "agentic": "advanced"}
+        settings: Dict[str, Any] = {"max_results": max_results}
         payload: Dict[str, Any] = {
-            "max_results": max_results,
+            "search_queries": queries or [goal[:200]],
+            "mode": modes.get(mode, mode) if mode else "fast",
+            "advanced_settings": settings,
         }
-
-        if objective:
-            payload["objective"] = objective
-        if search_queries:
-            payload["search_queries"] = search_queries
-        if mode:
-            payload["mode"] = mode
-        if excerpts:
-            payload["excerpts"] = excerpts
+        if goal and (queries or len(goal) > 200):
+            payload["objective"] = goal
         if source_policy:
-            payload["source_policy"] = source_policy
+            settings["source_policy"] = source_policy
         if fetch_policy:
-            payload["fetch_policy"] = fetch_policy
+            settings["fetch_policy"] = fetch_policy
+        _set_excerpt_limits(payload, excerpts)
 
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
-                    f"{self.base_url}/v1beta/search",
-                    headers=headers,
+                    f"{self.base_url}/v1/search",
+                    headers={"x-api-key": self.api_key},
                     json=payload,
                     timeout=60,
                 )
@@ -175,30 +180,21 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
             including url, title, publish_date, and excerpts
 
         """
-        headers = {
-            "x-api-key": self.api_key,
-            "Content-Type": "application/json",
-            "parallel-beta": "search-extract-2025-10-10",
-        }
-
-        payload: Dict[str, Any] = {
-            "urls": urls,
-            "excerpts": excerpts,
-            "full_content": full_content,
-        }
-
+        settings: Dict[str, Any] = {"full_content": full_content}
+        payload: Dict[str, Any] = {"urls": urls, "advanced_settings": settings}
         if objective:
             payload["objective"] = objective
         if search_queries:
             payload["search_queries"] = search_queries
         if fetch_policy:
-            payload["fetch_policy"] = fetch_policy
+            settings["fetch_policy"] = fetch_policy
+        _set_excerpt_limits(payload, excerpts)
 
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
-                    f"{self.base_url}/v1beta/extract",
-                    headers=headers,
+                    f"{self.base_url}/v1/extract",
+                    headers={"x-api-key": self.api_key},
                     json=payload,
                     timeout=60,
                 )
@@ -209,7 +205,10 @@ class ParallelWebSystemsToolSpec(BaseToolSpec):
             for result in data.get("results", []):
                 # Use full_content if available, otherwise combine excerpts
                 full_text = result.get("full_content")
-                excerpts_list = result.get("excerpts", [])
+                # v1 always returns excerpts, even for full-page requests.
+                excerpts_list = (
+                    result.get("excerpts", []) if excerpts is not False else []
+                )
 
                 if full_text:
                     text = full_text
