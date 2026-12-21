@@ -61,7 +61,9 @@ class MultiModalLLMCompletionProgram(BasePydanticProgram[BaseModel]):
                     OpenAIResponses,
                 )  # pants: no-infer-dep
 
-                multi_modal_llm = OpenAIResponses(model="gpt-4.1", temperature=0)
+                multi_modal_llm = OpenAIResponses(
+                    model="gpt-6-luna", reasoning_options={"effort": "low"}
+                )
             except ImportError as e:
                 raise ImportError(
                     "`llama-index-llms-openai` package cannot be found. "
