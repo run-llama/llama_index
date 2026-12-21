@@ -521,6 +521,16 @@ class LanceDBVectorStore(BasePydanticVectorStore):
         else:
             where = kwargs.pop("where", None)
 
+        clauses = [where] if where else []
+        if query.node_ids:
+            clauses.append(f"id in {_sql_in_list(query.node_ids)}")
+        if query.doc_ids:
+            clauses.append(f"{self.doc_id_key} in {_sql_in_list(query.doc_ids)}")
+        if len(clauses) > 1:
+            where = " AND ".join(f"({clause})" for clause in clauses)
+        elif clauses:
+            where = clauses[0]
+
         query_type = kwargs.pop("query_type", self.query_type)
 
         _logger.info(f"query_type :, {query_type}")

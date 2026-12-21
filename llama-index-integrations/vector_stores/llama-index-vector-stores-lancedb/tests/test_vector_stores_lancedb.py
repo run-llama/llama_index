@@ -339,6 +339,47 @@ def test_vector_query(
 
 @pytest.mark.skipif(
     deps is None,
+    reason="Need to install lancedb locally to run this test.",
+)
+def test_vector_query_restricted_to_node_ids_and_doc_ids(
+    tmp_path: Path, text_node_list: list[TextNode]
+) -> None:
+    vector_store = LanceDBVectorStore(
+        uri=str(tmp_path / "test_lancedb"), mode="overwrite"
+    )
+    vector_store.add(text_node_list)
+    query_embedding = text_node_list[0].embedding
+
+    by_node_ids = vector_store.query(
+        VectorStoreQuery(
+            query_embedding=query_embedding,
+            similarity_top_k=3,
+            node_ids=[text_node_list[1].id_, text_node_list[2].id_],
+        )
+    )
+    by_doc_ids = vector_store.query(
+        VectorStoreQuery(
+            query_embedding=query_embedding, similarity_top_k=3, doc_ids=["test-2"]
+        )
+    )
+    with_filters = vector_store.query(
+        VectorStoreQuery(
+            query_embedding=query_embedding,
+            similarity_top_k=3,
+            node_ids=[text_node_list[1].id_, text_node_list[2].id_],
+            filters=MetadataFilters(
+                filters=[MetadataFilter(key="doc_id", value="test-1")]
+            ),
+        )
+    )
+
+    assert sorted(by_node_ids.ids) == [text_node_list[1].id_, text_node_list[2].id_]
+    assert by_doc_ids.ids == [text_node_list[2].id_]
+    assert with_filters.ids == [text_node_list[1].id_]
+
+
+@pytest.mark.skipif(
+    deps is None,
     reason="Need to install lancedb and huggingface locally to run this test.",
 )
 def test_fts_query(tmp_path: Path, text_node_list: list[TextNode], embed_model) -> None:
