@@ -222,13 +222,15 @@ class SQLDatabase:
         """
         # Collect CTE names defined in WITH clauses
         cte_names: Set[str] = set()
-        # First CTE: WITH [RECURSIVE] name AS (
+        # name [(col, ...)] AS [[NOT] MATERIALIZED] (
+        cte_body = r"(\w+)(?:\s*\([^()]*\))?\s+AS\s*(?:(?:NOT\s+)?MATERIALIZED\s*)?\("
+        # First CTE: WITH [RECURSIVE] ...
         for m in re.finditer(
-            r"\bWITH\s+(?:RECURSIVE\s+)?(\w+)\s+AS\s*\(", command, re.IGNORECASE
+            r"\bWITH\s+(?:RECURSIVE\s+)?" + cte_body, command, re.IGNORECASE
         ):
             cte_names.add(m.group(1).lower())
-        # Subsequent CTEs: ), name AS (
-        for m in re.finditer(r"\)\s*,\s*(\w+)\s+AS\s*\(", command, re.IGNORECASE):
+        # Subsequent CTEs: ), ...
+        for m in re.finditer(r"\)\s*,\s*" + cte_body, command, re.IGNORECASE):
             cte_names.add(m.group(1).lower())
 
         def _replace(match: re.Match) -> str:
