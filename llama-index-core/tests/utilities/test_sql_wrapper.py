@@ -157,6 +157,34 @@ def test_schema_prefix_recursive_cte(sql_database: SQLDatabase) -> None:
     assert "myschema.subordinates" not in result
 
 
+def test_schema_prefix_cte_with_column_list(sql_database: SQLDatabase) -> None:
+    sql_database._schema = "myschema"
+    cmd = (
+        "WITH RECURSIVE nums(n) AS ("
+        "SELECT 1 UNION ALL SELECT n + 1 FROM nums WHERE n < 5"
+        "), big (uid, total) AS (SELECT user_id, total FROM orders) "
+        "SELECT * FROM nums JOIN big ON big.uid = nums.n"
+    )
+    result = sql_database._add_schema_prefix(cmd)
+    assert "FROM myschema.orders" in result
+    assert "myschema.nums" not in result
+    assert "myschema.big" not in result
+
+
+def test_schema_prefix_materialized_cte(sql_database: SQLDatabase) -> None:
+    sql_database._schema = "myschema"
+    cmd = (
+        "WITH a AS MATERIALIZED (SELECT * FROM users), "
+        "b AS NOT MATERIALIZED (SELECT * FROM orders) "
+        "SELECT * FROM a JOIN b ON a.id = b.user_id"
+    )
+    result = sql_database._add_schema_prefix(cmd)
+    assert "FROM myschema.users" in result
+    assert "FROM myschema.orders" in result
+    assert "myschema.a " not in result
+    assert "myschema.b " not in result
+
+
 def test_schema_prefix_skips_already_qualified(sql_database: SQLDatabase) -> None:
     sql_database._schema = "myschema"
     result = sql_database._add_schema_prefix("SELECT * FROM other_schema.users")
