@@ -370,12 +370,41 @@ class Anthropic(FunctionCallingLLM):
         elif self.tools and "tools" in kwargs:
             kwargs["tools"] = [*self.tools, *kwargs["tools"]]
 
-        if self.mcp_servers and "mcp_servers" not in kwargs:
-            kwargs["mcp_servers"] = self.mcp_servers
-            kwargs["betas"] = ["mcp-client-2025-04-04"]
-        elif self.mcp_servers and "mcp_servers" in kwargs:
-            kwargs["mcp_servers"] = [*self.mcp_servers, *kwargs["mcp_servers"]]
-            kwargs["betas"] = ["mcp-client-2025-04-04"]
+        if self.mcp_servers:
+            kwargs["mcp_servers"] = [
+                *self.mcp_servers,
+                *(kwargs.get("mcp_servers") or []),
+            ]
+
+        # The non-beta messages.create takes neither `mcp_servers` nor `betas`,
+        # so send them the way beta.messages.create does: body field + header.
+        betas = kwargs.pop("betas", None) or []
+        betas = [betas] if isinstance(betas, str) else list(betas)
+        mcp_servers = kwargs.pop("mcp_servers", None)
+        if mcp_servers:
+            extra_body = dict(kwargs.get("extra_body") or {})
+            # Keep servers the caller already put in extra_body.
+            extra_body["mcp_servers"] = [
+                *mcp_servers,
+                *(extra_body.get("mcp_servers") or []),
+            ]
+            kwargs["extra_body"] = extra_body
+            betas.append("mcp-client-2025-04-04")
+
+        if betas:
+            extra_headers = dict(kwargs.get("extra_headers") or {})
+            existing = []
+            # HTTP headers are case-insensitive; fold any casing into one key.
+            for key in [k for k in extra_headers if k.lower() == "anthropic-beta"]:
+                existing.extend(
+                    beta.strip()
+                    for beta in extra_headers.pop(key).split(",")
+                    if beta.strip()
+                )
+            extra_headers["anthropic-beta"] = ",".join(
+                dict.fromkeys([*existing, *betas])
+            )
+            kwargs["extra_headers"] = extra_headers
 
         return kwargs
 
@@ -398,7 +427,9 @@ class Anthropic(FunctionCallingLLM):
         tracked_citations: Set[str] = set()
 
         for content_block in response.content:
-            if isinstance(content_block, TextBlock):
+            # Block types the SDK doesn't know (e.g. mcp_tool_use) parse as
+            # TextBlock with text=None, so check the type too.
+            if isinstance(content_block, TextBlock) and content_block.type == "text":
                 blocks.append(LITextBlock(text=content_block.text))
                 # Check for citations in this text block
                 if hasattr(content_block, "citations") and content_block.citations:

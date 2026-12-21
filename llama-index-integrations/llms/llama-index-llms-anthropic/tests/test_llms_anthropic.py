@@ -1,7 +1,10 @@
 import os
+import json
 import httpx
+import httpx2
+import anthropic
 from unittest.mock import MagicMock
-from typing import List
+from typing import List, Optional
 
 import pytest
 from pathlib import Path
@@ -1074,3 +1077,204 @@ def test_structured_output_failure_mock() -> None:
         match="It was not possible to produce a structured response because of max_tokens",
     ):
         sllm.chat(STRUCT_MESSAGES)
+
+
+MCP_SERVER = {"type": "url", "url": "https://mcp.example.com/sse", "name": "example"}
+MCP_BETA = "mcp-client-2025-04-04"
+
+_MESSAGE_JSON = {
+    "id": "msg_1",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-opus-5-5",
+    "content": [{"type": "text", "text": "hello"}],
+    "stop_reason": "end_turn",
+    "stop_sequence": None,
+    "usage": {"input_tokens": 1, "output_tokens": 1},
+}
+
+_MCP_CONTENT = [
+    {"type": "text", "text": "calling"},
+    {
+        "type": "mcp_tool_use",
+        "id": "mcptoolu_1",
+        "name": "echo",
+        "server_name": "example",
+        "input": {"a": 1},
+    },
+    {
+        "type": "mcp_tool_result",
+        "tool_use_id": "mcptoolu_1",
+        "is_error": False,
+        "content": [{"type": "text", "text": "res"}],
+    },
+    {"type": "text", "text": "done"},
+]
+
+
+def _message_sse(content: List[dict]) -> str:
+    events = [{"type": "message_start", "message": {**_MESSAGE_JSON, "content": []}}]
+    for index, block in enumerate(content):
+        if block["type"] == "text":
+            start, delta = (
+                {**block, "text": ""},
+                {"type": "text_delta", "text": block["text"]},
+            )
+        elif block["type"] == "mcp_tool_use":
+            start = {**block, "input": {}}
+            delta = {
+                "type": "input_json_delta",
+                "partial_json": json.dumps(block["input"]),
+            }
+        else:
+            start, delta = block, None
+        events.append(
+            {"type": "content_block_start", "index": index, "content_block": start}
+        )
+        if delta:
+            events.append(
+                {"type": "content_block_delta", "index": index, "delta": delta}
+            )
+        events.append({"type": "content_block_stop", "index": index})
+    events += [
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+            "usage": {"output_tokens": 1},
+        },
+        {"type": "message_stop"},
+    ]
+    return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+
+
+def _mock_anthropic_transport(
+    llm: Anthropic, content: Optional[List[dict]] = None
+) -> List[httpx2.Request]:
+    """Route the LLM's SDK clients to a fake Messages API (the SDK uses httpx2)."""
+    requests: List[httpx2.Request] = []
+    content = content or _MESSAGE_JSON["content"]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if json.loads(request.content).get("stream"):
+            return httpx2.Response(
+                200,
+                text=_message_sse(content),
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx2.Response(200, json={**_MESSAGE_JSON, "content": content})
+
+    transport = httpx2.MockTransport(handler)
+    llm._client = anthropic.Anthropic(
+        api_key="test", max_retries=0, http_client=httpx2.Client(transport=transport)
+    )
+    llm._aclient = anthropic.AsyncAnthropic(
+        api_key="test",
+        max_retries=0,
+        http_client=httpx2.AsyncClient(transport=transport),
+    )
+    return requests
+
+
+@pytest.mark.parametrize("method", ["chat", "stream_chat", "achat", "astream_chat"])
+async def test_mcp_servers_sent_to_messages_api(method: str) -> None:
+    llm = Anthropic(model="claude-opus-5-5", mcp_servers=[MCP_SERVER])
+    requests = _mock_anthropic_transport(llm)
+    messages = [ChatMessage(role="user", content="hi")]
+
+    if method == "chat":
+        response = llm.chat(messages)
+    elif method == "stream_chat":
+        response = list(llm.stream_chat(messages))[-1]
+    elif method == "achat":
+        response = await llm.achat(messages)
+    else:
+        response = [r async for r in await llm.astream_chat(messages)][-1]
+
+    assert response.message.content == "hello"
+    assert len(requests) == 1
+    assert requests[0].url.path == "/v1/messages"
+    assert json.loads(requests[0].content)["mcp_servers"] == [MCP_SERVER]
+    assert MCP_BETA in requests[0].headers["anthropic-beta"].split(",")
+
+
+def test_mcp_servers_merge_with_call_kwargs_and_user_extras() -> None:
+    other_server = {**MCP_SERVER, "name": "other"}
+    llm = Anthropic(model="claude-opus-5-5", mcp_servers=[MCP_SERVER])
+    requests = _mock_anthropic_transport(llm)
+
+    llm.chat(
+        [ChatMessage(role="user", content="hi")],
+        mcp_servers=[other_server],
+        extra_headers={"anthropic-beta": "user-beta", "X-Custom": "1"},
+        extra_body={"metadata": {"user_id": "u1"}},
+    )
+
+    body = json.loads(requests[0].content)
+    assert body["mcp_servers"] == [MCP_SERVER, other_server]
+    assert body["metadata"] == {"user_id": "u1"}
+    betas = [b.strip() for b in requests[0].headers["anthropic-beta"].split(",")]
+    assert set(betas) == {"user-beta", MCP_BETA}
+    assert requests[0].headers["X-Custom"] == "1"
+
+
+def test_no_mcp_servers_sends_no_mcp_beta() -> None:
+    llm = Anthropic(model="claude-opus-5-5")
+    requests = _mock_anthropic_transport(llm)
+
+    llm.chat([ChatMessage(role="user", content="hi")])
+
+    assert "mcp_servers" not in json.loads(requests[0].content)
+    assert "anthropic-beta" not in requests[0].headers
+
+
+@pytest.mark.parametrize("method", ["chat", "achat", "stream_chat"])
+async def test_mcp_tool_blocks_in_response(method: str) -> None:
+    llm = Anthropic(model="claude-opus-5-5", mcp_servers=[MCP_SERVER])
+    _mock_anthropic_transport(llm, content=_MCP_CONTENT)
+    messages = [ChatMessage(role="user", content="hi")]
+
+    if method == "chat":
+        response = llm.chat(messages)
+    elif method == "achat":
+        response = await llm.achat(messages)
+    else:
+        response = list(llm.stream_chat(messages))[-1]
+
+    texts = [b.text for b in response.message.blocks if isinstance(b, TextBlock)]
+    assert texts == ["calling", "done"]
+
+
+@pytest.mark.parametrize(
+    ("call_kwargs", "expected_betas"),
+    [
+        ({"extra_headers": {"Anthropic-Beta": "user-beta"}}, {"user-beta", MCP_BETA}),
+        ({"betas": "x-beta"}, {"x-beta", MCP_BETA}),
+    ],
+    ids=["mixed_case_user_header", "betas_as_string"],
+)
+def test_mcp_beta_header_merges_user_betas(
+    call_kwargs: dict, expected_betas: set
+) -> None:
+    llm = Anthropic(model="claude-opus-5-5", mcp_servers=[MCP_SERVER])
+    requests = _mock_anthropic_transport(llm)
+
+    llm.chat([ChatMessage(role="user", content="hi")], **call_kwargs)
+
+    beta_headers = requests[0].headers.get_list("anthropic-beta")
+    assert len(beta_headers) == 1
+    assert {b.strip() for b in beta_headers[0].split(",")} == expected_betas
+
+
+def test_mcp_servers_merge_with_user_extra_body() -> None:
+    user_server = {**MCP_SERVER, "name": "user"}
+    llm = Anthropic(model="claude-opus-5-5", mcp_servers=[MCP_SERVER])
+    requests = _mock_anthropic_transport(llm)
+
+    llm.chat(
+        [ChatMessage(role="user", content="hi")],
+        extra_body={"mcp_servers": [user_server]},
+    )
+
+    sent = json.loads(requests[0].content)["mcp_servers"]
+    assert sorted(s["name"] for s in sent) == ["example", "user"]
