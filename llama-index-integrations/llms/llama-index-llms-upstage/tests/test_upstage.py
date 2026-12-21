@@ -347,7 +347,7 @@ async def test_async_parameter_integration(mock_async_upstage: MagicMock) -> Non
         ("solar-pro2", 65536),
         ("solar-pro3", 128000),
         ("solar-pro4", 512000),
-        ("solar-mini4", 512000),
+        ("solar-mini-4-5", 512000),
     ],
 )
 def test_model_metadata(model: str, context_window: int) -> None:
@@ -361,7 +361,7 @@ def test_model_metadata(model: str, context_window: int) -> None:
 @patch("llama_index.llms.upstage.base.Tokenizer")
 def test_tokenizer_without_registered_tokenizer(mock_tokenizer: MagicMock):
     """A model without a known tokenizer falls back to tokenizer_name."""
-    llm = Upstage(model="solar-mini4", api_key="fake_key_for_testing")
+    llm = Upstage(model="solar-unregistered", api_key="fake_key_for_testing")
 
     with pytest.warns(UserWarning, match="No Hugging Face tokenizer"):
         _ = llm._tokenizer
@@ -369,12 +369,13 @@ def test_tokenizer_without_registered_tokenizer(mock_tokenizer: MagicMock):
     mock_tokenizer.from_pretrained.assert_called_once_with(llm.tokenizer_name)
 
 
+@pytest.mark.parametrize("model", ["solar-pro4", "solar-mini-4-5"])
 @patch("llama_index.llms.upstage.base.Tokenizer")
-def test_tokenizer_mismatch_warning(mock_tokenizer: MagicMock):
+def test_tokenizer_mismatch_warning(mock_tokenizer: MagicMock, model: str):
     """A mismatched tokenizer warns with the registered tokenizer name."""
-    llm = Upstage(model="solar-pro4", api_key="fake_key_for_testing")
+    llm = Upstage(model=model, api_key="fake_key_for_testing")
 
-    with pytest.warns(UserWarning, match="upstage/solar-pro4-tokenizer"):
+    with pytest.warns(UserWarning, match=f"upstage/{model}-tokenizer"):
         _ = llm._tokenizer
 
     mock_tokenizer.from_pretrained.assert_called_once_with(llm.tokenizer_name)
