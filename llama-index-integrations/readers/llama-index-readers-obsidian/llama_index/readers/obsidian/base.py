@@ -175,7 +175,7 @@ class ObsidianReader(BaseReader):
         """
         # This regex matches lines starting with '-' or '*' followed by a checkbox.
         task_pattern = re.compile(
-            r"^\s*[-*]\s*\[\s*(?:x|X| )\s*\]\s*(.*)$", re.MULTILINE
+            r"^[ \t]*[-*][ \t]*\[[ \t]*[xX ][ \t]*\][ \t]*(.*)$", re.MULTILINE
         )
         tasks = task_pattern.findall(text)
         cleaned_text = text
