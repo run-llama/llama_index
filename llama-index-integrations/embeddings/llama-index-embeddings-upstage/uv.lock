@@ -2107,7 +2107,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-embeddings-upstage"
-version = "0.8.0"
+version = "0.8.1"
 source = { editable = "." }
 dependencies = [
     { name = "llama-index-core" },
