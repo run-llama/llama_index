@@ -1251,7 +1251,7 @@ documents = reader.load_data(
 - [Tencent](/python/examples/vector_stores/tencentvectordbindexdemo)
 - [Timesacle](/python/examples/vector_stores/timescalevector)
 - [Upstash](/python/examples/vector_stores/upstashvectordemo)
-- [VectorX DB](/python/examples/vector_stores/vectorxdbdemo)
+- [VectorX DB](/python/examples/vector_stores/vectorxdemo)
 - [Weaviate](/python/examples/vector_stores/weaviateindexdemo)
 - [Weaviate Hybrid Search](/python/examples/vector_stores/weaviateindexdemo-hybrid)
 - [WordLift](/python/examples/vector_stores/wordliftdemo)
