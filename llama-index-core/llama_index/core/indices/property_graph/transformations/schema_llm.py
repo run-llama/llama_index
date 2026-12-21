@@ -211,6 +211,15 @@ class SchemaLLMPathExtractor(TransformComponent):
                     # cleanup
                     try:
                         for key in triplet:
+                            if not isinstance(triplet[key]["type"], str):
+                                # Non-string type (e.g. null or int from the
+                                # model) cannot be normalised; treat it as a
+                                # per-triplet validation failure so that other
+                                # valid triplets in this chunk are still kept.
+                                raise ValueError(
+                                    f"Non-string type for key {key!r}: "
+                                    f"{triplet[key]['type']!r}"
+                                )
                             triplet[key]["type"] = triplet[key]["type"].replace(
                                 " ", "_"
                             )
