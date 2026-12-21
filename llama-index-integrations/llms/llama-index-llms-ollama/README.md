@@ -52,6 +52,23 @@ resp = llm.chat(messages)
 print(resp)
 ```
 
+For tool results, include Ollama's `tool_name` in `additional_kwargs` so the model
+can associate each result with the executed tool:
+
+The built-in `FunctionAgent` and `CodeActAgent` handoff path preserve this
+metadata automatically with `llama-index-core>=0.14.28`. Older core versions
+require explicitly named tool messages as below.
+
+```python
+messages.append(
+    ChatMessage(
+        role="tool",
+        content="No changes.",
+        additional_kwargs={"tool_name": "git_diff"},
+    )
+)
+```
+
 ### Streaming Responses
 
 #### Stream Complete

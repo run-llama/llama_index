@@ -1,13 +1,14 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from llama_index.core.agent.workflow import BaseWorkflowAgent
+from llama_index.core.agent.workflow import BaseWorkflowAgent, FunctionAgent
 from llama_index.core.agent.workflow.workflow_events import (
     AgentInput,
     AgentOutput,
     ToolCallResult,
 )
 from llama_index.core.llms import ChatMessage
+from llama_index.core.llms.mock import MockFunctionCallingLLM
 from llama_index.core.memory import BaseMemory
 from llama_index.core.tools import FunctionTool, ToolOutput
 from llama_index.core.workflow.context import Context
@@ -62,6 +63,40 @@ def test_agent():
         tools=[],
         llm=None,  # Will use default
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("return_direct", [False, True])
+@pytest.mark.parametrize("tool_name", ["lookup", "handoff"])
+async def test_function_agent_preserves_tool_result_metadata(
+    mock_context, mock_memory, return_direct, tool_name
+):
+    agent = FunctionAgent(llm=MockFunctionCallingLLM())
+    mock_context.store.get.return_value = []
+    result = ToolCallResult(
+        tool_name=tool_name,
+        tool_id="call-123",
+        tool_kwargs={},
+        tool_output=ToolOutput(
+            content="Result", tool_name=tool_name, raw_input={}, raw_output="Result"
+        ),
+        return_direct=return_direct,
+    )
+
+    await agent.handle_tool_call_results(mock_context, [result], mock_memory)
+
+    scratchpad = mock_context.store.set.call_args.args[1]
+    assert scratchpad[0].additional_kwargs == {
+        "tool_call_id": "call-123",
+        "tool_name": tool_name,
+    }
+    assert scratchpad[0].blocks == result.tool_output.blocks
+    if return_direct and tool_name != "handoff":
+        assert len(scratchpad) == 2
+        assert scratchpad[1].role == "assistant"
+        assert scratchpad[1].additional_kwargs == {"tool_call_id": "call-123"}
+    else:
+        assert len(scratchpad) == 1
 
 
 @pytest.mark.asyncio
