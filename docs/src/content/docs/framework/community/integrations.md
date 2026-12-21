@@ -13,6 +13,7 @@ Data loaders (readers) live in the [`readers` directory](https://github.com/run-
 Agent tools and tool specs live in the [`tools` directory](https://github.com/run-llama/llama_index/tree/main/llama-index-integrations/tools) of the LlamaIndex repo. See the [tools guide](/python/framework/module_guides/deploying/agents/tools) for how to use them.
 
 - [MCP Toolbox](/python/examples/tools/mcp_toolbox)
+- [Magic Hour](https://magichour.ai) — AI video, image, and audio generation via Magic Hour's hosted Streamable HTTP [MCP server](https://magichour.ai/mcp) (`https://mcp.magichour.ai/`, [LlamaIndex MCP guide](https://docs.magichour.ai/integration/llamaindex)) or the independently maintained [`llama-index-tools-magic-hour`](https://pypi.org/project/llama-index-tools-magic-hour/) ([source](https://github.com/RhythmP28/llama-index-tools-magic-hour)) package.
 
 ## LlamaPacks -- Code Templates
 
