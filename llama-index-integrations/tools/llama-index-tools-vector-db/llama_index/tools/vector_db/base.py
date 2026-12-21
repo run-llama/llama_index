@@ -47,7 +47,7 @@ class VectorDBToolSpec(BaseToolSpec):
         retriever = VectorIndexRetriever(
             self._index,
             filters=MetadataFilters(filters=exact_match_filters),
-            top_k=top_k,
+            similarity_top_k=top_k,
         )
         query_engine = RetrieverQueryEngine.from_args(retriever)
 
