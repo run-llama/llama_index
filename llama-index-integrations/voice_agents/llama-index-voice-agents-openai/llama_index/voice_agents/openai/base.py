@@ -34,13 +34,11 @@ logger = logging.getLogger(__name__)
 from .utils import get_tool_by_name
 
 DEFAULT_WS_URL = "wss://api.openai.com/v1/realtime"
-DEFAULT_MODEL = "gpt-4o-realtime-preview"
+DEFAULT_MODEL = "gpt-realtime-1.5"
 
 
 class OpenAIVoiceAgent(BaseVoiceAgent):
     """
-    >**NOTE**: *This API is a BETA, and thus might be subject to changes*.
-
     Interface for the OpenAI Realtime Conversation integration with LlamaIndex.
 
     Attributes:
@@ -48,7 +46,7 @@ class OpenAIVoiceAgent(BaseVoiceAgent):
         interface (Optional[BaseVoiceAgentInterface]): Audio I/O interface. Defaults to None. In case of doubt, it is advised to leave this argument as None.
         api_key (Optional[str]): The OpenAI API key. Defaults to the environmental variable OPENAI_API_KEY if the value is None.
         ws_url (str): The URL for the OpenAI Realtime Conversation websocket. Defaults to: 'wss://api.openai.com/v1/realtime'.
-        model (str): The conversational model. Defaults to: 'gpt-4o-realtime-preview'.
+        model (str): The conversational model. Defaults to: 'gpt-realtime-1.5'.
         tools (List[BaseTool]): Tools to equip the agent with.
 
     """
@@ -158,7 +156,10 @@ class OpenAIVoiceAgent(BaseVoiceAgent):
         """
         message["type_t"] = message.pop("type")
         func_res_ev: Optional[SendFunctionItemEvent] = None
-        if message["type_t"] == "response.audio.delta":
+        if message["type_t"] in {
+            "response.output_audio.delta",
+            "response.audio.delta",
+        }:
             event: BaseVoiceAgentEvent = ConversationDeltaEvent.model_validate(message)
             audio_content = base64.b64decode(message["delta"])
             self._messages.append(
@@ -168,7 +169,10 @@ class OpenAIVoiceAgent(BaseVoiceAgent):
             )
             self.interface.receive(audio_content)
 
-        elif message["type_t"] == "response.text.delta":
+        elif message["type_t"] in {
+            "response.output_text.delta",
+            "response.text.delta",
+        }:
             event = ConversationDeltaEvent.model_validate(message)
             self._messages.append(
                 ChatMessage(
@@ -176,7 +180,10 @@ class OpenAIVoiceAgent(BaseVoiceAgent):
                 )
             )
 
-        elif message["type_t"] == "response.audio_transcript.delta":
+        elif message["type_t"] in {
+            "response.output_audio_transcript.delta",
+            "response.audio_transcript.delta",
+        }:
             event = ConversationDeltaEvent.model_validate(message)
             self._messages.append(
                 ChatMessage(
@@ -184,13 +191,22 @@ class OpenAIVoiceAgent(BaseVoiceAgent):
                 )
             )
 
-        elif message["type_t"] == "response.text.done":
+        elif message["type_t"] in {
+            "response.output_text.done",
+            "response.text.done",
+        }:
             event = ConversationDoneEvent.model_validate(message)
 
-        elif message["type_t"] == "response.audio_transcript.done":
+        elif message["type_t"] in {
+            "response.output_audio_transcript.done",
+            "response.audio_transcript.done",
+        }:
             event = ConversationDoneEvent.model_validate(message)
 
-        elif message["type_t"] == "response.audio.done":
+        elif message["type_t"] in {
+            "response.output_audio.done",
+            "response.audio.done",
+        }:
             event = ConversationDoneEvent.model_validate(message)
 
         elif message["type_t"] == "response.function_call_arguments.done":
