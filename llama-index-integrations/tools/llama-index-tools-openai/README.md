@@ -19,7 +19,7 @@ image_generation_tool = OpenAIImageGenerationToolSpec(
 
 agent = FunctionAgent(
     tools=[*image_generation_tool.to_tool_list()],
-    llm=OpenAI(model="gpt-4.1"),
+    llm=OpenAI(model="gpt-6-luna"),
 )
 
 print(
