@@ -173,6 +173,7 @@ class TreeIndexInserter:
             new_summary = self._llm.predict(self.summary_prompt, context_str=text_chunk)
 
             parent_node.set_content(new_summary)
+            self._docstore.add_documents([parent_node], allow_update=True)
 
     def insert(self, nodes: Sequence[BaseNode]) -> None:
         """Insert into index_graph."""

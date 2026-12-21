@@ -200,3 +200,33 @@ def test_twice_insert_empty(patch_llm_predictor, patch_token_text_splitter) -> N
 def _mock_tokenizer(text: str) -> int:
     """Mock tokenizer that splits by spaces."""
     return len(text.split(" "))
+
+
+def test_insert_persists_updated_parent_summary() -> None:
+    """Inserting under a summary node should persist the updated parent summary."""
+    from llama_index.core.llms.mock import MockLLM
+    from llama_index.core.schema import TextNode
+
+    class SummaryMockLLM(MockLLM):
+        def predict(self, prompt: Any, **kwargs: Any) -> str:
+            if "context_str" in kwargs:
+                return f"SUMMARY({kwargs['context_str']})"
+            return "1"
+
+    llm = SummaryMockLLM()
+    nodes = [
+        TextNode(id_="n1", text="alpha"),
+        TextNode(id_="n2", text="beta"),
+        TextNode(id_="n3", text="gamma"),
+        TextNode(id_="n4", text="delta"),
+    ]
+    tree = TreeIndex(nodes=nodes, llm=llm, num_children=2)
+    root_id = next(iter(tree.index_struct.root_nodes.values()))
+    assert tree.docstore.get_node(root_id).get_content() == "SUMMARY(alpha\nbeta)"
+
+    tree.insert_nodes([TextNode(id_="n5", text="epsilon")])
+
+    assert (
+        tree.docstore.get_node(root_id).get_content()
+        == "SUMMARY(SUMMARY(alpha)\nSUMMARY(beta\nepsilon))"
+    )
