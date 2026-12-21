@@ -21,6 +21,7 @@ from llama_index.core.constants import DEFAULT_TEMPERATURE
 from llama_index.core.program.function_program import get_function_tool
 from llama_index.core.prompts import ChatPromptTemplate, PromptTemplate
 from llama_index.core.tools import FunctionTool
+from llama_index.core.types import PydanticProgramMode
 from pydantic import BaseModel, Field
 from google.genai.types import GenerateContentConfig, ThinkingConfig
 from llama_index.llms.google_genai import GoogleGenAI
@@ -2478,3 +2479,50 @@ async def test_tool_response_roundtrip_omits_id_for_vertex() -> None:
     # no synthetic id is emitted for Vertex
     assert fn_call.id is None
     assert fn_resp.id is None
+
+
+@pytest.mark.asyncio
+async def test_astructured_predict_non_default_mode_uses_async_path() -> None:
+    """
+    astructured_predict with a non-DEFAULT program mode must delegate to the
+    async base implementation, not the sync one (which calls asyncio.run()
+    and fails inside a running event loop).
+    """
+
+    class Answer(BaseModel):
+        value: int
+
+    response = types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                content=types.Content(
+                    role="model", parts=[types.Part(text='{"value": 42}')]
+                ),
+                finish_reason=types.FinishReason.STOP,
+            )
+        ]
+    )
+
+    with patch("google.genai.Client") as mock_client_class:
+        mock_client = MagicMock()
+        mock_client.models.get.return_value = MagicMock(
+            input_token_limit=200000, output_token_limit=8192
+        )
+        aio_chat = MagicMock()
+        aio_chat.send_message = AsyncMock(return_value=response)
+        mock_client.aio.chats.create.return_value = aio_chat
+        mock_client_class.return_value = mock_client
+
+        llm = GoogleGenAI(
+            model="gemini-3-flash-preview",
+            api_key="test-key",
+            pydantic_program_mode=PydanticProgramMode.LLM,
+        )
+
+    result = await llm.astructured_predict(
+        Answer, PromptTemplate("What is 6 x 7? {q}"), q="Answer in JSON."
+    )
+
+    assert result == Answer(value=42)
+    aio_chat.send_message.assert_awaited_once()
+    mock_client.chats.create.assert_not_called()
