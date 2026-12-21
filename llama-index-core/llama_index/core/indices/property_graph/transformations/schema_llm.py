@@ -211,15 +211,17 @@ class SchemaLLMPathExtractor(TransformComponent):
                     # cleanup
                     try:
                         for key in triplet:
-                            triplet[key]["type"] = triplet[key]["type"].replace(
-                                " ", "_"
-                            )
-                            triplet[key]["type"] = triplet[key]["type"].upper()
+                            raw_type = triplet[key]["type"]
+                            if not isinstance(raw_type, str):
+                                raise ValueError(
+                                    f"Invalid {key} type: expected str, got {type(raw_type).__name__}"
+                                )
+                            triplet[key]["type"] = raw_type.replace(" ", "_").upper()
 
                         # validate, skip if invalid
                         _ = triplet_cls(**triplet)
                         passing_triplets.append(v[i])
-                    except (KeyError, ValueError):
+                    except (KeyError, ValueError, TypeError):
                         continue
 
                 return passing_triplets
