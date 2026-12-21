@@ -284,3 +284,8 @@ def test_clear(
         ]
     )
     assert len(res) == 0
+
+
+def test_clear_empty_collection(vector_store: ChromaVectorStore) -> None:
+    vector_store.clear()
+    assert vector_store.client.count() == 0
