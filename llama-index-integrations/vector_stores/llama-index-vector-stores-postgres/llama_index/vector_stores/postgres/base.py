@@ -248,7 +248,7 @@ class PGVectorStore(BasePydanticVectorStore):
             port=5432,
             user="postgres",
             table_name="paul_graham_essay",
-            embed_dim=1536  # openai embedding dimension
+            embed_dim=1536,  # openai embedding dimension
             use_halfvec=True  # Enable half precision
         )
         ```
