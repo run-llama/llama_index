@@ -9,6 +9,7 @@ from pydantic import BaseModel, create_model
 from llama_index.core.tools.function_tool import FunctionTool
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 from llama_index.core.tools.types import ToolMetadata
+from llama_index.tools.mcp.client import _list_all_pages
 from llama_index.tools.mcp.tool_spec_mixins import (
     TypeResolutionMixin,
     TypeCreationMixin,
@@ -77,8 +78,12 @@ class McpToolSpec(
         """
         An asynchronous method to get the resources list from MCP Client.
         """
-        static_response = await self.client.list_resources()
-        dynamic_response = await self.client.list_resource_templates()
+        static_response = await _list_all_pages(
+            self.client, "list_resources", "resources"
+        )
+        dynamic_response = await _list_all_pages(
+            self.client, "list_resource_templates", "resource_templates"
+        )
         static_resources = (
             static_response.resources if hasattr(static_response, "resources") else []
         )

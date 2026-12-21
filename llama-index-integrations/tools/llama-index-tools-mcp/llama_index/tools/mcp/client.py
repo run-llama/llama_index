@@ -1,4 +1,5 @@
 import warnings
+import inspect
 import logging
 import io
 
@@ -27,6 +28,9 @@ from mcp import types
 from pydantic import AnyUrl
 
 from llama_index.core.llms import ChatMessage, TextBlock, ImageBlock
+
+
+logger = logging.getLogger(__name__)
 
 
 class StreamingHandler(logging.Handler):
@@ -63,6 +67,58 @@ def enable_sse(command_or_url: str) -> bool:
     elif "/sse/" in url.path:
         return True
     return False
+
+
+# Same page cap as the MCP TypeScript SDK (listMaxPages).
+MCP_LIST_MAX_PAGES = 64
+
+
+def _accepts_keyword(func: Any, name: str) -> bool:
+    try:
+        parameters = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.name == name or p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters
+    )
+
+
+async def _list_all_pages(client: Any, method: str, items_field: str) -> Any:
+    """Follow next_cursor on the same connection and return the first page with all items."""
+    list_method = getattr(client, method)
+    first = page = await list_method()
+    items = list(getattr(first, items_field, []))
+    seen_cursors = set()
+    # next_cursor is None on the last page; "" is a valid cursor.
+    for _ in range(MCP_LIST_MAX_PAGES - 1):
+        cursor = getattr(page, "next_cursor", None)
+        if cursor is None or cursor in seen_cursors:
+            break
+        seen_cursors.add(cursor)
+        # mcp.client.Client takes the cursor directly, ClientSession takes params.
+        keyword = "params" if isinstance(client, ClientSession) else "cursor"
+        if not _accepts_keyword(list_method, keyword):
+            logger.warning(
+                "%s.%s does not accept a cursor; using its first page only.",
+                type(client).__name__,
+                method,
+            )
+            break
+        if keyword == "params":
+            page = await list_method(params=types.PaginatedRequestParams(cursor=cursor))
+        else:
+            page = await list_method(cursor=cursor)
+        items.extend(getattr(page, items_field, []))
+    else:
+        if getattr(page, "next_cursor", None) is not None:
+            logger.warning(
+                "Stopped listing MCP %s after %d pages.",
+                items_field,
+                MCP_LIST_MAX_PAGES,
+            )
+    if not hasattr(first, items_field):
+        return first
+    return first.model_copy(update={items_field: items, "next_cursor": None})
 
 
 class DefaultInMemoryTokenStorage(TokenStorage):
@@ -335,12 +391,14 @@ class BasicMCPClient(ClientSession):
     async def list_resources(self) -> types.ListToolsResult:
         """List all available resources on the MCP server."""
         async with self._run_session() as session:
-            return await session.list_resources()
+            return await _list_all_pages(session, "list_resources", "resources")
 
     async def list_resource_templates(self) -> types.ListToolsResult:
         """List all dynamic available resources on the MCP server."""
         async with self._run_session() as session:
-            return await session.list_resource_templates()
+            return await _list_all_pages(
+                session, "list_resource_templates", "resource_templates"
+            )
 
     async def read_resource(self, resource_uri: AnyUrl) -> types.ReadResourceResult:
         """
@@ -358,7 +416,7 @@ class BasicMCPClient(ClientSession):
     async def list_prompts(self) -> List[types.Prompt]:
         """List all available prompts on the MCP server."""
         async with self._run_session() as session:
-            return await session.list_prompts()
+            return await _list_all_pages(session, "list_prompts", "prompts")
 
     async def get_prompt(
         self, prompt_name: str, arguments: Optional[Dict[str, str]] = None
