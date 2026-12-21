@@ -157,6 +157,18 @@ def test_schema_prefix_recursive_cte(sql_database: SQLDatabase) -> None:
     assert "myschema.subordinates" not in result
 
 
+def test_schema_prefix_skips_table_functions(sql_database: SQLDatabase) -> None:
+    sql_database._schema = "myschema"
+    cmd = (
+        "SELECT * FROM users JOIN generate_series(1, 3) AS g(n) ON g.n = users.id "
+        "CROSS JOIN unnest (ARRAY[1, 2]) AS x"
+    )
+    result = sql_database._add_schema_prefix(cmd)
+    assert "FROM myschema.users" in result
+    assert "JOIN generate_series(1, 3)" in result
+    assert "JOIN unnest (ARRAY" in result
+
+
 def test_schema_prefix_skips_already_qualified(sql_database: SQLDatabase) -> None:
     sql_database._schema = "myschema"
     result = sql_database._add_schema_prefix("SELECT * FROM other_schema.users")

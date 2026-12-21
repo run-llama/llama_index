@@ -237,6 +237,9 @@ class SQLDatabase:
             # Skip CTE references and already schema-qualified names
             if table_ref.lower() in cte_names or "." in table_ref:
                 return match.group(0)
+            # Skip table functions like generate_series(...) or unnest(...)
+            if command[match.end() :].lstrip().startswith("("):
+                return match.group(0)
             return f"{keyword}{self._schema}.{table_ref}"
 
         return re.sub(
