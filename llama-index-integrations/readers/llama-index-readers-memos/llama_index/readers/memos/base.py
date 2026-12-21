@@ -39,7 +39,7 @@ class MemosReader(BaseReader):
             realUrl = urljoin(f"{self._memoUrl}/", "all")
 
         try:
-            req = requests.get(realUrl, params)
+            req = requests.get(realUrl, params, timeout=(10, 120))
             res = req.json()
         except ValueError:
             raise ValueError("Your Memo URL is not valid")

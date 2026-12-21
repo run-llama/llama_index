@@ -129,7 +129,7 @@ class WordpressReader(BaseReader):
         auth = (
             (self.username, self.password) if self.username and self.password else None
         )
-        response = requests.get(url, auth=auth)
+        response = requests.get(url, auth=auth, timeout=(10, 120))
         response.raise_for_status()  # Raise an error for bad responses
 
         headers = response.headers

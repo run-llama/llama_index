@@ -60,7 +60,7 @@ class ScreenpipeReader(BasePydanticReader):
     def _search(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Execute a search request against the Screenpipe API."""
         url = SEARCH_URL_TMPL.format(base_url=self.base_url.rstrip("/"))
-        response = requests.get(url, params=params)
+        response = requests.get(url, params=params, timeout=(10, 120))
         response.raise_for_status()
         return response.json()
 

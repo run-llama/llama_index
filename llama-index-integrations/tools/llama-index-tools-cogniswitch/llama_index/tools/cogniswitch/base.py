@@ -94,7 +94,9 @@ class CogniswitchToolSpec(BaseToolSpec):
                 "documentName": document_name,
                 "documentDescription": document_description,
             }
-            response = requests.post(api_url, headers=headers, data=data, files=files)
+            response = requests.post(
+                api_url, headers=headers, data=data, files=files, timeout=(10, 120)
+            )
 
         elif file:
             api_url = self.source_file_endpoint
@@ -109,7 +111,9 @@ class CogniswitchToolSpec(BaseToolSpec):
                 "documentName": document_name,
                 "documentDescription": document_description,
             }
-            response = requests.post(api_url, headers=headers, data=data, files=files)
+            response = requests.post(
+                api_url, headers=headers, data=data, files=files, timeout=(10, 120)
+            )
         if response.status_code == 200:
             return response.json()
         else:
@@ -134,7 +138,7 @@ class CogniswitchToolSpec(BaseToolSpec):
         headers = self.headers
 
         data = {"query": query}
-        response = requests.post(api_url, headers=headers, data=data)
+        response = requests.post(api_url, headers=headers, data=data, timeout=(10, 120))
         if response.status_code == 200:
             return response.json()
         else:

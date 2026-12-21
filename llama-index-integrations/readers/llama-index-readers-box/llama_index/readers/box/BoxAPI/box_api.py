@@ -259,7 +259,9 @@ def _do_request(box_client: BoxClient, url: str):
         logger.error(f"Unable to retrieve access token: {e.message}", exc_info=True)
         raise
 
-    resp = requests.get(url, headers={"Authorization": f"Bearer {access_token}"})
+    resp = requests.get(
+        url, headers={"Authorization": f"Bearer {access_token}"}, timeout=(10, 120)
+    )
     resp.raise_for_status()
     return resp.content
 

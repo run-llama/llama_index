@@ -231,7 +231,7 @@ class LlamaCPP(CustomLLM):
         completed = False
         try:
             print("Downloading url", model_url, "to path", model_path)
-            with requests.get(model_url, stream=True) as r:
+            with requests.get(model_url, stream=True, timeout=(10, 120)) as r:
                 with open(model_path, "wb") as file:
                     total_size = int(r.headers.get("Content-Length") or "0")
                     if total_size < 1000 * 1000:

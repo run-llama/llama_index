@@ -201,7 +201,9 @@ class Maritalk(LLM):
 
         headers = {"authorization": f"Key {self.api_key}"}
 
-        response = requests.post(self._endpoint, json=data, headers=headers)
+        response = requests.post(
+            self._endpoint, json=data, headers=headers, timeout=(10, 600)
+        )
 
         if response.ok:
             answer = response.json().get("answer", "No answer found")

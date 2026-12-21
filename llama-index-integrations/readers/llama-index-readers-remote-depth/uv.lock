@@ -1290,7 +1290,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-readers-remote-depth"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 dependencies = [
     { name = "llama-index-core" },

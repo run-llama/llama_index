@@ -47,7 +47,9 @@ def get_keywords_models():
     from typing import Dict, List
 
     def _get_models() -> List[Dict]:
-        response = requests.get("https://api.keywordsai.co/api/models/public")
+        response = requests.get(
+            "https://api.keywordsai.co/api/models/public", timeout=(10, 120)
+        )
         if not response.ok:
             raise Exception(f"Failed to fetch models: {response.status_code}")
 

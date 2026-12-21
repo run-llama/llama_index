@@ -27,7 +27,9 @@ class LinearReader(BaseReader):
         payload = {"query": query}
 
         # Make the GraphQL request
-        response = requests.post(graphql_endpoint, json=payload, headers=headers)
+        response = requests.post(
+            graphql_endpoint, json=payload, headers=headers, timeout=(10, 120)
+        )
         data = response.json()
 
         # Extract relevant information

@@ -76,7 +76,7 @@ class RemoteDepthReader(BaseReader):
         from bs4 import BeautifulSoup
 
         """Get all links from a page."""
-        page = requests.get(url)
+        page = requests.get(url, timeout=(10, 120))
         soup = BeautifulSoup(page.content, "html.parser")
 
         links = soup.find_all("a")

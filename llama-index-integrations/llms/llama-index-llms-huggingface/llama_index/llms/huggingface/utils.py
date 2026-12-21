@@ -8,7 +8,7 @@ from llama_index.core.base.llms.types import (
 
 def get_max_input_tokens(url: str) -> Union[int, None]:
     url = f"{url}/info"
-    model_info = dict(requests.get(url).json())
+    model_info = dict(requests.get(url, timeout=(10, 120)).json())
     tgi_version = model_info.get("version")
     if version.parse(tgi_version) >= version.parse("2.1.0"):
         return model_info.get("max_input_tokens")
@@ -18,7 +18,7 @@ def get_max_input_tokens(url: str) -> Union[int, None]:
 
 def get_max_total_tokens(url: str) -> Union[int, None]:
     url = f"{url}/info"
-    model_info = dict(requests.get(url).json())
+    model_info = dict(requests.get(url, timeout=(10, 120)).json())
     return model_info.get("max_total_tokens")
 
 

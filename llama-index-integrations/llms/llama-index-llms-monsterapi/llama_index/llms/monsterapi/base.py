@@ -133,7 +133,9 @@ class MonsterLLM(OpenAI):
 
     def _fetch_model_details(self, api_base: str, api_key: str):
         headers = {"Authorization": f"Bearer {api_key}", "accept": "application/json"}
-        response = requests.get(f"{api_base}/models/info", headers=headers)
+        response = requests.get(
+            f"{api_base}/models/info", headers=headers, timeout=(10, 120)
+        )
         response.raise_for_status()
 
         details = response.json()

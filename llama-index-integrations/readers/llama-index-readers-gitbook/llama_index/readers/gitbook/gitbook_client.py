@@ -27,7 +27,7 @@ class GitbookClient:
     def _make_request(self, url: str) -> Dict:
         """Helper method to handle common HTTP GET requests."""
         try:
-            response = requests.get(url, headers=self.headers)
+            response = requests.get(url, headers=self.headers, timeout=(10, 120))
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:

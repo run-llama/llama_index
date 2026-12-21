@@ -173,7 +173,9 @@ class DeepInfraClient:
 
         """
         request_url = self.get_url(f"models/{model_name}")
-        return requests.get(request_url, headers=self._get_headers())
+        return requests.get(
+            request_url, headers=self._get_headers(), timeout=self.timeout
+        )
 
     def is_function_calling_model(self, model_name: str) -> bool:
         """
