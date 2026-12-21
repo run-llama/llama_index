@@ -1,3 +1,5 @@
+import json
+import logging
 import os
 import shutil
 import pickle
@@ -11,6 +13,44 @@ from llama_index.core.indices.base import BaseIndex, IndexNode
 from llama_index.core.schema import BaseNode, NodeWithScore
 from llama_index.core.storage.docstore.types import RefDocInfo
 from llama_index.core.storage.storage_context import StorageContext
+
+logger = logging.getLogger(__name__)
+
+# Persisted embeddings. Stored without pickle so that loading an index
+# directory cannot execute code.
+EMBEDDINGS_FNAME = "multi_embed_store.npz"
+LEXICAL_WEIGHTS_FNAME = "multi_embed_lexical_weights.json"
+# Format written by older versions (pickle): loaded only on explicit opt-in.
+LEGACY_PICKLE_FNAME = "multi_embed_store.pkl"
+
+
+def _save_multi_embed_store(persist_dir: Path, store: Dict[str, Any]) -> None:
+    colbert_vecs = store["colbert_vecs"]
+    arrays = {"dense_vecs": np.asarray(store["dense_vecs"])}
+    for i, vecs in enumerate(colbert_vecs):
+        arrays[f"colbert_vecs_{i}"] = np.asarray(vecs)
+    np.savez(persist_dir / EMBEDDINGS_FNAME, **arrays)
+
+    lexical_weights = [
+        {token: float(weight) for token, weight in weights.items()}
+        for weights in store["lexical_weights"]
+    ]
+    with open(persist_dir / LEXICAL_WEIGHTS_FNAME, "w", encoding="utf-8") as f:
+        json.dump({"lexical_weights": lexical_weights}, f)
+
+
+def _load_multi_embed_store(persist_dir: Path) -> Dict[str, Any]:
+    with np.load(persist_dir / EMBEDDINGS_FNAME, allow_pickle=False) as data:
+        dense_vecs = data["dense_vecs"]
+        n_colbert = sum(1 for key in data.files if key.startswith("colbert_vecs_"))
+        colbert_vecs = [data[f"colbert_vecs_{i}"] for i in range(n_colbert)]
+    with open(persist_dir / LEXICAL_WEIGHTS_FNAME, encoding="utf-8") as f:
+        lexical_weights = json.load(f)["lexical_weights"]
+    return {
+        "dense_vecs": dense_vecs,
+        "lexical_weights": lexical_weights,
+        "colbert_vecs": colbert_vecs,
+    }
 
 
 class BGEM3Index(BaseIndex[IndexDict]):
@@ -128,11 +168,7 @@ class BGEM3Index(BaseIndex[IndexDict]):
             shutil.rmtree(persist_dir)
 
         self._storage_context.persist(persist_dir=persist_dir)
-        # Save _multi_embed_store
-        # Use pickle protocol 4 which supports large objects better
-        with open(Path(persist_dir) / "multi_embed_store.pkl", "wb") as f:
-            pickler = pickle.Pickler(f, protocol=pickle.HIGHEST_PROTOCOL)
-            pickler.dump(self._multi_embed_store)
+        _save_multi_embed_store(Path(persist_dir), self._multi_embed_store)
 
     @classmethod
     def load_from_disk(
@@ -141,7 +177,26 @@ class BGEM3Index(BaseIndex[IndexDict]):
         model_name: str = "BAAI/bge-m3",
         index_name: str = "",
         weights_for_different_modes: List[float] = None,
+        allow_pickle: bool = False,
     ) -> "BGEM3Index":
+        """
+        Load an index saved with ``persist``.
+
+        ``allow_pickle`` only matters for directories written by older versions
+        (``multi_embed_store.pkl``). Unpickling runs arbitrary code, so set it to
+        True only for directories you created yourself; then call ``persist``
+        again to rewrite them in the safe format.
+        """
+        persist_path = Path(persist_dir)
+        if not (persist_path / EMBEDDINGS_FNAME).exists():
+            if not (persist_path / LEGACY_PICKLE_FNAME).exists():
+                raise FileNotFoundError(f"No BGE-M3 embeddings found in {persist_dir}.")
+            if not allow_pickle:
+                raise ValueError(
+                    f"{persist_dir} was saved in the legacy pickle format, which "
+                    "can execute code when loaded. If you created it yourself, "
+                    "load it with allow_pickle=True and persist it again."
+                )
         sc = StorageContext.from_defaults(persist_dir=persist_dir)
         index = BGEM3Index(
             model_name=model_name,
@@ -154,9 +209,16 @@ class BGEM3Index(BaseIndex[IndexDict]):
             int(k): v for k, v in index.index_struct.nodes_dict.items()
         }
         index._docs_pos_to_node_id = docs_pos_to_node_id
-        index._multi_embed_store = pickle.load(
-            open(Path(persist_dir) / "multi_embed_store.pkl", "rb")
-        )
+        if (persist_path / EMBEDDINGS_FNAME).exists():
+            index._multi_embed_store = _load_multi_embed_store(persist_path)
+        else:
+            logger.warning(
+                "Loading legacy pickle file %s; persist the index again to "
+                "convert it to the safe format.",
+                persist_path / LEGACY_PICKLE_FNAME,
+            )
+            with open(persist_path / LEGACY_PICKLE_FNAME, "rb") as f:
+                index._multi_embed_store = pickle.load(f)
         return index
 
     def query(self, query_str: str, top_k: int = 10) -> List[NodeWithScore]:
