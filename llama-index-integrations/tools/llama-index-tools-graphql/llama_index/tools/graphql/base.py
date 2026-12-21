@@ -1,5 +1,6 @@
 """GraphQL Tool."""
 
+import json
 from typing import Optional
 
 import requests
@@ -30,6 +31,10 @@ class GraphQLToolSpec(BaseToolSpec):
             "operation_name":"Ships"
 
         """
+        if isinstance(variables, str):
+            # The tool schema types variables as a string, so agents send a JSON
+            # string; GraphQL servers require "variables" to be an object.
+            variables = json.loads(variables) if variables.strip() else {}
         res = requests.post(
             self.url,
             headers=self.headers,
