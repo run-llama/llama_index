@@ -225,6 +225,44 @@ class KVDocumentStore(BaseDocumentStore):
             docs, allow_update, store_text
         )
 
+        ref_docs_to_delete: List[str] = []
+        if allow_update:
+            stale_by_ref_doc: Dict[str, set] = {}
+            final_ref_doc_by_node = {node.node_id: node.ref_doc_id for node in docs}
+            for node_id, new_ref_doc_id in final_ref_doc_by_node.items():
+                old_ref_doc_id = self._get_ref_doc_id(node_id)
+                if old_ref_doc_id is not None and old_ref_doc_id != new_ref_doc_id:
+                    stale_by_ref_doc.setdefault(old_ref_doc_id, set()).add(node_id)
+
+            if stale_by_ref_doc:
+                ref_doc_map = dict(ref_doc_kv_pairs)
+                for old_ref_doc_id, stale_node_ids in stale_by_ref_doc.items():
+                    if old_ref_doc_id in ref_doc_map:
+                        remaining = [
+                            nid
+                            for nid in ref_doc_map[old_ref_doc_id].get("node_ids", [])
+                            if nid not in stale_node_ids
+                        ]
+                        if remaining:
+                            ref_doc_map[old_ref_doc_id]["node_ids"] = remaining
+                        else:
+                            del ref_doc_map[old_ref_doc_id]
+                            ref_docs_to_delete.append(old_ref_doc_id)
+                    else:
+                        old_ref_doc_info = self.get_ref_doc_info(old_ref_doc_id)
+                        if old_ref_doc_info is not None:
+                            remaining = [
+                                nid
+                                for nid in old_ref_doc_info.node_ids
+                                if nid not in stale_node_ids
+                            ]
+                            if remaining:
+                                old_ref_doc_info.node_ids = remaining
+                                ref_doc_map[old_ref_doc_id] = old_ref_doc_info.to_dict()
+                            else:
+                                ref_docs_to_delete.append(old_ref_doc_id)
+                ref_doc_kv_pairs = list(ref_doc_map.items())
+
         self._kvstore.put_all(
             node_kv_pairs,
             collection=self._node_collection,
@@ -242,6 +280,9 @@ class KVDocumentStore(BaseDocumentStore):
             collection=self._ref_doc_collection,
             batch_size=batch_size,
         )
+
+        for ref_doc_id in ref_docs_to_delete:
+            self._kvstore.delete(ref_doc_id, collection=self._ref_doc_collection)
 
     async def _async_prepare_kv_pairs(
         self, nodes: Sequence[BaseNode], allow_update: bool, store_text: bool
@@ -331,6 +372,44 @@ class KVDocumentStore(BaseDocumentStore):
             ref_doc_kv_pairs,
         ) = await self._async_prepare_kv_pairs(docs, allow_update, store_text)
 
+        ref_docs_to_delete: List[str] = []
+        if allow_update:
+            stale_by_ref_doc: Dict[str, set] = {}
+            final_ref_doc_by_node = {node.node_id: node.ref_doc_id for node in docs}
+            for node_id, new_ref_doc_id in final_ref_doc_by_node.items():
+                old_ref_doc_id = await self._aget_ref_doc_id(node_id)
+                if old_ref_doc_id is not None and old_ref_doc_id != new_ref_doc_id:
+                    stale_by_ref_doc.setdefault(old_ref_doc_id, set()).add(node_id)
+
+            if stale_by_ref_doc:
+                ref_doc_map = dict(ref_doc_kv_pairs)
+                for old_ref_doc_id, stale_node_ids in stale_by_ref_doc.items():
+                    if old_ref_doc_id in ref_doc_map:
+                        remaining = [
+                            nid
+                            for nid in ref_doc_map[old_ref_doc_id].get("node_ids", [])
+                            if nid not in stale_node_ids
+                        ]
+                        if remaining:
+                            ref_doc_map[old_ref_doc_id]["node_ids"] = remaining
+                        else:
+                            del ref_doc_map[old_ref_doc_id]
+                            ref_docs_to_delete.append(old_ref_doc_id)
+                    else:
+                        old_ref_doc_info = await self.aget_ref_doc_info(old_ref_doc_id)
+                        if old_ref_doc_info is not None:
+                            remaining = [
+                                nid
+                                for nid in old_ref_doc_info.node_ids
+                                if nid not in stale_node_ids
+                            ]
+                            if remaining:
+                                old_ref_doc_info.node_ids = remaining
+                                ref_doc_map[old_ref_doc_id] = old_ref_doc_info.to_dict()
+                            else:
+                                ref_docs_to_delete.append(old_ref_doc_id)
+                ref_doc_kv_pairs = list(ref_doc_map.items())
+
         await asyncio.gather(
             self._kvstore.aput_all(
                 node_kv_pairs,
@@ -346,6 +425,10 @@ class KVDocumentStore(BaseDocumentStore):
                 ref_doc_kv_pairs,
                 collection=self._ref_doc_collection,
                 batch_size=batch_size,
+            ),
+            *(
+                self._kvstore.adelete(ref_doc_id, collection=self._ref_doc_collection)
+                for ref_doc_id in ref_docs_to_delete
             ),
         )
 
