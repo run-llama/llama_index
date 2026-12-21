@@ -1,5 +1,7 @@
 from unittest.mock import patch
 
+import requests
+
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 from llama_index.tools.requests import RequestsToolSpec, INVALID_URL_PROMPT
 
@@ -40,3 +42,38 @@ def test_get(mock_get):
         timeout=2.2,
         params={"page": "1", "tags": "tag1"},
     )
+
+
+def _response(status_code: int, content: bytes, content_type: str) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = content
+    response.headers["Content-Type"] = content_type
+    return response
+
+
+@patch("requests.get")
+def test_get_returns_text_for_non_json_body(mock_get):
+    mock_get.return_value = _response(200, b"<html><p>hello</p></html>", "text/html")
+
+    result = RequestsToolSpec().get_request("https://example.com/page")
+
+    assert result == "<html><p>hello</p></html>"
+
+
+@patch("requests.delete")
+def test_delete_with_empty_body(mock_delete):
+    mock_delete.return_value = _response(204, b"", "text/plain")
+
+    result = RequestsToolSpec().delete_request("https://example.com/items/1")
+
+    assert result == ""
+
+
+@patch("requests.post")
+def test_post_still_returns_json(mock_post):
+    mock_post.return_value = _response(201, b'{"id": 1}', "application/json")
+
+    result = RequestsToolSpec().post_request("https://example.com/items", body={})
+
+    assert result == {"id": 1}
