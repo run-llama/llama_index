@@ -219,7 +219,7 @@ class SchemaLLMPathExtractor(TransformComponent):
                         # validate, skip if invalid
                         _ = triplet_cls(**triplet)
                         passing_triplets.append(v[i])
-                    except (KeyError, ValueError):
+                    except (AttributeError, KeyError, TypeError, ValueError):
                         continue
 
                 return passing_triplets

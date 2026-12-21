@@ -14,6 +14,28 @@ from llama_index.core.indices.property_graph.transformations.dynamic_llm import 
 )
 
 
+@pytest.mark.parametrize("malformed_type", [None, 123])
+def test_schema_llm_extractor_skips_malformed_triplets(malformed_type):
+    extractor = SchemaLLMPathExtractor(llm=MockLLM())
+    schema = extractor.kg_schema_cls(
+        triplets=[
+            {
+                "subject": {"name": "Alice", "type": "PERSON"},
+                "relation": {"type": "WORKED_ON"},
+                "object": {"name": "Project", "type": "PRODUCT"},
+            },
+            {
+                "subject": {"name": "Invalid", "type": malformed_type},
+                "relation": {"type": "WORKED_ON"},
+                "object": {"name": "Project", "type": "PRODUCT"},
+            },
+        ]
+    )
+
+    assert len(schema.triplets) == 1
+    assert schema.triplets[0].subject.name == "Alice"
+
+
 class FailingMockLLM(MockLLM):
     """Mock LLM that simulates an API error during prediction."""
 
