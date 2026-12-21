@@ -26,15 +26,11 @@ you prefer. Override the endpoint with `SARVAM_API_BASE` or `api_base`.
 
 ## Models
 
-| Model                                 |   Context | Reasoning                      | Vision |
-| ------------------------------------- | --------: | ------------------------------ | ------ |
-| `sarvam-105b`                         |   128,000 | on by default, `none` disables | no     |
-| `sarvam-105b-conversations`           |    32,000 | no                             | no     |
-| `glm5.3`                              | 1,048,576 | low / high / max               | no     |
-| `glm5.3-flash`                        | 1,048,576 | low / high / max               | yes    |
-| `gemma4`                              |   262,144 | off by default, can enable     | yes    |
-| `deepseekv4.1-flash-1017`             | 1,048,576 | none / low / high / max        | yes    |
-| `deepseekv4.1-flash-1017-interactive` | 1,048,576 | none / low / high / max        | yes    |
+The integration supports the serverless chat models in the
+[Sarvam model catalog](https://docs.sarvam.ai/api/token-factory/models#reasoning).
+The catalog lists each model's context window, reasoning levels, and image
+support. The integration's own defaults are the output caps in
+[Token limits](#token-limits).
 
 ## Reasoning
 
@@ -57,5 +53,7 @@ the Sarvam Token Factory documentation for the current values.
 ## Token limits
 
 The integration sends `max_tokens`, which is the field Sarvam's 105B models
-require. Leave `max_tokens` unset to let the API use its default. The model
-metadata reports the context window and output cap for each supported model.
+require. When you leave `max_tokens` unset, it sends a per-model cap: 16,384 for
+`sarvam-105b`, 2,048 for `sarvam-105b-conversations`, and 32,768 for the other
+models. Pass `max_tokens` to override the cap. The model metadata reports the
+context window and the cap for each supported model.
