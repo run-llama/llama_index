@@ -234,3 +234,22 @@ def test_as_retriever(documents: List[Document]) -> None:
         retriever_mode=ListRetrieverMode.EMBEDDING
     )
     assert isinstance(embedding_retriever, BaseRetriever)
+
+
+def test_list_delete_node_tolerates_missing_docstore_node() -> None:
+    """Deleting a node should not fail if another indexed node is absent from docstore."""
+    from llama_index.core.schema import TextNode
+
+    nodes = [
+        TextNode(text="First", id_="n1"),
+        TextNode(text="Second", id_="n2"),
+        TextNode(text="Third", id_="n3"),
+    ]
+    summary_index = SummaryIndex(nodes)
+    summary_index.docstore.delete_document("n2")
+
+    summary_index.delete_nodes(["n1"])
+    assert summary_index.index_struct.nodes == ["n2", "n3"]
+
+    summary_index.delete_nodes(["n2"])
+    assert summary_index.index_struct.nodes == ["n3"]

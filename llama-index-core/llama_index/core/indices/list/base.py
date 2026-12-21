@@ -124,10 +124,11 @@ class SummaryIndex(BaseIndex[IndexList]):
 
     def _delete_node(self, node_id: str, **delete_kwargs: Any) -> None:
         """Delete a node."""
-        cur_node_ids = self._index_struct.nodes
-        cur_nodes = self._docstore.get_nodes(cur_node_ids)
-        nodes_to_keep = [n for n in cur_nodes if n.node_id != node_id]
-        self._index_struct.nodes = [n.node_id for n in nodes_to_keep]
+        self._index_struct.nodes = [
+            cur_node_id
+            for cur_node_id in self._index_struct.nodes
+            if cur_node_id != node_id
+        ]
 
     @property
     def ref_doc_info(self) -> Dict[str, RefDocInfo]:
