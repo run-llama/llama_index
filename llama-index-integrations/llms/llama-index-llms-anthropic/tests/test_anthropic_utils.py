@@ -502,3 +502,20 @@ def test_sonnet_5_6_has_1m_context_window(model: str) -> None:
     assert is_anthropic_prompt_caching_supported_model(model.removeprefix("anthropic."))
     assert is_anthropic_structured_output_supported(model.removeprefix("anthropic."))
     assert is_anthropic_structured_output_supported(model.removeprefix("anthropic."))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "claude-fable-5-2",
+        "anthropic.claude-fable-5-2",
+        "us.anthropic.claude-fable-5-2",
+    ],
+)
+def test_fable_5_2_has_1m_context_window(model: str) -> None:
+    """Fable 5.2 is registered with a 1M context window."""
+    assert anthropic_modelname_to_contextsize(model) == 1000000
+
+
+def test_fable_5_2_supports_prompt_caching() -> None:
+    assert is_anthropic_prompt_caching_supported_model("claude-fable-5-2")
