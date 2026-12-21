@@ -202,3 +202,52 @@ def test_invoke_tool_calls() -> None:
         "a": 3,
         "b": 4,
     }
+
+
+def test_request_with_documents_in_additional_kwargs():
+    llm = Cohere(api_key="mario")
+    message = ChatMessage(
+        role=MessageRole.USER,
+        content="hi",
+        additional_kwargs={"documents": [{"text": "doc"}]},
+    )
+
+    request = llm.get_cohere_chat_request([message])
+
+    assert request["message"] == "hi"
+
+
+def test_request_with_documents_twice_raises():
+    llm = Cohere(api_key="mario")
+    messages = [
+        DocumentMessage(content="doc", role=MessageRole.USER),
+        ChatMessage(
+            role=MessageRole.USER,
+            content="hi",
+            additional_kwargs={"documents": [{"text": "doc"}]},
+        ),
+    ]
+
+    with pytest.raises(ValueError, match="both as a keyword argument"):
+        llm.get_cohere_chat_request(messages)
+
+
+def test_request_force_single_step_with_tool_message():
+    llm = Cohere(api_key="mario")
+    messages = [
+        ChatMessage(role=MessageRole.USER, content="What is 6 * 7?"),
+        ChatMessage(
+            role=MessageRole.ASSISTANT,
+            content="",
+            additional_kwargs={
+                "tool_calls": [ToolCall(name="multiply", parameters={"a": 6, "b": 7})]
+            },
+        ),
+        ChatMessage(role=MessageRole.TOOL, content="42"),
+        ChatMessage(role=MessageRole.USER, content="Thanks, and what is 7 * 7?"),
+    ]
+
+    request = llm.get_cohere_chat_request(messages, force_single_step=True)
+
+    assert request["message"] == "Thanks, and what is 7 * 7?"
+    assert len(request["chat_history"]) == 2
