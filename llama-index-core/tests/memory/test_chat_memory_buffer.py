@@ -224,3 +224,16 @@ def test_pickle() -> None:
     memory = ChatMemoryBuffer.from_defaults()
     bytes_ = pickle.dumps(memory)
     assert isinstance(pickle.loads(bytes_), ChatMemoryBuffer)
+
+
+def test_get_by_id() -> None:
+    memory = ChatMemoryBuffer.from_defaults(
+        chat_history=[
+            ChatMessage(id="msg-1", role=MessageRole.USER, content="first"),
+            ChatMessage(role=MessageRole.ASSISTANT, content="second"),
+        ]
+    )
+    found = memory.get_by_id("msg-1")
+    assert found is not None
+    assert found.content == "first"
+    assert memory.get_by_id("missing") is None
