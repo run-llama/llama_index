@@ -13,6 +13,7 @@ Data loaders (readers) live in the [`readers` directory](https://github.com/run-
 Agent tools and tool specs live in the [`tools` directory](https://github.com/run-llama/llama_index/tree/main/llama-index-integrations/tools) of the LlamaIndex repo. See the [tools guide](/python/framework/module_guides/deploying/agents/tools) for how to use them.
 
 - [MCP Toolbox](/python/examples/tools/mcp_toolbox)
+- [86HC Hong Kong Company Tools](https://www.86hc.com/en/insights/hong-kong-company-search-mcp-api-claude-cursor-integration-guide#sec-mcp-llamaindex) ([PyPI](https://pypi.org/project/llama-index-tools-86hc/)) provides read-only LlamaIndex ToolSpec tools for Hong Kong Companies Registry search (3.94M+ entities), 8-digit BRN/UBI verification, ICRIS filing indexes, and corporate compliance checks.
 
 ## LlamaPacks -- Code Templates
 
