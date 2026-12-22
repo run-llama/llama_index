@@ -189,6 +189,7 @@ def _run_transformations_worker(
     in_place: bool = True,
     cache: Optional[IngestionCache] = None,
     cache_collection: Optional[str] = None,
+    transform_kwargs: Optional[dict] = None,
 ) -> tuple:
     """
     Multiprocessing worker for run_transformations.
@@ -203,6 +204,7 @@ def _run_transformations_worker(
         in_place=in_place,
         cache=cache,
         cache_collection=cache_collection,
+        **(transform_kwargs or {}),
     )
     cache_entries = {}
     if cache is not None and isinstance(cache.cache, MutableMappingKVStore):
@@ -217,6 +219,7 @@ def _arun_transformations_worker(
     in_place: bool = True,
     cache: Optional[IngestionCache] = None,
     cache_collection: Optional[str] = None,
+    transform_kwargs: Optional[dict] = None,
 ) -> tuple:
     """
     ProcessPoolExecutor worker for arun_transformations.
@@ -231,6 +234,7 @@ def _arun_transformations_worker(
         in_place=in_place,
         cache=cache,
         cache_collection=cache_collection,
+        **(transform_kwargs or {}),
     )
     cache_entries = {}
     if cache is not None and isinstance(cache.cache, MutableMappingKVStore):
@@ -625,6 +629,7 @@ class IngestionPipeline(BaseModel):
                         repeat(in_place),
                         repeat(self.cache if not self.disable_cache else None),
                         repeat(cache_collection),
+                        repeat(kwargs),
                     ),
                 )
                 nodes = []
@@ -840,6 +845,7 @@ class IngestionPipeline(BaseModel):
                             in_place=in_place,
                             cache=self.cache if not self.disable_cache else None,
                             cache_collection=cache_collection,
+                            transform_kwargs=kwargs,
                         ),
                         batch,
                     )

@@ -21,6 +21,69 @@ from llama_index.core.storage.docstore import SimpleDocumentStore
 from llama_index.core.vector_stores import SimpleVectorStore
 
 
+class PrefixTransform(TransformComponent):
+    def __call__(self, nodes: Sequence[BaseNode], **kwargs: Any) -> Sequence[BaseNode]:
+        for node in nodes:
+            node.set_content(kwargs.get("prefix", "missing") + ":" + node.get_content())
+        return nodes
+
+
+@pytest.mark.parametrize(
+    "num_workers",
+    [
+        None,
+        pytest.param(
+            2,
+            marks=pytest.mark.skipif(
+                cpu_count() < 2, reason="requires at least 2 CPUs"
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize("disable_cache", [False, True])
+def test_pipeline_forwards_transform_kwargs(
+    disable_cache: bool, num_workers: int | None
+) -> None:
+    pipeline = IngestionPipeline(
+        transformations=[PrefixTransform()], disable_cache=disable_cache
+    )
+    nodes = pipeline.run(
+        documents=[Document(text="one"), Document(text="two")],
+        num_workers=num_workers,
+        prefix="expected",
+    )
+    assert [node.get_content() for node in nodes] == ["expected:one", "expected:two"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "num_workers",
+    [
+        None,
+        pytest.param(
+            2,
+            marks=pytest.mark.skipif(
+                cpu_count() < 2, reason="requires at least 2 CPUs"
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize("disable_cache", [False, True])
+async def test_async_pipeline_forwards_transform_kwargs(
+    disable_cache: bool,
+    num_workers: int | None,
+) -> None:
+    pipeline = IngestionPipeline(
+        transformations=[PrefixTransform()], disable_cache=disable_cache
+    )
+    nodes = await pipeline.arun(
+        documents=[Document(text="one"), Document(text="two")],
+        num_workers=num_workers,
+        prefix="expected",
+    )
+    assert [node.get_content() for node in nodes] == ["expected:one", "expected:two"]
+
+
 def test_build_pipeline() -> None:
     pipeline = IngestionPipeline(
         readers=[
