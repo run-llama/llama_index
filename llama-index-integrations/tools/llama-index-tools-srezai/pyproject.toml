@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llama-index-tools-srezai"
+version = "0.1.0"
+description = "LlamaIndex tools for srezAI web access: search, page reading, extraction and answer search"
+readme = "README.md"
+requires-python = ">=3.10,<4.0"
+license = "MIT"
+authors = [{ name = "срезAI", email = "support@srezai.ru" }]
+keywords = ["llamaindex", "agents", "web-search", "rag", "mcp"]
+dependencies = ["llama-index-core>=0.11.0,<0.14.0", "srezai>=0.1"]
+
+[project.urls]
+Homepage = "https://srezai.ru"
+Documentation = "https://srezai.ru/docs"
+
+[tool.hatch.build.targets.wheel]
+packages = ["llama_index"]

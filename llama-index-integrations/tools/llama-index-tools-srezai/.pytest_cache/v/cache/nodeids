@@ -1,0 +1,5 @@
+[
+  "tests/test_tools_srezai.py::test_read_url",
+  "tests/test_tools_srezai.py::test_search_returns_json",
+  "tests/test_tools_srezai.py::test_tool_list_has_six_tools"
+]
