@@ -36,6 +36,10 @@ The PGVectorStore supports multiple query modes:
 - `TEXT_SEARCH` - Full-text search
 - `MMR` - Maximal Marginal Relevance for diverse results
 
+To search only within specific source documents, use `index.as_retriever(doc_ids=["doc-a", "doc-b"])`.
+All query modes apply this restriction together with metadata filters before selecting the top results.
+Omit `doc_ids` to search all documents. An empty list matches none.
+
 ### MMR (Maximal Marginal Relevance) Queries
 
 MMR balances relevance and diversity in search results. Use it when you want results that are both relevant to the query and diverse from each other.
