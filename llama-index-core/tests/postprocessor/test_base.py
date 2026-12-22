@@ -2,10 +2,13 @@
 
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Dict, cast
+from typing import Any, Dict, List, cast
 
 import pytest
+from llama_index.core.llms import CompletionResponse, CustomLLM, LLMMetadata
+from llama_index.core.llms.callbacks import llm_completion_callback
 from llama_index.core.postprocessor.node import (
+    AutoPrevNextNodePostprocessor,
     KeywordNodePostprocessor,
     PrevNextNodePostprocessor,
 )
@@ -379,3 +382,127 @@ def test_keyword_postprocessor_for_non_english() -> None:
         assert len(new_nodes) == 2
     except ImportError:
         pass
+
+
+class _FixedAnswerLLM(CustomLLM):
+    """Answers every prompt with the same text."""
+
+    answer: str
+
+    @property
+    def metadata(self) -> LLMMetadata:
+        return LLMMetadata()
+
+    @llm_completion_callback()
+    def complete(self, prompt: str, **kwargs: Any) -> CompletionResponse:
+        return CompletionResponse(text=self.answer)
+
+    @llm_completion_callback()
+    def stream_complete(self, prompt: str, **kwargs: Any) -> Any:
+        yield CompletionResponse(text=self.answer, delta=self.answer)
+
+
+def _linked_nodes(links: str = "both") -> List[TextNode]:
+    """Five linked nodes whose ids don't sort in reading order."""
+    nodes = [
+        TextNode(text=f"Part {i}.", id_=node_id)
+        for i, node_id in enumerate(["5", "4", "3", "2", "1"])
+    ]
+    for prev, nxt in zip(nodes, nodes[1:]):
+        if links in ("both", "next"):
+            prev.relationships[NodeRelationship.NEXT] = RelatedNodeInfo(
+                node_id=nxt.node_id
+            )
+        if links in ("both", "previous"):
+            nxt.relationships[NodeRelationship.PREVIOUS] = RelatedNodeInfo(
+                node_id=prev.node_id
+            )
+    return nodes
+
+
+def _auto_prev_next(
+    nodes: List[TextNode], answer: str, retrieved: List[int]
+) -> List[NodeWithScore]:
+    docstore = SimpleDocumentStore()
+    docstore.add_documents(nodes)
+    postprocessor = AutoPrevNextNodePostprocessor(
+        docstore=docstore, llm=_FixedAnswerLLM(answer=answer), num_nodes=2
+    )
+    return postprocessor.postprocess_nodes(
+        [NodeWithScore(node=nodes[i], score=1.0) for i in retrieved],
+        query_bundle=QueryBundle("What comes next?"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("links", "answer", "retrieved", "expected"),
+    [
+        pytest.param("both", "NEXT", [0], [0, 1, 2], id="next"),
+        pytest.param("both", "PREVIOUS", [4], [2, 3, 4], id="previous"),
+        pytest.param(
+            "both", "NEXT", [2, 0], [0, 1, 2, 3, 4], id="touching-windows-joined"
+        ),
+        pytest.param(
+            "both", "NEXT", [4, 0], [4, 0, 1, 2], id="separate-windows-keep-rank"
+        ),
+        pytest.param("both", "NONE", [0, 3], [0, 3], id="none-keeps-rank"),
+        pytest.param("previous", "PREVIOUS", [4], [2, 3, 4], id="previous-links-only"),
+        pytest.param(
+            "previous", "PREVIOUS", [4, 2], [0, 1, 2, 3, 4], id="previous-links-joined"
+        ),
+        pytest.param("next", "NEXT", [2, 0], [0, 1, 2, 3, 4], id="next-links-joined"),
+    ],
+)
+def test_auto_prev_next_returns_reading_order(
+    links: str, answer: str, retrieved: List[int], expected: List[int]
+) -> None:
+    result = _auto_prev_next(_linked_nodes(links), answer, retrieved)
+
+    assert [n.node.get_content() for n in result] == [f"Part {i}." for i in expected]
+
+
+@pytest.mark.parametrize(
+    ("answer", "retrieved", "scores"),
+    [
+        pytest.param("NEXT", 0, [1.0, None, None], id="next"),
+        pytest.param("PREVIOUS", 4, [None, None, 1.0], id="previous"),
+    ],
+)
+def test_auto_prev_next_keeps_retrieved_node(
+    answer: str, retrieved: int, scores: List[float | None]
+) -> None:
+    nodes = _linked_nodes()
+
+    result = _auto_prev_next(nodes, answer, [retrieved])
+
+    assert [n.score for n in result] == scores
+    assert any(n.node is nodes[retrieved] for n in result)
+
+
+def test_auto_prev_next_conflicting_relationships_keep_each_node_once() -> None:
+    nodes = _linked_nodes()
+    # Part 2 says it follows Part 0, while Part 0 says Part 1 comes next.
+    nodes[2].relationships[NodeRelationship.PREVIOUS] = RelatedNodeInfo(
+        node_id=nodes[0].node_id
+    )
+
+    result = _auto_prev_next(nodes, "NEXT", [0])
+
+    assert sorted(n.node.get_content() for n in result) == [
+        "Part 0.",
+        "Part 1.",
+        "Part 2.",
+    ]
+
+
+def test_auto_prev_next_cyclic_relationships_keep_each_node_once() -> None:
+    nodes = _linked_nodes()[:2]
+    nodes[0].relationships[NodeRelationship.PREVIOUS] = RelatedNodeInfo(
+        node_id=nodes[1].node_id
+    )
+    nodes[1].relationships[NodeRelationship.NEXT] = RelatedNodeInfo(
+        node_id=nodes[0].node_id
+    )
+    result = _auto_prev_next(nodes, "NEXT", [0])
+
+    assert sorted(n.node.get_content() for n in result) == ["Part 0.", "Part 1."]
