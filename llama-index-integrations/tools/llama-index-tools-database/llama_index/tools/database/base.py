@@ -6,8 +6,8 @@ from llama_index.core.readers.base import BaseReader
 from llama_index.core.schema import Document
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 from llama_index.core.utilities.sql_wrapper import SQLDatabase
-from sqlalchemy import MetaData, text
-from sqlalchemy.engine import Engine
+from sqlalchemy import text
+from sqlalchemy.engine import URL, Engine
 from sqlalchemy.exc import NoSuchTableError
 from sqlalchemy.schema import CreateTable
 
@@ -67,7 +67,14 @@ class DatabaseToolSpec(BaseToolSpec, BaseReader):
             self.uri = uri
             self.sql_database = SQLDatabase.from_uri(uri, *args, **kwargs)
         elif scheme and host and port and user and password and dbname:
-            uri = f"{scheme}://{user}:{password}@{host}:{port}/{dbname}"
+            uri = URL.create(
+                drivername=scheme,
+                username=user,
+                password=password,
+                host=host,
+                port=int(port),
+                database=dbname,
+            ).render_as_string(hide_password=False)
             self.uri = uri
             self.sql_database = SQLDatabase.from_uri(uri, *args, **kwargs)
         else:
@@ -76,8 +83,9 @@ class DatabaseToolSpec(BaseToolSpec, BaseReader):
                 "a SQL Alchemy Engine, a valid connection URI, or a valid "
                 "set of credentials."
             )
-        self._metadata = MetaData()
-        self._metadata.reflect(bind=self.sql_database.engine)
+        # Reuse the SQLDatabase's reflected metadata so that its schema and
+        # include_tables / ignore_tables restrictions also apply to this tool.
+        self._metadata = self.sql_database.metadata_obj
 
     def load_data(self, query: str) -> List[Document]:
         """
