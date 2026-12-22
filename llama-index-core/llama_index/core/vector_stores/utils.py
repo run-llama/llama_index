@@ -98,6 +98,103 @@ def metadata_dict_to_node(metadata: dict, text: Optional[str] = None) -> BaseNod
     return node
 
 
+def _process_filter_match(
+    operator: FilterOperator, value: Any, metadata_value: Any
+) -> bool:
+    """Evaluate a single filter operator against a metadata value."""
+    if metadata_value is None:
+        return operator in (FilterOperator.NE, FilterOperator.NIN)
+
+    if operator == FilterOperator.EQ:
+        return metadata_value == value
+    if operator == FilterOperator.NE:
+        return metadata_value != value
+    if operator == FilterOperator.GT:
+        return metadata_value > value
+    if operator == FilterOperator.GTE:
+        return metadata_value >= value
+    if operator == FilterOperator.LT:
+        return metadata_value < value
+    if operator == FilterOperator.LTE:
+        return metadata_value <= value
+    if operator == FilterOperator.IN:
+        return metadata_value in value
+    if operator == FilterOperator.NIN:
+        return metadata_value not in value
+    if operator == FilterOperator.CONTAINS:
+        return value in metadata_value
+    if operator == FilterOperator.TEXT_MATCH:
+        if isinstance(value, str) and isinstance(metadata_value, str):
+            return value in metadata_value
+        raise TypeError(
+            "Both metadata_value and value should be strings to be used with a "
+            "TEXT_MATCH filter"
+        )
+    if operator == FilterOperator.TEXT_MATCH_INSENSITIVE:
+        if isinstance(value, str) and isinstance(metadata_value, str):
+            return value.lower() in metadata_value.lower()
+        raise TypeError(
+            "Both metadata_value and value should be strings to be used with a "
+            "TEXT_MATCH_INSENSITIVE filter"
+        )
+    if operator == FilterOperator.ALL:
+        return all(val in metadata_value for val in value)
+    if operator == FilterOperator.ANY:
+        return any(val in metadata_value for val in value)
+
+    raise ValueError(f"Invalid operator: {operator}")
+
+
+def _metadata_filters_match(
+    metadata_filters: MetadataFilters, metadata: Mapping[str, Any]
+) -> bool:
+    """Evaluate a (possibly nested) MetadataFilters against a metadata mapping."""
+    filter_matches_list = []
+    for filter_ in metadata_filters.filters:
+        if isinstance(filter_, MetadataFilters):
+            filter_matches_list.append(_metadata_filters_match(filter_, metadata))
+            continue
+
+        metadata_value = metadata.get(filter_.key, None)
+        if filter_.operator == FilterOperator.IS_EMPTY:
+            filter_matches = (
+                metadata_value is None or metadata_value == "" or metadata_value == []
+            )
+        else:
+            filter_matches = _process_filter_match(
+                operator=filter_.operator,
+                value=filter_.value,
+                metadata_value=metadata_value,
+            )
+        filter_matches_list.append(filter_matches)
+
+    filter_condition = metadata_filters.condition or FilterCondition.AND
+    if filter_condition == FilterCondition.AND:
+        return all(filter_matches_list)
+    if filter_condition == FilterCondition.OR:
+        return any(filter_matches_list)
+    if filter_condition == FilterCondition.NOT:
+        # Match when none of the filters match.
+        return not any(filter_matches_list)
+
+    raise ValueError(f"Invalid filter condition: {filter_condition}")
+
+
+def node_passes_metadata_filters(
+    node: BaseNode, metadata_filters: MetadataFilters
+) -> bool:
+    """
+    Check whether a node passes the given metadata filters.
+
+    Unlike the vector-store-side filtering, this evaluates the filters directly
+    against the node's metadata, so it can be used to re-check nodes that were
+    fetched outside the vector store query (docstore lookups, node expansion,
+    recursive dereferencing, ...). Nested ``MetadataFilters`` groups are
+    supported.
+    """
+    return _metadata_filters_match(metadata_filters, node.metadata)
+
+
 def build_metadata_filter_fn(
     metadata_lookup_fn: Callable[[str], Mapping[str, Any]],
     metadata_filters: Optional[MetadataFilters] = None,
@@ -110,52 +207,6 @@ def build_metadata_filter_fn(
     filter_condition = metadata_filters.condition or FilterCondition.AND
 
     def filter_fn(node_id: str) -> bool:
-        def _process_filter_match(
-            operator: FilterOperator, value: Any, metadata_value: Any
-        ) -> bool:
-            """Evaluate a single filter operator against a metadata value."""
-            if metadata_value is None:
-                return operator in (FilterOperator.NE, FilterOperator.NIN)
-
-            if operator == FilterOperator.EQ:
-                return metadata_value == value
-            if operator == FilterOperator.NE:
-                return metadata_value != value
-            if operator == FilterOperator.GT:
-                return metadata_value > value
-            if operator == FilterOperator.GTE:
-                return metadata_value >= value
-            if operator == FilterOperator.LT:
-                return metadata_value < value
-            if operator == FilterOperator.LTE:
-                return metadata_value <= value
-            if operator == FilterOperator.IN:
-                return metadata_value in value
-            if operator == FilterOperator.NIN:
-                return metadata_value not in value
-            if operator == FilterOperator.CONTAINS:
-                return value in metadata_value
-            if operator == FilterOperator.TEXT_MATCH:
-                if isinstance(value, str) and isinstance(metadata_value, str):
-                    return value in metadata_value
-                raise TypeError(
-                    "Both metadata_value and value should be strings to be used with a "
-                    "TEXT_MATCH filter"
-                )
-            if operator == FilterOperator.TEXT_MATCH_INSENSITIVE:
-                if isinstance(value, str) and isinstance(metadata_value, str):
-                    return value.lower() in metadata_value.lower()
-                raise TypeError(
-                    "Both metadata_value and value should be strings to be used with a "
-                    "TEXT_MATCH_INSENSITIVE filter"
-                )
-            if operator == FilterOperator.ALL:
-                return all(val in metadata_value for val in value)
-            if operator == FilterOperator.ANY:
-                return any(val in metadata_value for val in value)
-
-            raise ValueError(f"Invalid operator: {operator}")
-
         metadata = metadata_lookup_fn(node_id)
 
         filter_matches_list = []

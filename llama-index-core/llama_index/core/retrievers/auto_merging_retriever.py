@@ -19,6 +19,8 @@ from llama_index.core.schema import (
     QueryBundle,
 )
 from llama_index.core.storage.storage_context import StorageContext
+from llama_index.core.vector_stores.types import MetadataFilters
+from llama_index.core.vector_stores.utils import node_passes_metadata_filters
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,43 @@ class AutoMergingRetriever(BaseRetriever):
             verbose=verbose,
         )
 
+    def _get_filters(self) -> Optional[MetadataFilters]:
+        """
+        Metadata filters of the wrapped vector retriever, if any.
+
+        Reads the private ``_filters`` attribute of ``VectorIndexRetriever``.
+        A custom retriever that stores its filters under a different name is
+        treated as having no filters (fail-open); override ``_get_filters`` to
+        plug in a different source.
+        """
+        return getattr(self._vector_retriever, "_filters", None)
+
+    def _node_passes_filters(self, node: BaseNode) -> bool:
+        """Check a docstore-fetched node against the vector retriever's filters."""
+        filters = self._get_filters()
+        if filters is None:
+            return True
+        return node_passes_metadata_filters(node, filters)
+
+    def _children_pass_filters(self, parent_node: BaseNode) -> bool:
+        """
+        Check every child of a parent against the retriever's filters.
+
+        A merged parent carries the full text of all its children, so merging
+        is only safe when no child was excluded by the metadata filter;
+        otherwise filtered-out content would leak back into the result.
+        """
+        child_nodes = parent_node.child_nodes or []
+        for child in child_nodes:
+            child_node = self._storage_context.docstore.get_document(
+                child.node_id, raise_error=False
+            )
+            if child_node is None or not self._node_passes_filters(
+                cast(BaseNode, child_node)
+            ):
+                return False
+        return True
+
     def _get_parents_and_merge(
         self, nodes: List[NodeWithScore]
     ) -> Tuple[List[NodeWithScore], bool]:
@@ -86,8 +125,12 @@ class AutoMergingRetriever(BaseRetriever):
             parent_cur_children = parent_cur_children_dict[parent_node_id]
             ratio = len(parent_cur_children) / parent_num_children
 
-            # if ratio is high enough, merge
-            if ratio > self._simple_ratio_thresh:
+            # if ratio is high enough, merge — but only when every child of the
+            # parent passes the retriever's metadata filters, since the merged
+            # parent would otherwise re-include filtered-out content
+            if ratio > self._simple_ratio_thresh and self._children_pass_filters(
+                parent_node
+            ):
                 node_ids_to_delete.update(
                     set({n.node.node_id for n in parent_cur_children})
                 )
@@ -141,11 +184,17 @@ class AutoMergingRetriever(BaseRetriever):
                 cur_node.next_node is not None
                 and cur_node.next_node == nodes[idx + 1].node.prev_node
             ):
-                is_changed = True
                 next_node = self._storage_context.docstore.get_document(
                     cur_node.next_node.node_id
                 )
                 next_node = cast(BaseNode, next_node)
+
+                # a gap node filled in from the docstore never went through
+                # the vector store query, so re-check it against the filters
+                if not self._node_passes_filters(next_node):
+                    continue
+
+                is_changed = True
 
                 next_node_text = truncate_text(
                     next_node.get_content(metadata_mode=MetadataMode.NONE), 100
