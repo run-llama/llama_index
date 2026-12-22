@@ -120,7 +120,7 @@ class LoadAndSearchToolSpec(BaseToolSpec):
         spec_functions: Optional[List[SPEC_FUNCTION_TYPE]] = None,
         func_to_metadata_mapping: Optional[Dict[str, ToolMetadata]] = None,
     ) -> List[FunctionTool]:
-        return self._tool_list
+        return self._tool_list.copy()
 
     def load(self, *args: Any, **kwargs: Any) -> Any:
         # Call the wrapped tool and save the result in the index

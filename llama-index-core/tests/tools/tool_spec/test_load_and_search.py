@@ -81,6 +81,20 @@ def test_load_and_search_tool_spec_from_defaults() -> None:
     assert tool_spec.metadata.description == "Custom description"
 
 
+def test_to_tool_list_isolates_caller_changes() -> None:
+    tool_spec = LoadAndSearchToolSpec.from_defaults(
+        tool=FunctionTool.from_defaults(fn=_foo, name="test_loader")
+    )
+
+    reader_tools = tool_spec.to_tool_list()
+    reader_tools.pop(0)
+
+    assert [tool.metadata.name for tool in tool_spec.to_tool_list()] == [
+        "test_loader",
+        "read_test_loader",
+    ]
+
+
 def test_load() -> None:
     mock_function = MagicMock(return_value=MagicMock(raw_output="Test document"))
     function_tool = FunctionTool.from_defaults(
