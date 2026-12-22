@@ -37,7 +37,7 @@ async def main():
     spec = SignNowMCPToolSpec.from_env(
         env_overrides={
             # Option 1: token-based auth
-            # "SIGNNOW_TOKEN": "your_signnow_token_here",
+            # "SIGNNOW_ACCESS_TOKEN": "your_signnow_token_here",
             # Option 2: credential-based auth
             "SIGNNOW_USER_EMAIL": "login@example.com",
             "SIGNNOW_PASSWORD": "password",
@@ -110,9 +110,17 @@ SIGNNOW_USER_EMAIL=you@example.com
 SIGNNOW_PASSWORD=********
 SIGNNOW_API_BASIC_TOKEN=base64(app_id:app_secret)  # SignNow Basic token
 
-# or a direct API token
-SIGNNOW_TOKEN=eyJhbGciOi...
+# or a direct API token / access token (SIGNNOW_API_KEY also works)
+SIGNNOW_ACCESS_TOKEN=eyJhbGciOi...
+
+# or OAuth client credentials
+SIGNNOW_CLIENT_ID=...
+SIGNNOW_CLIENT_SECRET=...
 ```
+
+`SIGNNOW_TOKEN` (the name used by earlier releases of this package) is still accepted and is forwarded to the server as `SIGNNOW_ACCESS_TOKEN`.
+
+Requires `signnow-mcp-server` 3.1 or newer (installed automatically).
 
 ---
 
