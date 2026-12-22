@@ -259,6 +259,16 @@ class StreamingAgentChatResponse:
                 _set_message_content(chat.message, final_text.strip())  # final message
                 self.response = final_text.strip()
                 await memory.aput(chat.message)
+        except asyncio.CancelledError:
+            self.is_done = True
+
+            # These act as is_done events for any consumers waiting
+            self.is_function_false_event.set()
+            self.new_item_event.set()
+
+            # Wake any queue reader without emitting a text delta
+            self.aput_in_queue(None)
+            raise
         except Exception as e:
             dispatcher.event(StreamChatErrorEvent(exception=e))
             self.exception = e
