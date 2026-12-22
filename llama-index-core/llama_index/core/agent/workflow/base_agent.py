@@ -642,7 +642,8 @@ class BaseWorkflowAgent(
             )
         )
 
-        tools = await self.get_tools(ev.tool_name)
+        user_msg_str = await ctx.store.get("user_msg_str")
+        tools = await self.get_tools(user_msg_str or "")
         tools_by_name = {tool.metadata.name: tool for tool in tools}
         if ev.tool_name not in tools_by_name:
             tool = None
