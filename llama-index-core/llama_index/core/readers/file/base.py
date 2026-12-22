@@ -508,7 +508,7 @@ class SimpleDirectoryReader(BaseReader, ResourcesReaderMixin, FileSystemReaderMi
 
         _Path = Path if is_default_fs(fs) else PurePosixPath
 
-        return SimpleDirectoryReader.load_file(
+        documents = SimpleDirectoryReader.load_file(
             input_file=_Path(resource_id),
             file_metadata=file_metadata,
             file_extractor=file_extractor,
@@ -519,6 +519,7 @@ class SimpleDirectoryReader(BaseReader, ResourcesReaderMixin, FileSystemReaderMi
             fs=fs,
             **kwargs,
         )
+        return self._exclude_metadata(documents)
 
     async def aload_resource(
         self, resource_id: str, *args: Any, **kwargs: Any
@@ -532,7 +533,7 @@ class SimpleDirectoryReader(BaseReader, ResourcesReaderMixin, FileSystemReaderMi
         fs = kwargs.get("fs", self.fs)
         _Path = Path if is_default_fs(fs) else PurePosixPath
 
-        return await SimpleDirectoryReader.aload_file(
+        documents = await SimpleDirectoryReader.aload_file(
             input_file=_Path(resource_id),
             file_metadata=file_metadata,
             file_extractor=file_extractor,
@@ -543,6 +544,7 @@ class SimpleDirectoryReader(BaseReader, ResourcesReaderMixin, FileSystemReaderMi
             fs=fs,
             **kwargs,
         )
+        return self._exclude_metadata(documents)
 
     def read_file_content(self, input_file: Path, **kwargs: Any) -> bytes:
         """Read file content."""

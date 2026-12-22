@@ -4,6 +4,8 @@ from unittest import mock
 import pytest
 from fsspec.implementations.local import LocalFileSystem
 from llama_index.core import Document
+from llama_index.core.readers.base import BaseReader
+from llama_index.core.schema import MetadataMode
 from llama_index.core.readers.file.base import (
     SimpleDirectoryReader,
     _DefaultFileMetadataFunc,
@@ -122,12 +124,109 @@ def test_SimpleDirectoryReader_load_resource(data_path):
     assert isinstance(res[0], Document)
 
 
+@pytest.mark.parametrize("multiple", [False, True])
+def test_SimpleDirectoryReader_load_resource_excludes_metadata(tmp_path, multiple):
+    path = tmp_path / "note.xyz"
+    path.write_text("Read this note.")
+    reader = SimpleDirectoryReader(input_files=[str(path)], filename_as_id=True)
+    documents = (
+        reader.load_resources([str(path)])
+        if multiple
+        else reader.load_resource(str(path))
+    )
+    assert len(documents) == 1
+    document = documents[0]
+    assert document.id_ == str(path)
+    assert document.metadata["file_name"] == "note.xyz"
+    for mode in (MetadataMode.LLM, MetadataMode.EMBED):
+        assert document.get_content(metadata_mode=mode) == (
+            f"file_path: {path}\n\nRead this note."
+        )
+
+
 @pytest.mark.asyncio
 async def test_SimpleDirectoryReader_aload_resource(data_path):
     r = SimpleDirectoryReader(input_dir=data_path)
     res = await r.aload_resource(str(data_path / "file_0.md"))
     assert len(res) == 1
     assert isinstance(res[0], Document)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multiple", [False, True])
+async def test_SimpleDirectoryReader_aload_resource_excludes_metadata(
+    tmp_path, multiple
+):
+    path = tmp_path / "note.xyz"
+    path.write_text("Read this note.")
+    reader = SimpleDirectoryReader(input_files=[str(path)], filename_as_id=True)
+    documents = (
+        (await reader.aload_resources([str(path)]))[str(path)]
+        if multiple
+        else await reader.aload_resource(str(path))
+    )
+    assert len(documents) == 1
+    document = documents[0]
+    assert document.id_ == str(path)
+    assert document.metadata["file_name"] == "note.xyz"
+    for mode in (MetadataMode.LLM, MetadataMode.EMBED):
+        assert document.get_content(metadata_mode=mode) == (
+            f"file_path: {path}\n\nRead this note."
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("multiple", [False, True])
+async def test_SimpleDirectoryReader_resource_preserves_extractor_metadata(
+    tmp_path, asynchronous, multiple
+):
+    class MetadataReader(BaseReader):
+        def load_data(self, file, extra_info=None):
+            return [
+                Document(
+                    text=text,
+                    metadata=extra_info,
+                    excluded_embed_metadata_keys=["topic"],
+                    excluded_llm_metadata_keys=["topic"],
+                )
+                for text in file.read_text().splitlines()
+            ]
+
+    path = tmp_path / "note.custom"
+    path.write_text("First.\nSecond.")
+    metadata = {"file_path": str(path), "file_name": path.name, "topic": "notes"}
+    reader = SimpleDirectoryReader(
+        input_files=[str(path)],
+        file_extractor={".custom": MetadataReader()},
+        file_metadata=lambda _: metadata.copy(),
+        filename_as_id=True,
+    )
+    if asynchronous:
+        documents = (
+            (await reader.aload_resources([str(path)]))[str(path)]
+            if multiple
+            else await reader.aload_resource(str(path))
+        )
+    else:
+        documents = (
+            reader.load_resources([str(path)])
+            if multiple
+            else reader.load_resource(str(path))
+        )
+    assert [document.id_ for document in documents] == [
+        f"{path}_part_0",
+        f"{path}_part_1",
+    ]
+    for document, text in zip(documents, ["First.", "Second."]):
+        assert document.text == text
+        assert document.metadata == metadata
+        assert document.excluded_llm_metadata_keys.count("topic") == 1
+        assert document.excluded_embed_metadata_keys.count("topic") == 1
+        for mode in (MetadataMode.LLM, MetadataMode.EMBED):
+            assert document.get_content(metadata_mode=mode) == (
+                f"file_path: {path}\n\n{text}"
+            )
 
 
 def test_SimpleDirectoryReader_read_file_content(data_path):
