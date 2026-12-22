@@ -352,9 +352,11 @@ class SelectorPromptTemplate(BasePromptTemplate):  # type: ignore[no-redef]
                 (condition, prompt.partial_format(**kwargs))
                 for condition, prompt in self.conditionals
             ]
-        return SelectorPromptTemplate(
+        prompt = SelectorPromptTemplate(
             default_template=default_template, conditionals=conditionals
         )
+        prompt.output_parser = self.output_parser
+        return prompt
 
     def format(self, llm: Optional[BaseLLM] = None, **kwargs: Any) -> str:
         """Format the prompt into a string."""
