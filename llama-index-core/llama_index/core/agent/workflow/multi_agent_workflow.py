@@ -652,7 +652,8 @@ class AgentWorkflow(Workflow, PromptMixin, metaclass=AgentWorkflowMeta):
         )
 
         current_agent_name = await ctx.store.get("current_agent_name")
-        tools = await self.get_tools(current_agent_name, ev.tool_name)
+        user_msg_str = await ctx.store.get("user_msg_str")
+        tools = await self.get_tools(current_agent_name, user_msg_str or "")
         tools_by_name = {tool.metadata.name: tool for tool in tools}
         if ev.tool_name not in tools_by_name:
             tool = None

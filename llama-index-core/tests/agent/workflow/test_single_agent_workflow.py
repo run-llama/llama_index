@@ -10,6 +10,7 @@ from llama_index.core.base.llms.types import (
 from llama_index.core.llms.mock import MockFunctionCallingLLM
 from llama_index.core.llms.llm import ToolSelection
 from llama_index.core.memory import ChatMemoryBuffer
+from llama_index.core.objects import ObjectRetriever
 from llama_index.core.tools import FunctionTool
 from llama_index.core.workflow.errors import WorkflowRuntimeError
 
@@ -560,3 +561,69 @@ async def test_run_id_default(function_agent: FunctionAgent) -> None:
     assert handler.run_id is not None
     assert isinstance(handler.run_id, str)
     handler.cancel()
+
+
+class _QuerySensitiveToolRetriever(ObjectRetriever):
+    """Return tools for the user query, but not for a bare tool name."""
+
+    def __init__(self, tools: List[FunctionTool], user_msg: str) -> None:
+        self.tools = tools
+        self.user_msg = user_msg
+        self.queries: List[str] = []
+
+    async def aretrieve(self, query: str) -> List[FunctionTool]:
+        self.queries.append(query)
+        if query == self.user_msg:
+            return self.tools
+        return []
+
+
+@pytest.mark.asyncio
+async def test_function_agent_tool_retriever_uses_user_message_when_calling_tool() -> (
+    None
+):
+    """A retrieved tool must still be callable after the model selects it."""
+    call_count = 0
+
+    def add(a: int, b: int) -> int:
+        nonlocal call_count
+        call_count += 1
+        return a + b
+
+    user_msg = "please add 1 and 2"
+    add_tool = FunctionTool.from_defaults(add)
+    tool_retriever = _QuerySensitiveToolRetriever([add_tool], user_msg)
+
+    responses = [
+        ChatMessage(
+            role=MessageRole.ASSISTANT,
+            content="calling add",
+            additional_kwargs={
+                "tool_calls": [
+                    ToolSelection(
+                        tool_id="add-call",
+                        tool_name="add",
+                        tool_kwargs={"a": 1, "b": 2},
+                    )
+                ]
+            },
+        ),
+        ChatMessage(role=MessageRole.ASSISTANT, content="3"),
+    ]
+    agent = FunctionAgent(
+        name="adder",
+        description="Adds numbers",
+        tool_retriever=tool_retriever,
+        llm=MockFunctionCallingLLM(
+            response_generator=_response_generator_from_list(responses)
+        ),
+        streaming=False,
+    )
+
+    result = await agent.run(user_msg=user_msg)
+
+    assert call_count == 1
+    assert result.tool_calls[0].tool_output.is_error is False
+    assert result.tool_calls[0].tool_output.raw_output == 3
+    assert "add" not in tool_retriever.queries
+    assert user_msg in tool_retriever.queries
