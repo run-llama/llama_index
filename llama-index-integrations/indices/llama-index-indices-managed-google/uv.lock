@@ -2184,7 +2184,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-indices-managed-google"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 dependencies = [
     { name = "llama-index-core" },
@@ -2217,8 +2217,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
-    { name = "llama-index-response-synthesizers-google", specifier = ">=0.4.0,<0.5" },
-    { name = "llama-index-vector-stores-google", specifier = ">=0.4.0,<0.5" },
+    { name = "llama-index-response-synthesizers-google", specifier = ">=0.4.0,<0.7" },
+    { name = "llama-index-vector-stores-google", specifier = ">=0.4.0,<0.8" },
 ]
 
 [package.metadata.requires-dev]
@@ -2259,15 +2259,15 @@ wheels = [
 
 [[package]]
 name = "llama-index-response-synthesizers-google"
-version = "0.4.1"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "llama-index-core" },
     { name = "llama-index-vector-stores-google" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/56/9f/3c5d0d082c3a95952f158da152d6a27e94ebb6b5ebcdf4ec796ccf9f32e1/llama_index_response_synthesizers_google-0.4.1.tar.gz", hash = "sha256:1db980bd1975fcd9e55aed02aeb49dd8f72f1fdae30b17c60faab9dee367ceb3", size = 5453, upload-time = "2025-09-08T20:28:00.43Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/35/0d/fa6c8c345d33761ce65c0a25e681398a8292d47e18a12b2016283660d955/llama_index_response_synthesizers_google-0.6.0.tar.gz", hash = "sha256:0caaf258e54bbbce8ba1097544c1fc9369b776872acacdc7e80dc1b6ad47fbc3", size = 5449, upload-time = "2026-08-31T16:06:10.36Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e3/df/74ece33338712b6b5db4330ff1ecde5714751fa08f0b77a7db39727a989a/llama_index_response_synthesizers_google-0.4.1-py3-none-any.whl", hash = "sha256:adfa4618bfdf68a07630cc4c8920f30dadba04025041d94cdc07f56342e11b94", size = 5210, upload-time = "2025-09-08T20:27:59.637Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/04/b66640e06a79af5537ca17209f97c9b010896276b2291b8085c75f902ef8/llama_index_response_synthesizers_google-0.6.0-py3-none-any.whl", hash = "sha256:4b51ff7cef98616393af5b2b97ad29189265b5f7ebace8893b15721ca77ca32c", size = 5208, upload-time = "2026-08-31T16:06:09.631Z" },
 ]
 
 [[package]]
