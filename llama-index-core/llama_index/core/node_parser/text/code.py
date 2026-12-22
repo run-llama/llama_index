@@ -302,8 +302,11 @@ class CodeSplitter(TextSplitter):
                 not tree.root_node.children
                 or tree.root_node.children[0].type != "ERROR"
             ):
+                # Drop only leading/trailing newlines. str.strip() also removes
+                # indentation, which shifts the first line of an indented chunk
+                # relative to the lines below it.
                 chunks = [
-                    chunk.strip()
+                    chunk.strip("\r\n")
                     for chunk in self._chunk_node(tree.root_node, text_bytes)
                 ]
                 event.on_end(
