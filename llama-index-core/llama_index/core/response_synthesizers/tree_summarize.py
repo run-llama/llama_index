@@ -81,11 +81,21 @@ class TreeSummarize(BaseSynthesizer):
         **response_kwargs: Any,
     ) -> RESPONSE_TEXT_TYPE:
         """Get tree summarize response."""
+        if not text_chunks:
+            if self._streaming:
+                return self._empty_response_agenerator()
+            return self._empty_response
+
         summary_template = self._summary_template.partial_format(query_str=query_str)
         # repack text_chunks so that each chunk fills the context window
         text_chunks = self._prompt_helper.repack(
             summary_template, text_chunks=text_chunks, llm=self._llm
         )
+
+        if not text_chunks:
+            if self._streaming:
+                return self._empty_response_agenerator()
+            return self._empty_response
 
         if self._verbose:
             print(f"{len(text_chunks)} text chunks after repacking")
@@ -159,11 +169,21 @@ class TreeSummarize(BaseSynthesizer):
         **response_kwargs: Any,
     ) -> RESPONSE_TEXT_TYPE:
         """Get tree summarize response."""
+        if not text_chunks:
+            if self._streaming:
+                return self._empty_response_generator()
+            return self._empty_response
+
         summary_template = self._summary_template.partial_format(query_str=query_str)
         # repack text_chunks so that each chunk fills the context window
         text_chunks = self._prompt_helper.repack(
             summary_template, text_chunks=text_chunks, llm=self._llm
         )
+
+        if not text_chunks:
+            if self._streaming:
+                return self._empty_response_generator()
+            return self._empty_response
 
         if self._verbose:
             print(f"{len(text_chunks)} text chunks after repacking")
@@ -267,9 +287,19 @@ class TreeSummarize(BaseSynthesizer):
         summary_template = self._chat_summary_template.partial_format(
             query_str=query_str
         )
+        if not message_chunks:
+            if self._streaming:
+                return self._empty_response_agenerator()
+            return self._empty_response
+
         message_chunks = self._chat_prompt_helper.repack(
             summary_template, messages=list(message_chunks), llm=self._llm
         )
+
+        if not message_chunks:
+            if self._streaming:
+                return self._empty_response_agenerator()
+            return self._empty_response
 
         if self._verbose:
             print(f"{len(message_chunks)} message chunks after repacking")
@@ -337,9 +367,19 @@ class TreeSummarize(BaseSynthesizer):
         summary_template = self._chat_summary_template.partial_format(
             query_str=query_str
         )
+        if not message_chunks:
+            if self._streaming:
+                return self._empty_response_generator()
+            return self._empty_response
+
         message_chunks = self._chat_prompt_helper.repack(
             summary_template, messages=list(message_chunks), llm=self._llm
         )
+
+        if not message_chunks:
+            if self._streaming:
+                return self._empty_response_generator()
+            return self._empty_response
 
         if self._verbose:
             print(f"{len(message_chunks)} message chunks after repacking")

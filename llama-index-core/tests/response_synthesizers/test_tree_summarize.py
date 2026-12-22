@@ -922,3 +922,57 @@ class TestTreeSummarize:
         assert response1.response == mock_summary_bar
         assert isinstance(response2, PydanticResponse)
         assert response2.response == mock_summary_bar
+
+    def test_get_response_empty_chunks_returns_empty_response(self) -> None:
+        llm = MockLLMWithChatMemoryOfLastCall(max_tokens=1)
+        synthesizer = TreeSummarize(llm=llm)
+        assert (
+            synthesizer.get_response(query_str="test", text_chunks=[])
+            == "Empty Response"
+        )
+
+    def test_get_response_empty_chunks_streaming(self) -> None:
+        llm = MockLLMWithChatMemoryOfLastCall(max_tokens=1)
+        synthesizer = TreeSummarize(llm=llm, streaming=True)
+        assert list(synthesizer.get_response(query_str="test", text_chunks=[])) == [
+            "Empty Response"
+        ]
+
+    @pytest.mark.asyncio
+    async def test_aget_response_empty_chunks_returns_empty_response(self) -> None:
+        llm = MockLLMWithChatMemoryOfLastCall(max_tokens=1)
+        synthesizer = TreeSummarize(llm=llm)
+        assert (
+            await synthesizer.aget_response(query_str="test", text_chunks=[])
+            == "Empty Response"
+        )
+
+    @pytest.mark.asyncio
+    async def test_aget_response_empty_chunks_streaming(self) -> None:
+        llm = MockLLMWithChatMemoryOfLastCall(max_tokens=1)
+        synthesizer = TreeSummarize(llm=llm, streaming=True)
+        gen = await synthesizer.aget_response(query_str="test", text_chunks=[])
+        assert [chunk async for chunk in gen] == ["Empty Response"]
+
+    def test_get_response_from_messages_empty_chunks_returns_empty_response(
+        self,
+    ) -> None:
+        llm = MockLLMWithChatMemoryOfLastCall(max_tokens=1, is_chat_model=True)
+        synthesizer = TreeSummarize(llm=llm, multimodal=True)
+        assert (
+            synthesizer.get_response_from_messages(query_str="test", message_chunks=[])
+            == "Empty Response"
+        )
+
+    @pytest.mark.asyncio
+    async def test_aget_response_from_messages_empty_chunks_returns_empty_response(
+        self,
+    ) -> None:
+        llm = MockLLMWithChatMemoryOfLastCall(max_tokens=1, is_chat_model=True)
+        synthesizer = TreeSummarize(llm=llm, multimodal=True)
+        assert (
+            await synthesizer.aget_response_from_messages(
+                query_str="test", message_chunks=[]
+            )
+            == "Empty Response"
+        )
