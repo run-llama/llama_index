@@ -169,6 +169,21 @@ def test_schema_prefix_skips_table_functions(sql_database: SQLDatabase) -> None:
     assert "JOIN unnest (ARRAY" in result
 
 
+def test_schema_prefix_skips_lateral(sql_database: SQLDatabase) -> None:
+    sql_database._schema = "myschema"
+    cmd = (
+        "SELECT * FROM users u "
+        "CROSS JOIN LATERAL generate_series(1, u.id) AS g(n) "
+        "LEFT JOIN LATERAL (SELECT * FROM orders o WHERE o.user_id = u.id) AS x ON true"
+    )
+    result = sql_database._add_schema_prefix(cmd)
+    assert "FROM myschema.users" in result
+    assert "FROM myschema.orders" in result
+    assert "JOIN LATERAL generate_series" in result
+    assert "JOIN LATERAL (SELECT" in result
+    assert "myschema.LATERAL" not in result
+
+
 def test_schema_prefix_skips_already_qualified(sql_database: SQLDatabase) -> None:
     sql_database._schema = "myschema"
     result = sql_database._add_schema_prefix("SELECT * FROM other_schema.users")
