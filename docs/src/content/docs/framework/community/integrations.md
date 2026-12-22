@@ -44,6 +44,10 @@ for full tracing integrations.
 - [Vector Stores](/python/framework/community/integrations/vector_stores)
 - [Managed Indices](/python/framework/community/integrations/managed_indices)
 
+## Memory
+
+- [ClickHouse Loom](https://loom.clickhouse.com/docs/features/integrations/frameworks#llamaindex): `LoomMemoryBlock`, a long-term memory block for `Memory`, and `LoomRetriever`, a retriever over the documents in a self-hosted Loom server (`pip install 'clickhouse-loom[llamaindex]'`)
+
 ## Application Frameworks
 
 - [Streamlit](https://blog.streamlit.io/build-a-chatbot-with-custom-data-sources-powered-by-llamaindex/)
