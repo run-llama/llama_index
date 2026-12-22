@@ -2,9 +2,10 @@
 
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Dict, cast
+from typing import Dict, List, cast
 
 import pytest
+from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.postprocessor.node import (
     KeywordNodePostprocessor,
     PrevNextNodePostprocessor,
@@ -196,6 +197,61 @@ def test_fixed_recency_postprocessor() -> None:
         result_nodes[0].node.get_content(metadata_mode=MetadataMode.ALL)
         == "date: 2020-01-04\n\nThis is a test v2."
     )
+
+
+def test_recency_postprocessors_rank_null_dates_last() -> None:
+    nodes = [
+        NodeWithScore(node=TextNode(id_="older", metadata={"date": "2020-01-01"})),
+        NodeWithScore(node=TextNode(id_="undated", metadata={"date": None})),
+        NodeWithScore(node=TextNode(id_="newer", metadata={"date": "2020-01-02"})),
+    ]
+
+    fixed = FixedRecencyPostprocessor(top_k=1)
+    latest = fixed.postprocess_nodes(nodes, query_str="latest")
+    assert [node.node_id for node in latest] == ["newer"]
+
+    embedding = EmbeddingRecencyPostprocessor(embed_model=MockEmbedding(embed_dim=1))
+    ranked = embedding.postprocess_nodes(nodes, query_str="latest")
+    assert [node.node_id for node in ranked] == ["newer", "older", "undated"]
+
+
+@pytest.mark.parametrize(
+    ("older_text", "expected_ids"),
+    [
+        ("apple", ["newer", "older", "undated"]),
+        ("banana", ["newer", "undated"]),
+    ],
+)
+def test_embedding_recency_deduplicates_after_sorting(
+    older_text: str, expected_ids: List[str]
+) -> None:
+    class FruitEmbedding(MockEmbedding):
+        def _get_text_embedding(self, text: str) -> List[float]:
+            return [float(text == fruit) for fruit in ("apple", "banana", "cherry")]
+
+        def _get_query_embedding(self, query: str) -> List[float]:
+            return self._get_text_embedding(query)
+
+    nodes = [
+        NodeWithScore(
+            node=TextNode(
+                id_=node_id,
+                text=text,
+                metadata={"date": date},
+                excluded_embed_metadata_keys=["date"],
+            )
+        )
+        for node_id, text, date in [
+            ("older", older_text, "2020-01-01"),
+            ("undated", "cherry", None),
+            ("newer", "banana", "2020-01-02"),
+        ]
+    ]
+    postprocessor = EmbeddingRecencyPostprocessor(
+        embed_model=FruitEmbedding(embed_dim=3), query_embedding_tmpl="{context_str}"
+    )
+    ranked = postprocessor.postprocess_nodes(nodes, query_str="latest")
+    assert [node.node_id for node in ranked] == expected_ids
 
 
 def test_embedding_recency_postprocessor() -> None:

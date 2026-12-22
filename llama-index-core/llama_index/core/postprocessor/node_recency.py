@@ -73,8 +73,11 @@ class FixedRecencyPostprocessor(BaseNodePostprocessor):
         node_dates = pd.to_datetime(
             [node.node.metadata[self.date_key] for node in nodes]
         )
-        sorted_node_idxs = np.flip(node_dates.argsort())
-        sorted_nodes = [nodes[idx] for idx in sorted_node_idxs]
+        # Put NaT first so it ends up last after reversing the date order.
+        _, ascending_idxs = node_dates.sort_values(
+            na_position="first", return_indexer=True
+        )
+        sorted_nodes = [nodes[idx] for idx in reversed(ascending_idxs)]
 
         return sorted_nodes[: self.top_k]
 
@@ -125,11 +128,16 @@ class EmbeddingRecencyPostprocessor(BaseNodePostprocessor):
         node_dates = pd.to_datetime(
             [node.node.metadata[self.date_key] for node in nodes]
         )
-        sorted_node_idxs = np.flip(node_dates.argsort())
-        sorted_nodes: List[NodeWithScore] = [nodes[idx] for idx in sorted_node_idxs]
+        # Put NaT first so it ends up last after reversing the date order.
+        _, ascending_idxs = node_dates.sort_values(
+            na_position="first", return_indexer=True
+        )
+        sorted_nodes = [nodes[idx] for idx in reversed(ascending_idxs)]
 
-        # get embeddings for each node
-        texts = [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes]
+        # Keep each embedding at the index used by the deduplication loop.
+        texts = [
+            node.get_content(metadata_mode=MetadataMode.EMBED) for node in sorted_nodes
+        ]
         text_embeddings = self.embed_model.get_text_embedding_batch(texts=texts)
 
         node_ids_to_skip: Set[str] = set()
