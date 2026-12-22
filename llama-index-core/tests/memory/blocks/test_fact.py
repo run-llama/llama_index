@@ -70,6 +70,23 @@ async def test_initialization():
     assert memory_block.fact_extraction_prompt_template.template == custom_prompt
 
 
+@pytest.mark.parametrize(
+    "template",
+    [
+        "Keep {max_facts} facts: {existing_facts}",
+        "Keep {{ max_facts }} facts: {{ existing_facts }}",
+    ],
+)
+def test_custom_condense_prompt_string(template: str) -> None:
+    block = FactExtractionMemoryBlock(
+        llm=MockLLM(), fact_condense_prompt_template=template
+    )
+    messages = block.fact_condense_prompt_template.format_messages(
+        max_facts=2, existing_facts="<fact>likes tea</fact>"
+    )
+    assert messages[0].content == "Keep 2 facts: <fact>likes tea</fact>"
+
+
 @pytest.mark.asyncio
 async def test_aget_empty_facts():
     """Test aget method when no facts are present."""
