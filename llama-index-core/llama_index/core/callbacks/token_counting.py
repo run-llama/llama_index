@@ -67,6 +67,10 @@ def get_tokens_from_response(
             prompt_tokens = usage[input_key]
             break
 
+    prompt_tokens += (usage.get("cache_read_input_tokens") or 0) + (
+        usage.get("cache_creation_input_tokens") or 0
+    )
+
     completion_tokens = 0
     for output_key in possible_output_keys:
         if output_key in usage:
