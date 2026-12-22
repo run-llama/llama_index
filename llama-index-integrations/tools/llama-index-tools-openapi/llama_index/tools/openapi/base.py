@@ -117,20 +117,47 @@ class OpenAPIToolSpec(BaseToolSpec):
         spec = dereference_openapi(spec)
         endpoints = []
         for path_template, operations in spec["paths"].items():
+            # A path item can also hold non-operation fields such as "parameters",
+            # "summary" or "description"; path-level parameters apply to every
+            # operation under the path unless the operation redefines them.
+            path_parameters = operations.get("parameters", [])
             for operation, operation_detail in operations.items():
+                if operation not in ["get", "post", "patch", "put", "delete"]:
+                    continue
                 operation_id = operation_detail.get("operationId")
                 if operation_id_filter is None or operation_id_filter(operation_id):
-                    if operation in ["get", "post", "patch", "put", "delete"]:
-                        # preserve order so the LLM "reads" the description first before all the
-                        # schema details
-                        details = OrderedDict()
-                        details["verb"] = operation.upper()
-                        details["path_template"] = path_template
-                        details.update(reduce_details(operation_detail))
-                        endpoints.append(details)
+                    if path_parameters:
+                        operation_detail = {
+                            **operation_detail,
+                            "parameters": _merge_parameters(
+                                path_parameters,
+                                operation_detail.get("parameters", []),
+                            ),
+                        }
+                    # preserve order so the LLM "reads" the description first before all the
+                    # schema details
+                    details = OrderedDict()
+                    details["verb"] = operation.upper()
+                    details["path_template"] = path_template
+                    details.update(reduce_details(operation_detail))
+                    endpoints.append(details)
 
         return {
-            "servers": spec["servers"],
+            "servers": spec.get("servers", []),
             "description": spec["info"].get("description"),
             "endpoints": endpoints,
         }
+
+
+def _merge_parameters(path_parameters: list, operation_parameters: list) -> list:
+    """Combine path-level and operation-level parameters (operation wins)."""
+    overridden = {
+        (parameter.get("name"), parameter.get("in"))
+        for parameter in operation_parameters
+    }
+    inherited = [
+        parameter
+        for parameter in path_parameters
+        if (parameter.get("name"), parameter.get("in")) not in overridden
+    ]
+    return inherited + list(operation_parameters)
