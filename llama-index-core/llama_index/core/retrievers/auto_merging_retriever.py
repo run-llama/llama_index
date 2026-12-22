@@ -78,6 +78,7 @@ class AutoMergingRetriever(BaseRetriever):
 
         # compute ratios and "merge" nodes
         # merging: delete some children nodes, add some parent nodes
+        existing_node_ids = {n.node.node_id for n in nodes}
         node_ids_to_delete = set()
         nodes_to_add: Dict[str, NodeWithScore] = {}
         for parent_node_id, parent_node in parent_nodes.items():
@@ -91,6 +92,9 @@ class AutoMergingRetriever(BaseRetriever):
                 node_ids_to_delete.update(
                     set({n.node.node_id for n in parent_cur_children})
                 )
+
+                if parent_node_id in existing_node_ids:
+                    continue
 
                 parent_node_text = truncate_text(
                     parent_node.get_content(metadata_mode=MetadataMode.NONE), 100
@@ -129,6 +133,7 @@ class AutoMergingRetriever(BaseRetriever):
     ) -> Tuple[List[NodeWithScore], bool]:
         """Fill in nodes."""
         new_nodes = []
+        existing_node_ids = {n.node.node_id for n in nodes}
         is_changed = False
         for idx, node in enumerate(nodes):
             new_nodes.append(node)
@@ -141,17 +146,25 @@ class AutoMergingRetriever(BaseRetriever):
                 cur_node.next_node is not None
                 and cur_node.next_node == nodes[idx + 1].node.prev_node
             ):
-                is_changed = True
-                next_node = self._storage_context.docstore.get_document(
-                    cur_node.next_node.node_id
-                )
+                gap_node_id = cur_node.next_node.node_id
+                if gap_node_id in existing_node_ids:
+                    continue
+                next_node = self._storage_context.docstore.get_document(gap_node_id)
                 next_node = cast(BaseNode, next_node)
+                if (
+                    next_node.parent_node is not None
+                    and next_node.parent_node.node_id in existing_node_ids
+                ):
+                    continue
+
+                is_changed = True
+                existing_node_ids.add(gap_node_id)
 
                 next_node_text = truncate_text(
                     next_node.get_content(metadata_mode=MetadataMode.NONE), 100
                 )
                 info_str = (
-                    f"> Filling in node. Node id: {cur_node.next_node.node_id}"
+                    f"> Filling in node. Node id: {gap_node_id}"
                     f"> Node text: {next_node_text}\n"
                 )
                 logger.info(info_str)
