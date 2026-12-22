@@ -101,9 +101,11 @@ For example:
 
 The full list of node postprocessors is documented in the [Node Postprocessor Reference](/python/framework/api_reference/postprocessor).
 
-To configure the desired node postprocessors:
+To configure the desired node postprocessors, first install the optional spaCy dependency with `pip install spacy` for the keyword filter:
 
 ```python
+from llama_index.core.postprocessor import KeywordNodePostprocessor
+
 node_postprocessors = [
     KeywordNodePostprocessor(
         required_keywords=["Combinator"], exclude_keywords=["Italy"]

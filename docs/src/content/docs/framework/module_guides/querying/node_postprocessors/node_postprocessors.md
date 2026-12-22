@@ -28,7 +28,7 @@ postprocessor.postprocess_nodes(nodes)
 
 ## KeywordNodePostprocessor
 
-Used to ensure certain keywords are either excluded or included.
+Used to ensure certain keywords are either excluded or included. Install the optional spaCy dependency with `pip install spacy` before using this postprocessor.
 
 ```python
 from llama_index.core.postprocessor import KeywordNodePostprocessor
