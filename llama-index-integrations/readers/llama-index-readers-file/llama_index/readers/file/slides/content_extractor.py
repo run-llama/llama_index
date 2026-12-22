@@ -460,7 +460,7 @@ class SlideContentExtractor:
                 for series in plot.series:
                     name = str(series.name) if series.name else ""
                     try:
-                        values = [float(v) for v in series.values]
+                        values = list(series.values)
                     except Exception:
                         values = []
                         chart_data["extraction_limitations"].append(
@@ -517,27 +517,30 @@ class SlideContentExtractor:
                 name = series.get("name", "")
                 values = series.get("values", [])
                 if name and values:
+                    formatted_values = [
+                        str(v) if v is not None else "N/A" for v in values
+                    ]
                     # Pair categories with values if available
                     if categories and len(categories) >= len(values):
                         pairs = ", ".join(
-                            f"{cat}={val}" for cat, val in zip(categories, values)
+                            f"{cat}={val}"
+                            for cat, val in zip(categories, formatted_values)
                         )
                         description_parts.append(f"Series '{name}': {pairs}")
                     else:
                         # Fallback to just values if no categories or mismatch
-                        value_preview = ", ".join([str(v) for v in values])
+                        value_preview = ", ".join(formatted_values)
                         description_parts.append(f"Series '{name}': {value_preview}")
 
                     # Add summary stats
-                    try:
-                        min_val = min(values)
-                        max_val = max(values)
-                        avg_val = sum(values) / len(values)
+                    observed = [v for v in values if v is not None]
+                    if observed:
+                        min_val = min(observed)
+                        max_val = max(observed)
+                        avg_val = sum(observed) / len(observed)
                         description_parts.append(
                             f"Series '{name}' Range: {min_val:.2f} to {max_val:.2f}, Average: {avg_val:.2f}"
                         )
-                    except (ValueError, ZeroDivisionError):
-                        pass
 
         # Extraction limitations
         limitations = chart_data.get("extraction_limitations", [])
