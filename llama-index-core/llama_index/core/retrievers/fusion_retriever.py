@@ -30,6 +30,17 @@ class FUSION_MODES(str, Enum):
     SIMPLE = "simple"  # simple re-ordering of results based on original scores
 
 
+def _split_queries(text: str) -> List[str]:
+    """Strip common text fence labels while preserving unrecognized first queries."""
+    text = text.strip()
+    opening, _, body = text.partition("\n")
+    if opening.startswith("```") and body.rsplit("\n", 1)[-1].strip() == "```":
+        tag = opening[3:].strip().lower()
+        if tag in {"", "text", "plaintext", "markdown", "txt"}:
+            text = body
+    return [line.strip() for line in text.strip("`").split("\n") if line.strip()]
+
+
 class QueryFusionRetriever(BaseRetriever):
     def __init__(
         self,
@@ -86,8 +97,7 @@ class QueryFusionRetriever(BaseRetriever):
             query=original_query,
         )
         response = await self._llm.acomplete(prompt_str)
-        queries = response.text.strip("`").split("\n")
-        queries = [q.strip() for q in queries if q.strip()]
+        queries = _split_queries(response.text)
         if self._verbose:
             queries_str = "\n".join(queries)
             print(f"Generated queries:\n{queries_str}")
@@ -100,9 +110,7 @@ class QueryFusionRetriever(BaseRetriever):
         )
         response = self._llm.complete(prompt_str)
 
-        # Strip code block and assume LLM properly put each query on a newline
-        queries = response.text.strip("`").split("\n")
-        queries = [q.strip() for q in queries if q.strip()]
+        queries = _split_queries(response.text)
         if self._verbose:
             queries_str = "\n".join(queries)
             print(f"Generated queries:\n{queries_str}")
