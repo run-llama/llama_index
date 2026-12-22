@@ -1,4 +1,4 @@
-from banks import Prompt
+from banks import Prompt, env
 from banks.types import ContentBlockType as BanksContentBlockType
 from copy import deepcopy
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -50,7 +50,15 @@ class RichPromptTemplate(BasePromptTemplate):  # type: ignore[no-redef]
 
     @property
     def is_chat_template(self) -> bool:
-        return "endchat" in self.template_str
+        at_block_start = False
+        for _, token_type, value in env.lex(self.template_str):
+            if token_type == "block_begin":
+                at_block_start = True
+            elif token_type != "whitespace":
+                if at_block_start and token_type == "name" and value == "chat":
+                    return True
+                at_block_start = False
+        return False
 
     def partial_format(self, **kwargs: Any) -> "RichPromptTemplate":
         prompt = deepcopy(self)
