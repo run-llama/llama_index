@@ -95,24 +95,28 @@ When managing your index directly, you will want to deal with data sources that 
 
 LlamaIndex supports [dozens of vector stores](/python/framework/module_guides/storing/vector_stores). You can specify which one to use by passing in a `StorageContext`, on which in turn you specify the `vector_store` argument, as in this example using Pinecone:
 
+Install `llama-index-vector-stores-pinecone` and set `PINECONE_API_KEY` before running this example. If you use the default OpenAI embeddings, set `OPENAI_API_KEY` as well. The serverless index uses AWS `us-east-1` and 1536 dimensions. Choose a region available to your project and a dimension that matches your embedding model.
+
 ```python
-import pinecone
 from llama_index.core import (
     VectorStoreIndex,
     SimpleDirectoryReader,
     StorageContext,
 )
 from llama_index.vector_stores.pinecone import PineconeVectorStore
+from pinecone import Pinecone, ServerlessSpec
 
-# init pinecone
-pinecone.init(api_key="<api_key>", environment="<environment>")
-pinecone.create_index(
-    "quickstart", dimension=1536, metric="euclidean", pod_type="p1"
+pc = Pinecone()
+pc.create_index(
+    name="quickstart",
+    dimension=1536,
+    metric="euclidean",
+    spec=ServerlessSpec(cloud="aws", region="us-east-1"),
 )
 
 # construct vector store and customize storage context
 storage_context = StorageContext.from_defaults(
-    vector_store=PineconeVectorStore(pinecone.Index("quickstart"))
+    vector_store=PineconeVectorStore(pinecone_index=pc.Index("quickstart"))
 )
 
 # Load documents and build index
