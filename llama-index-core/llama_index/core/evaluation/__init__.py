@@ -37,6 +37,14 @@ from llama_index.core.evaluation.retrieval.metrics import (
     RetrievalMetricResult,
     resolve_metrics,
 )
+from llama_index.core.evaluation.retrieval.runner import (
+    RetrievalEvalOutcome,
+    RetrievalEvalRecord,
+    RetrievalEvalReport,
+    RetrievalEvalRunner,
+    RetrievalFailureLabel,
+    RetrievalMetricAggregate,
+)
 from llama_index.core.evaluation.semantic_similarity import (
     SemanticSimilarityEvaluator,
 )
@@ -64,6 +72,12 @@ __all__ = [
     "RetrievalEvalResult",
     "RetrieverEvaluator",
     "MultiModalRetrieverEvaluator",
+    "RetrievalEvalRecord",
+    "RetrievalEvalRunner",
+    "RetrievalEvalReport",
+    "RetrievalEvalOutcome",
+    "RetrievalFailureLabel",
+    "RetrievalMetricAggregate",
     "RetrievalMetricResult",
     "resolve_metrics",
     "HitRate",
