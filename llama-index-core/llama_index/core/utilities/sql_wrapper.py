@@ -80,9 +80,13 @@ def _tokenize_sql(
             end = command.find("*/", i + 2)
             i = n if end == -1 else end + 2
         elif char == "'":
+            # PostgreSQL E'...' strings always use backslash escapes
+            escapes = backslash_escapes or (
+                bool(tokens) and tokens[-1][1] in ("E", "e") and tokens[-1][2] == i - 1
+            )
             j = i + 1
             while j < n:
-                if backslash_escapes and command[j] == "\\":
+                if escapes and command[j] == "\\":
                     j += 2
                 elif command[j] == "'":
                     if not command.startswith("''", j):
@@ -207,6 +211,11 @@ def _add_schema_prefix_to_sql(
             if function_parens:
                 function_parens.pop()
             from_depths = [d for d in from_depths if d <= len(function_parens)]
+            expect_table = False
+            continue
+
+        if kind == "punct" and token == ";":
+            from_depths = []
             expect_table = False
             continue
 

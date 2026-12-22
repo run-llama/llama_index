@@ -263,6 +263,16 @@ def test_schema_prefix_case_insensitive(sql_database: SQLDatabase) -> None:
             "SELECT * FROM (SELECT id FROM a, b) t, c WHERE x IN (1, 2)",
             "SELECT * FROM (SELECT id FROM s.a, s.b) t, s.c WHERE x IN (1, 2)",
         ),
+        # a new statement ends the FROM list
+        (
+            "SELECT * FROM a; UPDATE b SET x = 1, y = 2",
+            "SELECT * FROM s.a; UPDATE b SET x = 1, y = 2",
+        ),
+        # PostgreSQL E'' strings use backslash escapes
+        (
+            r"SELECT E'it\'s FROM users' FROM users",
+            r"SELECT E'it\'s FROM users' FROM s.users",
+        ),
         # commas after the FROM list are left alone
         (
             "SELECT a, b FROM users GROUP BY a, b ORDER BY a, b",
