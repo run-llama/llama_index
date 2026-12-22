@@ -290,6 +290,30 @@ async def test_truncation_of_content_blocks(memory_with_blocks):
 
 
 @pytest.mark.asyncio
+async def test_truncation_skips_empty_memory_blocks() -> None:
+    class EmptyTextMemoryBlock(TextMemoryBlock):
+        async def _aget(
+            self, messages: Optional[List[ChatMessage]] = None, **kwargs: Any
+        ) -> str:
+            return ""
+
+        async def atruncate(self, content: str, tokens_to_truncate: int) -> str:
+            raise AssertionError("An empty block has no content to truncate")
+
+    memory = Memory(
+        token_limit=1,
+        tokenizer_fn=str.split,
+        memory_blocks=[
+            EmptyTextMemoryBlock(name="empty", priority=1),
+            ContentBlocksMemoryBlock(name="content", priority=1),
+        ],
+    )
+
+    # Even after partial truncation, the remaining text exceeds the budget.
+    assert await memory.aget() == []
+
+
+@pytest.mark.asyncio
 async def test_memory_with_all_block_types(memory_with_blocks):
     """Test getting all memory block types together."""
     # Set up block content
