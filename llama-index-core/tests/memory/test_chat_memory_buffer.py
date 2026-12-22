@@ -224,3 +224,37 @@ def test_pickle() -> None:
     memory = ChatMemoryBuffer.from_defaults()
     bytes_ = pickle.dumps(memory)
     assert isinstance(pickle.loads(bytes_), ChatMemoryBuffer)
+
+
+def _whitespace_tokenizer(text: str) -> list[str]:
+    return text.split()
+
+
+def test_token_count_treats_none_content_as_empty() -> None:
+    memory = ChatMemoryBuffer.from_defaults(tokenizer_fn=_whitespace_tokenizer)
+    none_message = ChatMessage(role=MessageRole.ASSISTANT, content=None)
+    empty_message = ChatMessage(role=MessageRole.ASSISTANT, content="")
+    literal_none = ChatMessage(role=MessageRole.ASSISTANT, content="None")
+
+    assert none_message.content is None
+    assert memory._token_count_for_messages([none_message]) == 0
+    assert memory._token_count_for_messages(
+        [none_message]
+    ) == memory._token_count_for_messages([empty_message])
+    assert memory._token_count_for_messages([literal_none]) == 1
+
+
+def test_get_does_not_count_none_content_as_token() -> None:
+    history = [
+        ChatMessage(role=MessageRole.USER, content="hello there"),
+        ChatMessage(role=MessageRole.ASSISTANT, content=None),
+        ChatMessage(role=MessageRole.USER, content="again"),
+    ]
+    memory = ChatMemoryBuffer.from_defaults(
+        chat_history=history,
+        token_limit=3,
+        tokenizer_fn=_whitespace_tokenizer,
+    )
+
+    kept = memory.get()
+    assert [message.content for message in kept] == ["hello there", None, "again"]

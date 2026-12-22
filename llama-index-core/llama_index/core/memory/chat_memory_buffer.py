@@ -164,5 +164,5 @@ class ChatMemoryBuffer(BaseChatStoreMemory):
         if len(messages) <= 0:
             return 0
 
-        msg_str = " ".join(str(m.content) for m in messages)
+        msg_str = " ".join(m.content or "" for m in messages)
         return len(self.tokenizer_fn(msg_str))
