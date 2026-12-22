@@ -1,4 +1,5 @@
 import pytest
+from pydantic_core import PydanticSerializationError
 
 from llama_index.core.base.llms.types import (
     ChatMessage,
@@ -151,6 +152,32 @@ async def test_aset(memory):
     assert len(messages) == 2
     assert messages[0].content == "Message 1"
     assert messages[1].content == "Response 1"
+
+
+@pytest.mark.asyncio
+async def test_aset_preserves_history_when_replacement_fails(memory):
+    history = [
+        ChatMessage(role="user", content="Original question"),
+        ChatMessage(role="assistant", content="Original answer"),
+    ]
+    await memory.aset(history)
+    await memory.sql_store.archive_oldest_messages(memory.session_id, 1)
+
+    replacement = ChatMessage(role="user", content="New question")
+    invalid = ChatMessage(
+        role="assistant",
+        content="New answer",
+        additional_kwargs={"metadata": object()},
+    )
+    with pytest.raises(PydanticSerializationError):
+        await memory.aset([replacement, invalid])
+
+    assert await memory.aget_all() == history
+    assert await memory.aget_all(status=MessageStatus.ARCHIVED) == history[:1]
+    assert await memory.aget() == history[1:]
+
+    await memory.aset([replacement])
+    assert await memory.aget_all() == [replacement]
 
 
 @pytest.mark.asyncio
