@@ -75,11 +75,17 @@ class HotpotQAEvaluator:
 
         with open(dataset_path) as f:
             query_objects = json.load(f)
-        if queries_fraction:
+        if queries_fraction is not None:
+            if not 0 < queries_fraction <= 1:
+                raise ValueError("queries_fraction must be in (0, 1].")
             queries_to_load = int(len(query_objects) * queries_fraction)
         else:
-            queries_to_load = queries
-            queries_fraction = round(queries / len(query_objects), 5)
+            queries_to_load = min(queries, len(query_objects))
+
+        if queries_to_load <= 0:
+            raise ValueError("HotpotQA evaluation requires at least one query.")
+        if queries_fraction is None:
+            queries_fraction = round(queries_to_load / len(query_objects), 5)
 
         print(
             f"Loading {queries_to_load} queries out of \
