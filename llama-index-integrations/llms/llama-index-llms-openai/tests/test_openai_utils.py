@@ -20,6 +20,7 @@ from llama_index.core.base.llms.types import (
     LogProb,
     MessageRole,
     TextBlock,
+    ThinkingBlock,
     ToolCallBlock,
 )
 from llama_index.core.bridge.pydantic import BaseModel
@@ -29,6 +30,9 @@ from llama_index.llms.openai.utils import (
     CHAT_MODELS,
     from_openai_completion_logprobs,
     from_openai_message_dicts,
+    extract_content_text_and_thinking,
+    from_openai_message,
+    from_openai_message_dict,
     from_openai_messages,
     from_openai_token_logprob,
     from_openai_token_logprobs,
@@ -883,3 +887,69 @@ def test_responses_api_lone_tool_message_does_not_raise() -> None:
     assert result == [
         {"type": "function_call_output", "output": "xml result", "call_id": "call_1"}
     ]
+
+def test_extract_content_text_and_thinking_list_blocks() -> None:
+    content = [
+        {
+            "type": "thinking",
+            "thinking": [{"type": "text", "text": "reasoning here"}],
+        },
+        {"type": "text", "text": "Hello"},
+        {"type": "text", "text": " world"},
+    ]
+    assert extract_content_text_and_thinking(content) == (
+        "Hello world",
+        "reasoning here",
+    )
+    assert extract_content_text_and_thinking("plain") == ("plain", "")
+    assert extract_content_text_and_thinking(None) == ("", "")
+    # Unknown block types are ignored instead of crashing.
+    assert extract_content_text_and_thinking(
+        [{"type": "audio", "data": "x"}, {"type": "text", "text": "hi"}]
+    ) == ("hi", "")
+
+
+def test_from_openai_message_list_content() -> None:
+    # Mistral reasoning models return content as thinking + text blocks.
+    # model_construct bypasses the SDK's str typing for content, matching
+    # what such providers actually send over the wire.
+    message = ChatCompletionMessage.model_construct(
+        role="assistant",
+        content=[
+            {
+                "type": "thinking",
+                "thinking": [{"type": "text", "text": "thinking text"}],
+            },
+            {"type": "text", "text": "Hello"},
+        ],
+        tool_calls=None,
+        audio=None,
+        function_call=None,
+        refusal=None,
+        annotations=None,
+    )
+    chat_message = from_openai_message(message, ["text"])
+    assert chat_message.blocks == [
+        ThinkingBlock(content="thinking text"),
+        TextBlock(text="Hello"),
+    ]
+
+
+def test_from_openai_message_dict_thinking_block() -> None:
+    chat_message = from_openai_message_dict(
+        {
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "thinking",
+                    "thinking": [{"type": "text", "text": "thinking text"}],
+                },
+                {"type": "text", "text": "Hello"},
+            ],
+        }
+    )
+    assert chat_message.blocks == [
+        ThinkingBlock(content="thinking text"),
+        TextBlock(text="Hello"),
+    ]
+
