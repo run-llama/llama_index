@@ -432,7 +432,9 @@ def test_validates_api_key_is_present() -> None:
 @patch("llama_index.llms.openai.base.SyncOpenAI")
 def test_completion_model_with_retry(MockSyncOpenAI: MagicMock) -> None:
     mock_instance = MockSyncOpenAI.return_value
-    mock_instance.completions.create.side_effect = openai.APITimeoutError(None)
+    mock_instance.completions.create.side_effect = openai.APITimeoutError(
+        request=MagicMock()
+    )
 
     llm = OpenAI(model="text-davinci-003", max_retries=3)
     prompt = "test prompt"

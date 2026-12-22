@@ -473,3 +473,32 @@ def test_haiku_5_5_has_1m_context_window(model: str) -> None:
     assert anthropic_modelname_to_contextsize(model) == 1000000
     assert is_anthropic_prompt_caching_supported_model(model.removeprefix("anthropic."))
     assert is_anthropic_structured_output_supported(model.removeprefix("anthropic."))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "claude-opus-5-6",
+        "anthropic.claude-opus-5-6",
+    ],
+)
+def test_opus_5_6_has_1m_context_window(model: str) -> None:
+    """Opus 5.6 is registered with a 1M context window."""
+    assert anthropic_modelname_to_contextsize(model) == 1000000
+    assert is_anthropic_prompt_caching_supported_model(model.removeprefix("anthropic."))
+    assert is_anthropic_structured_output_supported(model.removeprefix("anthropic."))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "claude-sonnet-5-6",
+        "anthropic.claude-sonnet-5-6",
+    ],
+)
+def test_sonnet_5_6_has_1m_context_window(model: str) -> None:
+    """Sonnet 5.6 is registered with a 1M context window"""
+    assert anthropic_modelname_to_contextsize(model) == 1000000
+    assert is_anthropic_prompt_caching_supported_model(model.removeprefix("anthropic."))
+    assert is_anthropic_structured_output_supported(model.removeprefix("anthropic."))
+    assert is_anthropic_structured_output_supported(model.removeprefix("anthropic."))
