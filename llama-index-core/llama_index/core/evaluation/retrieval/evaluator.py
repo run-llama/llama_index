@@ -46,7 +46,7 @@ class RetrieverEvaluator(BaseRetrievalEvaluator):
 
         return (
             [node.node.node_id for node in retrieved_nodes],
-            [node.text for node in retrieved_nodes],
+            [node.get_content() for node in retrieved_nodes],
         )
 
 
