@@ -8,6 +8,7 @@ import pytest
 import friendli
 from llama_index.core.base.llms.base import BaseLLM
 from llama_index.core.base.llms.types import ChatMessage, MessageRole
+from llama_index.core.constants import DEFAULT_CONTEXT_WINDOW
 from llama_index.llms.friendli import Friendli
 
 CHAT_PATH = "/serverless/v1/chat/completions"
@@ -246,3 +247,23 @@ def test_astream_complete(llm: Friendli):
     chunks = asyncio.run(run())
     assert chunks[-1].text == "Good day"
     assert [c.delta for c in chunks] == ["Good", " day"]
+
+
+def test_metadata_known_model() -> None:
+    llm = Friendli(model="llama-2-13b-chat", friendli_token="test-token")
+    assert llm.metadata.context_window == 4096
+
+
+def test_metadata_unknown_model_uses_default() -> None:
+    llm = Friendli(model="meta-llama-3.1-8b-instruct", friendli_token="test-token")
+    assert llm.metadata.context_window == DEFAULT_CONTEXT_WINDOW
+    assert llm.metadata.model_name == "meta-llama-3.1-8b-instruct"
+
+
+def test_metadata_context_window_override() -> None:
+    llm = Friendli(
+        model="meta-llama-3.1-8b-instruct",
+        friendli_token="test-token",
+        context_window=131072,
+    )
+    assert llm.metadata.context_window == 131072
