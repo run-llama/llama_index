@@ -79,9 +79,8 @@ async def handoff(ctx: Context, to_agent: str, reason: str) -> str:
         valid_agents = ", ".join([x for x in agents if x != current_agent_name])
         return f"Agent {to_agent} not found. Please select a valid agent to hand off to. Valid agents: {valid_agents}"
 
-    if can_handoff_to.get(
-        current_agent_name, []
-    ) is not None and to_agent not in can_handoff_to.get(current_agent_name, []):
+    allowed = can_handoff_to.get(current_agent_name)
+    if allowed is None or to_agent not in allowed:
         return f"Agent {to_agent} cannot hand off to {current_agent_name}. Please select a valid agent to hand off to."
 
     await ctx.store.set("next_agent", to_agent)
@@ -228,10 +227,7 @@ class AgentWorkflow(Workflow, PromptMixin, metaclass=AgentWorkflowMeta):
         for name in agent_info:
             if name == current_agent.name:
                 configs_to_remove.append(name)
-            elif (
-                current_agent.can_handoff_to is not None
-                and name not in current_agent.can_handoff_to
-            ):
+            elif current_agent.can_handoff_to is None or name not in current_agent.can_handoff_to:
                 configs_to_remove.append(name)
 
         for name in configs_to_remove:

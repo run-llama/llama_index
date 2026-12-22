@@ -181,6 +181,7 @@ async def test_workflow_requires_root_agent():
 @pytest.mark.asyncio
 async def test_workflow_execution(calculator_agent, retriever_agent):
     """Test basic workflow execution with agent handoff."""
+    retriever_agent.can_handoff_to = ["calculator"]
     workflow = AgentWorkflow(
         agents=[calculator_agent, retriever_agent],
         root_agent="retriever",
@@ -214,6 +215,7 @@ async def test_workflow_execution(calculator_agent, retriever_agent):
 @pytest.mark.asyncio
 async def test_workflow_execution_empty(empty_calculator_agent, retriever_agent):
     """Test basic workflow execution with agent handoff."""
+    retriever_agent.can_handoff_to = ["calculator"]
     workflow = AgentWorkflow(
         agents=[empty_calculator_agent, retriever_agent],
         root_agent="retriever",
@@ -290,6 +292,7 @@ async def test_invalid_handoff():
         ),
     )
     agent2.name = "agent2"
+    agent1.can_handoff_to = ["agent2"]
 
     workflow = AgentWorkflow(
         agents=[agent1, agent2],
@@ -726,3 +729,29 @@ async def test_run_id_default(
     assert handler.run_id is not None
     assert isinstance(handler.run_id, str)
     handler.cancel()
+
+
+@pytest.mark.asyncio
+async def test_no_can_handoff_to_means_no_handoff_tool(
+    calculator_agent, empty_retriever_agent
+):
+    """
+    Regression test: can_handoff_to=None (default) must deny all handoffs.
+
+    Previously None meant allow-all, which broke shell-tool isolation: a
+    sandbox agent could hand off to a shell agent by default. Now None means
+    no handoffs are offered (least privilege).
+    """
+    workflow = AgentWorkflow(
+        agents=[calculator_agent, empty_retriever_agent],
+        root_agent="retriever",
+    )
+
+    tools = await workflow.get_tools("retriever")
+    handoff_tools = [t for t in tools if getattr(t, "name", None) == "handoff"]
+    assert len(handoff_tools) == 0
+
+    # Same for the calculator agent (also no can_handoff_to set)
+    tools = await workflow.get_tools("calculator")
+    handoff_tools = [t for t in tools if getattr(t, "name", None) == "handoff"]
+    assert len(handoff_tools) == 0
