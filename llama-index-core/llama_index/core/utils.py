@@ -236,6 +236,17 @@ class ErrorToRetry:
     check_fn: Optional[Callable[[Any], bool]] = None
 
 
+def _get_error_check_fn(
+    exc: BaseException,
+    error_checks: Dict[Type[Exception], Optional[Callable[[Any], bool]]],
+) -> Optional[Callable[[Any], bool]]:
+    """Return the check_fn for the most specific registered exception class matching exc."""
+    for cls in type(exc).__mro__:
+        if cls in error_checks:
+            return error_checks[cls]
+    return None
+
+
 def retry_on_exceptions_with_backoff(
     lambda_fn: Callable,
     errors_to_retry: List[ErrorToRetry],
@@ -277,7 +288,7 @@ def retry_on_exceptions_with_backoff(
             tries += 1
             if tries >= max_tries:
                 raise
-            check_fn = error_checks.get(e.__class__)
+            check_fn = _get_error_check_fn(e, error_checks)
             if check_fn and not check_fn(e):
                 raise
             time.sleep(backoff_secs)
@@ -325,7 +336,7 @@ async def aretry_on_exceptions_with_backoff(
             tries += 1
             if tries >= max_tries:
                 raise
-            check_fn = error_checks.get(e.__class__)
+            check_fn = _get_error_check_fn(e, error_checks)
             if check_fn and not check_fn(e):
                 raise
             await asyncio.sleep(backoff_secs)

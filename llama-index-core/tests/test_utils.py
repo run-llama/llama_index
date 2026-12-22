@@ -210,6 +210,122 @@ def test_retry_on_conditional_exceptions() -> None:
     assert call_count == 1
 
 
+def test_retry_on_conditional_exception_subclasses() -> None:
+    """check_fn is applied to subclasses and prefers the most specific registered class."""
+
+    class BaseNetworkError(Exception):
+        pass
+
+    class AuthNetworkError(BaseNetworkError):
+        pass
+
+    class DeepAuthNetworkError(AuthNetworkError):
+        pass
+
+    # Subclass inherits base check_fn: False stops retries immediately.
+    attempts = 0
+
+    def raise_auth() -> None:
+        nonlocal attempts
+        attempts += 1
+        raise AuthNetworkError("401 unauthorized")
+
+    with pytest.raises(AuthNetworkError):
+        retry_on_exceptions_with_backoff(
+            raise_auth,
+            [ErrorToRetry(BaseNetworkError, check_fn=lambda e: "401" not in str(e))],
+            max_tries=3,
+            min_backoff_secs=0.0,
+            max_backoff_secs=0.0,
+        )
+    assert attempts == 1
+
+    # Subclass inherits base check_fn: True retries up to max_tries.
+    attempts = 0
+
+    def raise_transient() -> None:
+        nonlocal attempts
+        attempts += 1
+        raise DeepAuthNetworkError("503 service unavailable")
+
+    with pytest.raises(DeepAuthNetworkError):
+        retry_on_exceptions_with_backoff(
+            raise_transient,
+            [ErrorToRetry(BaseNetworkError, check_fn=lambda e: "503" in str(e))],
+            max_tries=3,
+            min_backoff_secs=0.0,
+            max_backoff_secs=0.0,
+        )
+    assert attempts == 3
+
+    # More specific registration wins regardless of registration order, including check_fn=None.
+    for errors in (
+        [
+            ErrorToRetry(BaseNetworkError, check_fn=lambda _: False),
+            ErrorToRetry(AuthNetworkError, check_fn=None),
+        ],
+        [
+            ErrorToRetry(AuthNetworkError, check_fn=None),
+            ErrorToRetry(BaseNetworkError, check_fn=lambda _: False),
+        ],
+    ):
+        attempts = 0
+        with pytest.raises(DeepAuthNetworkError):
+            retry_on_exceptions_with_backoff(
+                raise_transient,
+                errors,
+                max_tries=3,
+                min_backoff_secs=0.0,
+                max_backoff_secs=0.0,
+            )
+        assert attempts == 3
+
+
+@pytest.mark.asyncio
+async def test_aretry_on_conditional_exception_subclasses() -> None:
+    """Async retry also applies check_fn to subclasses of registered exception classes."""
+
+    class BaseNetworkError(Exception):
+        pass
+
+    class AuthNetworkError(BaseNetworkError):
+        pass
+
+    attempts = 0
+
+    async def raise_auth() -> None:
+        nonlocal attempts
+        attempts += 1
+        raise AuthNetworkError("401 unauthorized")
+
+    with pytest.raises(AuthNetworkError):
+        await aretry_on_exceptions_with_backoff(
+            raise_auth,
+            [ErrorToRetry(BaseNetworkError, check_fn=lambda e: "401" not in str(e))],
+            max_tries=3,
+            min_backoff_secs=0.0,
+            max_backoff_secs=0.0,
+        )
+    assert attempts == 1
+
+    attempts = 0
+
+    async def raise_transient() -> None:
+        nonlocal attempts
+        attempts += 1
+        raise AuthNetworkError("503 service unavailable")
+
+    with pytest.raises(AuthNetworkError):
+        await aretry_on_exceptions_with_backoff(
+            raise_transient,
+            [ErrorToRetry(BaseNetworkError, check_fn=lambda e: "503" in str(e))],
+            max_tries=3,
+            min_backoff_secs=0.0,
+            max_backoff_secs=0.0,
+        )
+    assert attempts == 3
+
+
 def test_iter_batch() -> None:
     """Check iter_batch works as expected on regular, lazy and empty sequences."""
     lst = list(range(6))
