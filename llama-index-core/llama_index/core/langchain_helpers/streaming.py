@@ -45,9 +45,11 @@ class StreamingGeneratorCallbackHandler(BaseCallbackHandler):
                             Defaults to 120 seconds.
 
         """
-        start_time = time.time()
+        # Elapsed time, so it has to come from a clock the host cannot step: a
+        # wall-clock correction used to raise TimeoutError on the first pass.
+        start_time = time.monotonic()
         while True:
-            if time.time() - start_time > timeout:
+            if time.monotonic() - start_time > timeout:
                 raise TimeoutError(
                     f"Response generation timed out after {timeout} seconds"
                 )
