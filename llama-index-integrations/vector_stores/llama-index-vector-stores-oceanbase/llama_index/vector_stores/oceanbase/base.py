@@ -842,7 +842,9 @@ class OceanBaseVectorStore(BasePydanticVectorStore):
             filters, params=params, expanding_params=expanding_params
         )
         if filter_clause:
-            clauses.append(filter_clause)
+            # Parenthesized, so the AND with the id clauses below binds the
+            # whole filter: `a or b AND id in (...)` is `a OR (b AND ...)`.
+            clauses.append(f"({filter_clause})")
 
         if doc_ids is not None:
             if len(doc_ids) == 0:

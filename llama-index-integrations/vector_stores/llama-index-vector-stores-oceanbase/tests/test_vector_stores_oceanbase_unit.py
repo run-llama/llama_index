@@ -217,6 +217,23 @@ def test_build_where_clause_with_doc_and_node_ids():
     assert empty_doc_clause.text == "1=0"
 
 
+def test_build_where_clause_ands_or_filters_with_ids_as_a_whole():
+    store = make_store()
+    filters = MetadataFilters(
+        filters=[
+            MetadataFilter(key="author", value="ada"),
+            MetadataFilter(key="year", value=2020),
+        ],
+        condition="or",
+    )
+
+    clause = store._build_where_clause(filters=filters, node_ids=["node-1"])
+
+    sql = str(clause.compile())
+    assert sql.startswith("(") and ") AND id in" in sql
+    assert sql.count(" or ") == 1
+
+
 def test_normalize_vector():
     assert ob_base._normalize([0.0, 0.0]) == [0.0, 0.0]
     normalized = ob_base._normalize([3.0, 4.0])
