@@ -230,6 +230,32 @@ def test_nl_query_engine_parser(
     response = "SELECT * FROM table; This is extra text."
     assert nl_query_engine._parse_response_to_sql(response) == "SELECT * FROM table;"
 
+    # A semicolon inside a quoted literal is part of the value, not the terminator.
+    response = "SQLQuery: SELECT * FROM table WHERE name = 'a;b'; extra"
+    assert (
+        nl_query_engine._parse_response_to_sql(response)
+        == "SELECT * FROM table WHERE name = 'a;b';"
+    )
+
+    # An apostrophe in a line comment must not hide the statement terminator.
+    response = (
+        "SQLQuery: SELECT name FROM city -- the city's name\n"
+        "WHERE pop > 10; Here's what it does: it lists big cities."
+    )
+    assert (
+        nl_query_engine._parse_response_to_sql(response)
+        == "SELECT name FROM city -- the city's name\nWHERE pop > 10;"
+    )
+
+    # An apostrophe in a block comment must not hide the statement terminator.
+    response = (
+        "SQLQuery: SELECT /* don't cache */ name FROM city; Explanation: it's simple."
+    )
+    assert (
+        nl_query_engine._parse_response_to_sql(response)
+        == "SELECT /* don't cache */ name FROM city;"
+    )
+
     # Response with escaped single quotes
     response = "SELECT * FROM table WHERE name = \\'O\\'Reilly\\';"
     assert (
