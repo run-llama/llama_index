@@ -9,6 +9,8 @@ This tool has a more extensive example usage documented in a Jupyter notebook [h
 ### Usage with Agent
 
 ```python
+import os
+
 from llama_index.tools.openai import OpenAIImageGenerationToolSpec
 from llama_index.core.agent.workflow import FunctionAgent
 from llama_index.llms.openai import OpenAI
@@ -32,6 +34,13 @@ print(
 ### Usage directly
 
 ```python
+import base64
+import os
+from io import BytesIO
+
+from IPython.display import display
+from PIL import Image
+
 from llama_index.tools.openai import OpenAIImageGenerationToolSpec
 
 image_generation_tool = OpenAIImageGenerationToolSpec(
