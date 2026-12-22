@@ -1383,6 +1383,21 @@ class QdrantVectorStore(BasePydanticVectorStore):
 
         return VectorStoreQueryResult(nodes=nodes, similarities=similarities, ids=ids)
 
+    @staticmethod
+    def _match_except_or_empty(key: str, values: List[Any]) -> Filter:
+        """
+        Match points whose value for `key` is not in `values`.
+
+        Points that do not have the key, or have it set to null, also match,
+        as they do in SimpleVectorStore and the other vector stores.
+        """
+        return Filter(
+            should=[
+                FieldCondition(key=key, match=MatchExcept(**{"except": values})),
+                IsEmptyCondition(is_empty=PayloadField(key=key)),
+            ]
+        )
+
     def _build_subfilter(self, filters: MetadataFilters) -> Filter:
         conditions = []
         for subfilter in filters.filters:
@@ -1452,10 +1467,7 @@ class QdrantVectorStore(BasePydanticVectorStore):
                 )
             elif subfilter.operator == FilterOperator.NE:
                 conditions.append(
-                    FieldCondition(
-                        key=subfilter.key,
-                        match=MatchExcept(**{"except": [subfilter.value]}),
-                    )
+                    self._match_except_or_empty(subfilter.key, [subfilter.value])
                 )
             elif subfilter.operator == FilterOperator.IN:
                 # match any of the values
@@ -1478,12 +1490,7 @@ class QdrantVectorStore(BasePydanticVectorStore):
                     values = subfilter.value
                 else:
                     values = str(subfilter.value).split(",")
-                conditions.append(
-                    FieldCondition(
-                        key=subfilter.key,
-                        match=MatchExcept(**{"except": values}),
-                    )
-                )
+                conditions.append(self._match_except_or_empty(subfilter.key, values))
             elif subfilter.operator == FilterOperator.IS_EMPTY:
                 # This condition will match all records where the field reports either does not exist, or has null or [] value.
                 # https://qdrant.tech/documentation/concepts/filtering/#is-empty
