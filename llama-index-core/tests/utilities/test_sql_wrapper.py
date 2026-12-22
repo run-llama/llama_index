@@ -1,7 +1,10 @@
 from typing import Generator
 
 import pytest
-from llama_index.core.utilities.sql_wrapper import SQLDatabase
+from llama_index.core.utilities.sql_wrapper import (
+    SQLDatabase,
+    _add_schema_prefix_to_sql,
+)
 from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine
 
 
@@ -201,3 +204,77 @@ def test_schema_prefix_case_insensitive(sql_database: SQLDatabase) -> None:
     result = sql_database._add_schema_prefix("select * from users join orders on 1=1")
     assert "from myschema.users" in result
     assert "join myschema.orders" in result
+
+
+@pytest.mark.parametrize(
+    ("sql", "expected"),
+    [
+        # comma-separated tables
+        (
+            "SELECT * FROM users u, orders o WHERE o.user_id = u.id",
+            "SELECT * FROM s.users u, s.orders o WHERE o.user_id = u.id",
+        ),
+        # quoted table names
+        ('SELECT * FROM "Users"', 'SELECT * FROM s."Users"'),
+        ("SELECT * FROM `users`", "SELECT * FROM s.`users`"),
+        # FROM/JOIN inside strings and comments
+        (
+            "SELECT 'FROM users', name FROM users",
+            "SELECT 'FROM users', name FROM s.users",
+        ),
+        (
+            "SELECT 'it''s FROM x' FROM users -- JOIN y\n/* FROM z */",
+            "SELECT 'it''s FROM x' FROM s.users -- JOIN y\n/* FROM z */",
+        ),
+        ("SELECT $$FROM x$$ FROM users", "SELECT $$FROM x$$ FROM s.users"),
+        # FROM that is part of an expression
+        (
+            "SELECT EXTRACT(YEAR FROM created) FROM users",
+            "SELECT EXTRACT(YEAR FROM created) FROM s.users",
+        ),
+        (
+            "SELECT TRIM(LEADING 'x' FROM name) FROM users",
+            "SELECT TRIM(LEADING 'x' FROM name) FROM s.users",
+        ),
+        (
+            "SELECT * FROM users WHERE a IS DISTINCT FROM b",
+            "SELECT * FROM s.users WHERE a IS DISTINCT FROM b",
+        ),
+        # CTEs with column lists or MATERIALIZED
+        (
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT * FROM n",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT * FROM n",
+        ),
+        (
+            "WITH a AS MATERIALIZED (SELECT * FROM users) SELECT * FROM a",
+            "WITH a AS MATERIALIZED (SELECT * FROM s.users) SELECT * FROM a",
+        ),
+        # table functions and LATERAL
+        (
+            "SELECT * FROM users u CROSS JOIN LATERAL generate_series(1, u.id) g",
+            "SELECT * FROM s.users u CROSS JOIN LATERAL generate_series(1, u.id) g",
+        ),
+        (
+            "SELECT * FROM users u, LATERAL (SELECT * FROM orders o WHERE o.u = u.id) x",
+            "SELECT * FROM s.users u, LATERAL (SELECT * FROM s.orders o WHERE o.u = u.id) x",
+        ),
+        # subqueries and comma lists at different levels
+        (
+            "SELECT * FROM (SELECT id FROM a, b) t, c WHERE x IN (1, 2)",
+            "SELECT * FROM (SELECT id FROM s.a, s.b) t, s.c WHERE x IN (1, 2)",
+        ),
+        # commas after the FROM list are left alone
+        (
+            "SELECT a, b FROM users GROUP BY a, b ORDER BY a, b",
+            "SELECT a, b FROM s.users GROUP BY a, b ORDER BY a, b",
+        ),
+    ],
+)
+def test_add_schema_prefix_to_sql(sql: str, expected: str) -> None:
+    assert _add_schema_prefix_to_sql(sql, "s") == expected
+
+
+def test_add_schema_prefix_to_sql_backslash_escapes() -> None:
+    sql = r"SELECT 'it\'s FROM x' FROM users"
+    expected = r"SELECT 'it\'s FROM x' FROM s.users"
+    assert _add_schema_prefix_to_sql(sql, "s", backslash_escapes=True) == expected

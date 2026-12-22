@@ -7,6 +7,248 @@ from sqlalchemy import MetaData, create_engine, insert, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
+_WORD = re.compile(r"[^\W\d][\w$]*")
+_NUMBER = re.compile(r"\d+(?:\.\d*)?(?:[eE][+-]?\d+)?")
+_DOLLAR_QUOTE = re.compile(r"\$(?:[^\W\d]\w*)?\$")
+_CLOSING_QUOTE = {'"': '"', "`": "`", "[": "]"}
+
+# Keywords that end the list of tables in a FROM clause.
+_FROM_LIST_END = frozenset(
+    {
+        "where",
+        "group",
+        "having",
+        "order",
+        "limit",
+        "offset",
+        "fetch",
+        "union",
+        "intersect",
+        "except",
+        "window",
+        "qualify",
+        "returning",
+        "for",
+        "select",
+    }
+)
+# Words after which "(" starts a subquery or a list, not a function call.
+_NOT_FUNCTION_NAMES = frozenset(
+    {
+        "from",
+        "join",
+        "in",
+        "exists",
+        "any",
+        "all",
+        "some",
+        "as",
+        "lateral",
+        "using",
+        "on",
+        "and",
+        "or",
+        "not",
+        "select",
+        "where",
+        "union",
+        "values",
+        "with",
+    }
+)
+
+
+def _tokenize_sql(
+    command: str, backslash_escapes: bool = False
+) -> List[Tuple[str, str, int]]:
+    """
+    Split SQL into (kind, text, start) tokens.
+
+    Kinds are "word", "quoted" (quoted identifier), "string", "number" and
+    "punct". Whitespace and comments are skipped.
+    """
+    tokens: List[Tuple[str, str, int]] = []
+    i, n = 0, len(command)
+    while i < n:
+        char = command[i]
+        if char.isspace():
+            i += 1
+        elif command.startswith("--", i):
+            end = command.find("\n", i)
+            i = n if end == -1 else end
+        elif command.startswith("/*", i):
+            end = command.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+        elif char == "'":
+            j = i + 1
+            while j < n:
+                if backslash_escapes and command[j] == "\\":
+                    j += 2
+                elif command[j] == "'":
+                    if not command.startswith("''", j):
+                        break
+                    j += 2
+                else:
+                    j += 1
+            tokens.append(("string", command[i : j + 1], i))
+            i = j + 1
+        elif char in _CLOSING_QUOTE:
+            closing = _CLOSING_QUOTE[char]
+            j = i + 1
+            while j < n:
+                if command[j] == closing:
+                    if closing != "]" and command.startswith(closing * 2, j):
+                        j += 2
+                        continue
+                    break
+                j += 1
+            tokens.append(("quoted", command[i : j + 1], i))
+            i = j + 1
+        elif char == "$" and (dollar := _DOLLAR_QUOTE.match(command, i)):
+            tag = dollar.group(0)
+            end = command.find(tag, i + len(tag))
+            end = n if end == -1 else end + len(tag)
+            tokens.append(("string", command[i:end], i))
+            i = end
+        elif word := _WORD.match(command, i):
+            tokens.append(("word", word.group(0), i))
+            i = word.end()
+        elif number := _NUMBER.match(command, i):
+            tokens.append(("number", number.group(0), i))
+            i = number.end()
+        else:
+            tokens.append(("punct", char, i))
+            i += 1
+    return tokens
+
+
+def _skip_parens(tokens: List[Tuple[str, str, int]], start: int) -> int:
+    """Return the index after the parenthesis that closes tokens[start]."""
+    depth = 0
+    for i in range(start, len(tokens)):
+        if tokens[i][0] == "punct" and tokens[i][1] == "(":
+            depth += 1
+        elif tokens[i][0] == "punct" and tokens[i][1] == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return len(tokens)
+
+
+def _unquote(name: str) -> str:
+    if name[:1] in _CLOSING_QUOTE:
+        return name[1:-1]
+    return name
+
+
+def _cte_names(tokens: List[Tuple[str, str, int]], words: List[str]) -> Set[str]:
+    """Names defined by WITH [RECURSIVE] name [(cols)] AS [[NOT] MATERIALIZED] (...)."""
+    names: Set[str] = set()
+    for i, word in enumerate(words):
+        if word != "with":
+            continue
+        j = i + 2 if i + 1 < len(words) and words[i + 1] == "recursive" else i + 1
+        while j < len(tokens) and tokens[j][0] in ("word", "quoted"):
+            name = _unquote(tokens[j][1]).lower()
+            j += 1
+            if j < len(tokens) and tokens[j][1] == "(":
+                j = _skip_parens(tokens, j)
+            if j >= len(words) or words[j] != "as":
+                break
+            j += 1
+            while j < len(words) and words[j] in ("not", "materialized"):
+                j += 1
+            if j >= len(tokens) or tokens[j][1] != "(":
+                break
+            names.add(name)
+            j = _skip_parens(tokens, j)
+            if j >= len(tokens) or tokens[j][1] != ",":
+                break
+            j += 1
+    return names
+
+
+def _add_schema_prefix_to_sql(
+    command: str, schema: str, backslash_escapes: bool = False
+) -> str:
+    """
+    Add ``schema.`` in front of table names in FROM and JOIN clauses.
+
+    Table functions, subqueries, CTE names and names that are already
+    qualified are left alone. Text inside strings, comments and quoted
+    identifiers is never treated as SQL.
+    """
+    tokens = _tokenize_sql(command, backslash_escapes)
+    words = [text.lower() if kind == "word" else "" for kind, text, _ in tokens]
+    cte_names = _cte_names(tokens, words)
+
+    inserts: List[int] = []
+    function_parens: List[bool] = []  # one entry per open "(", True for calls
+    from_depths: List[int] = []  # paren depths that are inside a FROM list
+    expect_table = False
+
+    for i, (kind, token, start) in enumerate(tokens):
+        word = words[i]
+        depth = len(function_parens)
+
+        if kind == "punct" and token == "(":
+            prev = tokens[i - 1] if i else None
+            is_call = (
+                prev is not None
+                and prev[0] in ("word", "quoted")
+                and words[i - 1] not in _NOT_FUNCTION_NAMES
+                and (i + 1 >= len(words) or words[i + 1] not in ("select", "with"))
+            )
+            function_parens.append(is_call)
+            expect_table = False
+            continue
+
+        if kind == "punct" and token == ")":
+            if function_parens:
+                function_parens.pop()
+            from_depths = [d for d in from_depths if d <= len(function_parens)]
+            expect_table = False
+            continue
+
+        if expect_table:
+            expect_table = False
+            if word in ("lateral", "only"):
+                expect_table = True
+            elif kind in ("word", "quoted"):
+                end = i
+                while (
+                    end + 2 < len(tokens)
+                    and tokens[end + 1][1] == "."
+                    and tokens[end + 2][0] in ("word", "quoted")
+                ):
+                    end += 2
+                is_function = end + 1 < len(tokens) and tokens[end + 1][1] == "("
+                if (
+                    end == i
+                    and not is_function
+                    and _unquote(token).lower() not in cte_names
+                ):
+                    inserts.append(start)
+            continue
+
+        in_function = bool(function_parens) and function_parens[-1]
+        if word in ("from", "join") and not in_function:
+            # a IS [NOT] DISTINCT FROM b
+            if word == "from" and i > 0 and words[i - 1] == "distinct":
+                continue
+            if depth not in from_depths:
+                from_depths.append(depth)
+            expect_table = True
+        elif depth in from_depths:
+            if kind == "punct" and token == ",":
+                expect_table = True
+            elif word in _FROM_LIST_END:
+                from_depths.remove(depth)
+
+    for pos in reversed(inserts):
+        command = command[:pos] + f"{schema}." + command[pos:]
+    return command
+
 
 class SQLDatabase:
     """
@@ -220,31 +462,10 @@ class SQLDatabase:
         Preserves CTE (Common Table Expression) names and already
         schema-qualified identifiers so they are not double-prefixed.
         """
-        # Collect CTE names defined in WITH clauses
-        cte_names: Set[str] = set()
-        # First CTE: WITH [RECURSIVE] name AS (
-        for m in re.finditer(
-            r"\bWITH\s+(?:RECURSIVE\s+)?(\w+)\s+AS\s*\(", command, re.IGNORECASE
-        ):
-            cte_names.add(m.group(1).lower())
-        # Subsequent CTEs: ), name AS (
-        for m in re.finditer(r"\)\s*,\s*(\w+)\s+AS\s*\(", command, re.IGNORECASE):
-            cte_names.add(m.group(1).lower())
-
-        def _replace(match: re.Match) -> str:
-            keyword = match.group(1)
-            table_ref = match.group(2)
-            # Skip CTE references and already schema-qualified names
-            if table_ref.lower() in cte_names or "." in table_ref:
-                return match.group(0)
-            return f"{keyword}{self._schema}.{table_ref}"
-
-        return re.sub(
-            r"\b((?:FROM|JOIN)\s+)(\w+(?:\.\w+)?)",
-            _replace,
-            command,
-            flags=re.IGNORECASE,
-        )
+        if not self._schema:
+            return command
+        backslash_escapes = self._engine.dialect.name in ("mysql", "mariadb")
+        return _add_schema_prefix_to_sql(command, self._schema, backslash_escapes)
 
     def run_sql(self, command: str) -> Tuple[str, Dict]:
         """
