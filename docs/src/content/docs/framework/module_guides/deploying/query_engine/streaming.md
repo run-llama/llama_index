@@ -24,9 +24,12 @@ pass `streaming=True` when constructing the `Response Synthesizer`:
 
 ```python
 from llama_index.core import get_response_synthesizer
+from llama_index.core.query_engine import RetrieverQueryEngine
 
-synth = get_response_synthesizer(streaming=True, ...)
-query_engine = RetrieverQueryEngine(response_synthesizer=synth, ...)
+synth = get_response_synthesizer(streaming=True)
+query_engine = RetrieverQueryEngine(
+    retriever=index.as_retriever(similarity_top_k=1), response_synthesizer=synth
+)
 ```
 
 ### Streaming Response
