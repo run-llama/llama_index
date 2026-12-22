@@ -39,7 +39,7 @@ class SimpleKVStore(MutableMappingKVStore[dict]):
         fs = fs or fsspec.filesystem("file")
         dirpath = os.path.dirname(persist_path)
         if not fs.exists(dirpath):
-            fs.makedirs(dirpath)
+            fs.makedirs(dirpath, exist_ok=True)
 
         with fs.open(persist_path, "w", encoding="utf-8") as f:
             f.write(json.dumps(self._collections_mappings))

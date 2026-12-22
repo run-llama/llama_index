@@ -198,7 +198,7 @@ class SimpleObjectNodeMapping(BaseObjectNodeMapping[Any]):
         pickle-able.
         """
         if not os.path.exists(persist_dir):
-            os.makedirs(persist_dir)
+            os.makedirs(persist_dir, exist_ok=True)
         obj_node_mapping_path = concat_dirs(persist_dir, obj_node_mapping_fname)
         try:
             with open(obj_node_mapping_path, "wb") as f:
