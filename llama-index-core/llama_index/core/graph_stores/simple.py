@@ -131,10 +131,15 @@ class SimpleGraphStore(GraphStore):
     def delete(self, subj: str, rel: str, obj: str) -> None:
         """Delete triplet."""
         if subj in self._data.graph_dict:
-            if (rel, obj) in self._data.graph_dict[subj]:
-                self._data.graph_dict[subj].remove([rel, obj])
-                if len(self._data.graph_dict[subj]) == 0:
-                    del self._data.graph_dict[subj]
+            entries = self._data.graph_dict[subj]
+            if [rel, obj] in entries:
+                entries.remove([rel, obj])
+            elif (rel, obj) in entries:
+                entries.remove((rel, obj))  # type: ignore[arg-type]
+            else:
+                return
+            if len(entries) == 0:
+                del self._data.graph_dict[subj]
 
     def persist(
         self,
