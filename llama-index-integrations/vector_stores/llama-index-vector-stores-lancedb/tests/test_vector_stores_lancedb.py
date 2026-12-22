@@ -318,6 +318,45 @@ def test_get_nodes(tmp_path: Path, text_node_list: list[TextNode]) -> None:
     deps is None,
     reason="Need to install lancedb locally to run this test.",
 )
+def test_legacy_metadata_rows(tmp_path: Path) -> None:
+    """Rows without a serialized node use the legacy metadata fallback."""
+    # given
+    table = lancedb.connect(str(tmp_path / "test_lancedb")).create_table(
+        "legacy",
+        data=[
+            {
+                "id": "legacy-id",
+                "doc_id": "legacy-doc-id",
+                "vector": [0.1, 0.2, 0.3],
+                "text": "test1",
+                "metadata": {
+                    "author": "someone",
+                    "node_info": '{"start": 0, "end": 5}',
+                },
+            }
+        ],
+    )
+    vector_store = LanceDBVectorStore.from_table(table)
+
+    # when
+    nodes = vector_store.get_nodes(node_ids=["legacy-id"])
+    result = vector_store.query(
+        VectorStoreQuery(query_embedding=[0.1, 0.2, 0.3], similarity_top_k=1)
+    )
+
+    # then
+    assert result.ids == ["legacy-id"]
+    for node in (nodes[0], result.nodes[0]):
+        assert node.id_ == "legacy-id"
+        assert node.text == "test1"
+        assert node.metadata == {"author": "someone"}
+        assert (node.start_char_idx, node.end_char_idx) == (0, 5)
+
+
+@pytest.mark.skipif(
+    deps is None,
+    reason="Need to install lancedb locally to run this test.",
+)
 def test_vector_query(
     tmp_path: Path, text_node_list: list[TextNode], embed_model
 ) -> None:
