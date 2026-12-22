@@ -486,7 +486,7 @@ class LanceDBVectorStore(BasePydanticVectorStore):
                 )
                 if item["metadata"]:
                     metadata, node_info, _relation = legacy_metadata_dict_to_node(
-                        item.metadata, text_key=self.text_key
+                        item["metadata"], text_key=self.text_key
                     )
                 else:
                     metadata, node_info = {}, {}
@@ -589,7 +589,7 @@ class LanceDBVectorStore(BasePydanticVectorStore):
                 )
                 if item["metadata"]:
                     metadata, node_info, _relation = legacy_metadata_dict_to_node(
-                        item.metadata, text_key=self.text_key
+                        item["metadata"], text_key=self.text_key
                     )
                 else:
                     metadata, node_info = {}, {}
