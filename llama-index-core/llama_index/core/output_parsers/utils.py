@@ -75,7 +75,7 @@ def parse_code_markdown(text: str, only_last: bool) -> List[str]:
     matches = re.findall(pattern, text, re.DOTALL)
 
     # Return the last matched group if requested
-    code = matches[-1] if matches and only_last else matches
+    code = matches[-1:] if matches and only_last else matches
 
     # If empty we optimistically assume the output is the code
     if not code:
