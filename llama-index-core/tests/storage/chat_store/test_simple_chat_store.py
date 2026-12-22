@@ -1,5 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
+from fsspec.implementations.local import LocalFileSystem
 from llama_index.core.llms import ChatMessage
 from llama_index.core.storage.chat_store import SimpleChatStore
 
@@ -91,3 +94,34 @@ def test_persist_non_ascii_unescaped(tmp_path: Path) -> None:
     assert SimpleChatStore.from_persist_path(persist_path).get_messages("user1") == [
         ChatMessage(role="user", content="ハロー héllo"),
     ]
+
+
+def test_persist_to_a_directory_created_by_a_concurrent_writer(tmp_path: Path) -> None:
+    directory = tmp_path / "chat-stores"
+    writers_ready = Barrier(2, timeout=5)
+
+    class SynchronizedLocalFileSystem(LocalFileSystem):
+        def exists(self, path: str) -> bool:
+            exists = super().exists(path)
+            if path == str(directory):
+                writers_ready.wait()
+            return exists
+
+    fs = SynchronizedLocalFileSystem()
+    messages = [
+        ChatMessage(role="user", content="first"),
+        ChatMessage(role="user", content="second"),
+    ]
+    paths = [str(directory / f"{index}.json") for index in range(len(messages))]
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        writes = []
+        for path, message in zip(paths, messages):
+            chat_store = SimpleChatStore(store={"user1": [message]})
+            writes.append(executor.submit(chat_store.persist, path, fs))
+        for write in writes:
+            write.result()
+
+    for path, message in zip(paths, messages):
+        restored = SimpleChatStore.from_persist_path(path, fs)
+        assert restored.get_messages("user1") == [message]
