@@ -53,17 +53,26 @@ class MarkdownNodeParser(NodeParser):
         current_section = ""
         # Keep track of (markdown level, text) for headers
         header_stack: List[tuple[int, str]] = []
-        code_block = False
+        code_fence: Optional[str] = None
 
         for line in lines:
             # Track if we're inside a code block to avoid parsing headers in code
-            if line.lstrip().startswith("```"):
-                code_block = not code_block
+            fence_match = re.match(r"^(`{3,}|~{3,})(.*)$", line.lstrip())
+            if fence_match:
+                fence, trailing_text = fence_match.groups()
+                if code_fence is None:
+                    code_fence = fence
+                elif (
+                    fence[0] == code_fence[0]
+                    and len(fence) >= len(code_fence)
+                    and not trailing_text.strip()
+                ):
+                    code_fence = None
                 current_section += line + "\n"
                 continue
 
             # Only parse headers if we're not in a code block
-            if not code_block:
+            if code_fence is None:
                 header_match = re.match(r"^(#+)\s(.*)", line)
                 if header_match:
                     # Save the previous section before starting a new one
