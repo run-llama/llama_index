@@ -2026,7 +2026,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-tools-seltz"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "llama-index-core" },
@@ -2058,7 +2058,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
-    { name = "seltz", specifier = ">=1.0.0" },
+    { name = "seltz", specifier = ">=1.12.0" },
 ]
 
 [package.metadata.requires-dev]
