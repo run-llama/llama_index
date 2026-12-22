@@ -216,3 +216,67 @@ def test_create_retry_decorator_non_rate_limit_still_retries():
 
     assert result == "ok"
     assert call_count == 2
+
+
+def _make_status_error(status_code, headers=None):
+    response = httpx.Response(
+        status_code=status_code,
+        headers=headers or {},
+        request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"),
+    )
+    return openai.APIStatusError(
+        message=f"HTTP {status_code}",
+        response=response,
+        body=None,
+    )
+
+
+@pytest.mark.parametrize("status_code", [408, 409])
+def test_create_retry_decorator_retries_408_and_409(status_code):
+    """408/409 were retried by the OpenAI client; keep retrying them here."""
+    call_count = 0
+
+    @create_retry_decorator(max_retries=3, min_seconds=0, max_seconds=0)
+    def flaky_function():
+        nonlocal call_count
+        call_count += 1
+        if call_count < 2:
+            raise _make_status_error(status_code)
+        return "ok"
+
+    with patch("llama_index.llms.openai.utils.logger"):
+        assert flaky_function() == "ok"
+    assert call_count == 2
+
+
+def test_create_retry_decorator_retries_x_should_retry():
+    call_count = 0
+
+    @create_retry_decorator(max_retries=3, min_seconds=0, max_seconds=0)
+    def flaky_function():
+        nonlocal call_count
+        call_count += 1
+        if call_count < 2:
+            raise _make_status_error(400, headers={"x-should-retry": "true"})
+        return "ok"
+
+    with patch("llama_index.llms.openai.utils.logger"):
+        assert flaky_function() == "ok"
+    assert call_count == 2
+
+
+def test_create_retry_decorator_does_not_retry_other_status_errors():
+    call_count = 0
+
+    @create_retry_decorator(max_retries=3, min_seconds=0, max_seconds=0)
+    def always_fails():
+        nonlocal call_count
+        call_count += 1
+        raise _make_status_error(400)
+
+    with (
+        patch("llama_index.llms.openai.utils.logger"),
+        pytest.raises(openai.APIStatusError),
+    ):
+        always_fails()
+    assert call_count == 1
