@@ -77,6 +77,7 @@ BEDROCK_INFERENCE_PROFILE_CLAUDE_MODELS: Dict[str, int] = {
     "anthropic.claude-opus-5-5": 1000000,
     "anthropic.claude-opus-5-6": 1000000,
     "anthropic.claude-fable-5": 1000000,
+    "anthropic.claude-fable-5-2": 1000000,
 }
 
 # GCP Vertex AI Anthropic identifiers
@@ -102,6 +103,7 @@ VERTEX_CLAUDE_MODELS: Dict[str, int] = {
     "claude-opus-5-5": 1000000,
     "claude-opus-5-6": 1000000,
     "claude-fable-5": 1000000,
+    "claude-fable-5-2": 1000000,
 }
 
 # Anthropic API/SDK identifiers
@@ -138,6 +140,7 @@ ANTHROPIC_MODELS: Dict[str, int] = {
     "claude-opus-5-5": 1000000,
     "claude-opus-5-6": 1000000,
     "claude-fable-5": 1000000,
+    "claude-fable-5-2": 1000000,
 }
 
 # All provider Anthropic identifiers
@@ -615,6 +618,8 @@ def force_single_tool_call(response: ChatResponse) -> None:
 # Anthropic models that support prompt caching
 # Based on: https://docs.claude.com/en/docs/build-with-claude/prompt-caching
 ANTHROPIC_PROMPT_CACHING_SUPPORTED_MODELS: Tuple[str, ...] = (
+    # Claude Fable 5.2
+    "claude-fable-5-2",
     # Claude Opus 5.5
     "claude-opus-5-5",
     # Claude Opus 5.6
