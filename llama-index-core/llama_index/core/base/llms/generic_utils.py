@@ -66,6 +66,7 @@ def completion_response_to_chat_response(
             additional_kwargs=completion_response.additional_kwargs,
         ),
         raw=completion_response.raw,
+        logprobs=completion_response.logprobs,
     )
 
 
@@ -84,6 +85,7 @@ def stream_completion_response_to_chat_response(
                 ),
                 delta=response.delta,
                 raw=response.raw,
+                logprobs=response.logprobs,
             )
 
     return gen()
@@ -104,6 +106,7 @@ def astream_completion_response_to_chat_response(
                 ),
                 delta=response.delta,
                 raw=response.raw,
+                logprobs=response.logprobs,
             )
 
     return gen()
@@ -120,6 +123,7 @@ def chat_response_to_completion_response(
         text=chat_response.message.content or "",
         additional_kwargs=additional_kwargs,
         raw=chat_response.raw,
+        logprobs=chat_response.logprobs,
     )
 
 
@@ -138,6 +142,7 @@ def stream_chat_response_to_completion_response(
                 additional_kwargs=additional_kwargs,
                 delta=response.delta,
                 raw=response.raw,
+                logprobs=response.logprobs,
             )
 
     return gen()
@@ -283,6 +288,7 @@ def async_stream_completion_response_to_chat_response(
                 ),
                 delta=response.delta,
                 raw=response.raw,
+                logprobs=response.logprobs,
             )
 
     return gen()
@@ -303,6 +309,7 @@ def astream_chat_response_to_completion_response(
                 additional_kwargs=additional_kwargs,
                 delta=response.delta,
                 raw=response.raw,
+                logprobs=response.logprobs,
             )
 
     return gen()
