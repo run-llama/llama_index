@@ -7,6 +7,7 @@ from abc import ABC
 from enum import Enum
 from io import IOBase, BytesIO
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import (
     Annotated,
     Any,
@@ -48,6 +49,11 @@ from llama_index.core.schema import ImageDocument
 from llama_index.core.utils import get_tokenizer, resolve_binary
 
 _logger = logging.getLogger(__name__)
+
+
+def _get_file_extension(path: str | Path | None, url: str | AnyUrl | None) -> str:
+    source = str(path) if path else urlsplit(str(url or "")).path
+    return Path(source).suffix.replace(".", "")
 
 
 class MessageRole(str, Enum):
@@ -345,7 +351,7 @@ class ImageBlock(BaseContentBlock):
             if not self.image_mimetype:
                 path = self.path or self.url
                 if path:
-                    suffix = Path(str(path)).suffix.replace(".", "") or None
+                    suffix = _get_file_extension(self.path, self.url) or None
                     mimetype = filetype.get_type(ext=suffix)
                     if not mimetype or not mimetype.mime:
                         mimetype = self.mimetype_from_inline_url(str(path))
@@ -460,7 +466,7 @@ class AudioBlock(BaseContentBlock):
             if not self.format:
                 path = self.path or self.url
                 if path:
-                    suffix = Path(str(path)).suffix.replace(".", "") or None
+                    suffix = _get_file_extension(self.path, self.url) or None
                     mimetype = filetype.get_type(ext=suffix)
                     if not mimetype or not mimetype.mime:
                         mimetype = self.mimetype_from_inline_url(str(path))
@@ -589,7 +595,7 @@ class VideoBlock(BaseContentBlock):
             if not self.video_mimetype:
                 path = self.path or self.url
                 if path:
-                    suffix = Path(str(path)).suffix.replace(".", "") or None
+                    suffix = _get_file_extension(self.path, self.url) or None
                     mimetype = filetype.get_type(ext=suffix)
                     if not mimetype or not mimetype.mime:
                         mimetype = self.mimetype_from_inline_url(str(path))
@@ -754,7 +760,7 @@ class DocumentBlock(BaseContentBlock):
         if not path:
             return None
 
-        return Path(str(path)).suffix.replace(".", "")
+        return _get_file_extension(self.path, self.url)
 
     def _guess_mimetype(self) -> str | None:
         if self.document_mimetype:
