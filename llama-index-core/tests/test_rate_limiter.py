@@ -499,3 +499,10 @@ def test_sliding_window_embedding_calls_acquire() -> None:
     embed = MockEmbedding(embed_dim=8, rate_limiter=rl)
     result = embed.get_text_embedding("test")
     assert len(result) == 8
+
+
+def test_token_bucket_oversized_request_does_not_deadlock() -> None:
+    """A single request exceeding tokens_per_minute must not wait forever."""
+    rl = TokenBucketRateLimiter(tokens_per_minute=100)
+    assert rl._wait_time(num_tokens=200) == 0.0
+    rl.acquire(num_tokens=200)
