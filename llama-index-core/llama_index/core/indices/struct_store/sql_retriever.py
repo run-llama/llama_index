@@ -144,7 +144,12 @@ class DefaultSQLParser(BaseSQLParser):
         sql_result_start = response.find("SQLResult:")
         if sql_result_start != -1:
             response = response[:sql_result_start]
-        return response.replace("```sql", "").replace("```", "").strip()
+        response = response.strip()
+        if response.startswith("```"):
+            response = response[3:]
+            if response[:3].lower() == "sql" and response[3:4].isspace():
+                response = response[3:]
+        return response.removesuffix("```").strip()
 
 
 class PGVectorSQLParser(BaseSQLParser):
