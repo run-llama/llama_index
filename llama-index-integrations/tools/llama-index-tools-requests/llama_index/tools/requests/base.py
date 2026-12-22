@@ -1,7 +1,7 @@
 """Requests Tool."""
 
 import requests
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlparse, urlunparse
 
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
@@ -59,7 +59,7 @@ class RequestsToolSpec(BaseToolSpec):
             params=query_params,
             timeout=self.timeout_seconds,
         )
-        return res.json()
+        return self._parse_response(res)
 
     def post_request(
         self,
@@ -90,7 +90,7 @@ class RequestsToolSpec(BaseToolSpec):
             json=body,
             timeout=self.timeout_seconds,
         )
-        return res.json()
+        return self._parse_response(res)
 
     def patch_request(
         self,
@@ -121,7 +121,7 @@ class RequestsToolSpec(BaseToolSpec):
             json=body,
             timeout=self.timeout_seconds,
         )
-        return res.json()
+        return self._parse_response(res)
 
     def put_request(
         self,
@@ -152,7 +152,7 @@ class RequestsToolSpec(BaseToolSpec):
             json=body,
             timeout=self.timeout_seconds,
         )
-        return res.json()
+        return self._parse_response(res)
 
     def delete_request(
         self,
@@ -184,7 +184,15 @@ class RequestsToolSpec(BaseToolSpec):
             json=body,
             timeout=self.timeout_seconds,
         )
-        return res.json()
+        return self._parse_response(res)
+
+    @staticmethod
+    def _parse_response(res: requests.Response) -> Any:
+        """Return the JSON body, or the raw text when the body is not JSON."""
+        try:
+            return res.json()
+        except ValueError:
+            return res.text
 
     def _valid_url(self, url: str) -> bool:
         parsed = urlparse(url)
