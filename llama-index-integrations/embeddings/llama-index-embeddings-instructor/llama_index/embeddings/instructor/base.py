@@ -1,6 +1,5 @@
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
-from InstructorEmbedding import INSTRUCTOR
 from llama_index.core.base.embeddings.base import (
     DEFAULT_EMBED_BATCH_SIZE,
     BaseEmbedding,
@@ -12,6 +11,7 @@ from llama_index.embeddings.instructor.utils import (
     get_query_instruct_for_model_name,
     get_text_instruct_for_model_name,
 )
+from sentence_transformers import SentenceTransformer
 
 
 class InstructorEmbedding(BaseEmbedding):
@@ -45,7 +45,12 @@ class InstructorEmbedding(BaseEmbedding):
             text_instruction=text_instruction,
             cache_folder=cache_folder,
         )
-        self._model = INSTRUCTOR(model_name, cache_folder=cache_folder, device=device)
+        self._model = SentenceTransformer(
+            model_name, cache_folder=cache_folder, device=device
+        )
+        # Instructor models embed "<instruction><text>" but mean-pool over the
+        # text tokens only, as the unmaintained InstructorEmbedding package did.
+        self._model.set_pooling_include_prompt(include_prompt=False)
 
     @classmethod
     def class_name(cls) -> str:
@@ -70,8 +75,32 @@ class InstructorEmbedding(BaseEmbedding):
         return [instruction, text]
 
     def _embed(self, instruct_sentence_pairs: List[List[str]]) -> List[List[float]]:
-        """Embed sentences."""
-        return self._model.encode(instruct_sentence_pairs).tolist()
+        """Embed [instruction, sentence] pairs."""
+        indices_by_instruction: Dict[str, List[int]] = {}
+        for idx, (instruction, _) in enumerate(instruct_sentence_pairs):
+            indices_by_instruction.setdefault(instruction, []).append(idx)
+
+        embeddings: List[List[float]] = [[] for _ in instruct_sentence_pairs]
+        for instruction, indices in indices_by_instruction.items():
+            sentences = [instruct_sentence_pairs[i][1].strip() for i in indices]
+            if self._instruction_is_pooled(instruction):
+                # InstructorEmbedding pooled over instructions of at most one
+                # token instead of masking them; keep that behavior.
+                vectors = self._model.encode([instruction + s for s in sentences])
+            else:
+                vectors = self._model.encode(sentences, prompt=instruction)
+            for idx, vector in zip(indices, vectors):
+                embeddings[idx] = vector.tolist()
+        return embeddings
+
+    def _instruction_is_pooled(self, instruction: str) -> bool:
+        """Whether InstructorEmbedding left this instruction in the pooling."""
+        if not instruction:
+            return True
+        tokenizer = self._model.tokenizer
+        if tokenizer is None:
+            return False
+        return len(tokenizer(instruction)["input_ids"]) - 1 <= 1
 
     def _get_query_embedding(self, query: str) -> List[float]:
         """Get query embedding."""
