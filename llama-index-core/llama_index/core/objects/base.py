@@ -187,7 +187,9 @@ class ObjectIndex(Generic[OT]):
         cls,
         persist_dir: str = DEFAULT_PERSIST_DIR,
         object_node_mapping: Optional[BaseObjectNodeMapping] = None,
+        obj_node_mapping_fname: str = DEFAULT_PERSIST_FNAME,
     ) -> "ObjectIndex":
+        """Load an index and its mapping, unless a mapping is supplied explicitly."""
         from llama_index.core.indices import load_index_from_storage
 
         storage_context = StorageContext.from_defaults(persist_dir=persist_dir)
@@ -200,7 +202,8 @@ class ObjectIndex(Generic[OT]):
             # that supports this method
             try:
                 object_node_mapping = SimpleObjectNodeMapping.from_persist_dir(
-                    persist_dir=persist_dir
+                    persist_dir=persist_dir,
+                    obj_node_mapping_fname=obj_node_mapping_fname,
                 )
             except Exception as err:
                 raise Exception(
