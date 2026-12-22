@@ -484,6 +484,8 @@ class OpenAIResponses(FunctionCallingLLM):
                         additional_kwargs["refusal"] = part.refusal
 
                 message.blocks.extend(blocks)
+                # reset so the next message item does not re-add these blocks
+                blocks = []
             elif isinstance(item, ImageGenerationCall):
                 # return an ImageBlock if there is image generation
                 if item.status != "failed":
