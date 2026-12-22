@@ -1,5 +1,30 @@
+import pytest
+
 from llama_index.core.node_parser.file.markdown import MarkdownNodeParser
 from llama_index.core.schema import Document
+
+
+@pytest.mark.parametrize(
+    ("opening", "body", "closing"),
+    [
+        ("```python", "# code", "```"),
+        ("~~~python", "# code", "~~~"),
+        ("~~~~", "~~~\n# code", "~~~~"),
+        ("````", "```\n# code", "````"),
+        ("~~~", "```\n# code", "~~~"),
+        ("```", "```not a closing fence\n# code", "```"),
+    ],
+)
+def test_code_fence_boundaries(opening: str, body: str, closing: str) -> None:
+    first_section = f"# First\n{opening}\n{body}\n{closing}"
+    document = Document(text=f"{first_section}\n## Second\nText")
+
+    nodes = MarkdownNodeParser().get_nodes_from_documents([document])
+
+    assert len(nodes) == 2
+    assert nodes[0].text == first_section
+    assert nodes[1].text == "## Second\nText"
+    assert nodes[1].metadata["header_path"] == "/First/"
 
 
 def test_header_splits() -> None:
