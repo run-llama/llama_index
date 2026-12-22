@@ -1220,3 +1220,142 @@ async def test_aevent_no_propagation():
     assert len(parent_handler.events) == 0
     assert child_handler.async_calls == 1
     assert parent_handler.async_calls == 0
+
+
+def test_remove_span_and_event_handler():
+    """remove_span_handler and remove_event_handler remove only the matching handler."""
+
+    class _SimpleSpanHandler(BaseSpanHandler[Any]):
+        def new_span(
+            self,
+            id_,
+            bound_args,
+            instance=None,
+            parent_span_id=None,
+            tags=None,
+            **kwargs,
+        ):
+            return None
+
+        def prepare_to_exit_span(
+            self, id_, bound_args, instance=None, result=None, **kwargs
+        ):
+            return None
+
+        def prepare_to_drop_span(
+            self, id_, bound_args, instance=None, err=None, **kwargs
+        ):
+            return None
+
+    d = Dispatcher(name="test")
+    sh1, sh2 = _SimpleSpanHandler(), _SimpleSpanHandler()
+    eh1, eh2 = _TestEventHandler(), _TestEventHandler()
+
+    d.add_span_handler(sh1)
+    d.add_span_handler(sh2)
+    d.remove_span_handler(sh1)
+    assert d.span_handlers == [sh2]
+    d.remove_span_handler(sh1)  # idempotent when absent
+    assert d.span_handlers == [sh2]
+
+    d.add_event_handler(eh1)
+    d.add_event_handler(eh2)
+    d.remove_event_handler(eh1)
+    assert d.event_handlers == [eh2]
+    d.remove_event_handler(eh1)
+    assert d.event_handlers == [eh2]
+
+
+def test_span_exit_and_drop_unwind_lifo_across_handlers_and_parents():
+    """span_exit and span_drop must invoke handlers in reverse (LIFO) order."""
+    import contextvars
+    from pydantic import Field
+
+    ctx_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+        "lifo_test", default="root"
+    )
+    order: list[tuple[str, str]] = []
+
+    class ContextSpanHandler(BaseSpanHandler[Any]):
+        label: str = ""
+        tokens: dict[str, contextvars.Token[str]] = Field(default_factory=dict)
+
+        def __init__(self, label: str = "") -> None:
+            super().__init__()
+            self.label = label
+            self.tokens = {}
+
+        def new_span(
+            self,
+            id_,
+            bound_args,
+            instance=None,
+            parent_span_id=None,
+            tags=None,
+            **kwargs,
+        ):
+            return None
+
+        def prepare_to_exit_span(
+            self, id_, bound_args, instance=None, result=None, **kwargs
+        ):
+            return None
+
+        def prepare_to_drop_span(
+            self, id_, bound_args, instance=None, err=None, **kwargs
+        ):
+            return None
+
+        def span_enter(
+            self, id_, bound_args, instance=None, parent_id=None, tags=None, **kwargs
+        ):
+            order.append(("enter", self.label))
+            self.tokens[id_] = ctx_var.set(self.label)
+
+        def span_exit(self, id_, bound_args, instance=None, result=None, **kwargs):
+            order.append(("exit", self.label))
+            ctx_var.reset(self.tokens.pop(id_))
+
+        def span_drop(self, id_, bound_args, instance=None, err=None, **kwargs):
+            order.append(("drop", self.label))
+            ctx_var.reset(self.tokens.pop(id_))
+
+    c1, c2 = ContextSpanHandler(label="c1"), ContextSpanHandler(label="c2")
+    p1, p2 = ContextSpanHandler(label="p1"), ContextSpanHandler(label="p2")
+
+    parent = Dispatcher(name="parent", span_handlers=[p1, p2], propagate=False)
+    child = Dispatcher(name="child", span_handlers=[c1, c2], propagate=True)
+    manager = Manager(parent)
+    manager.add_dispatcher(child)
+    child.manager = manager
+    child.parent_name = "parent"
+
+    bound_args = inspect.signature(lambda: None).bind()
+    child.span_enter("s1", bound_args)
+    child.span_exit("s1", bound_args)
+    assert ctx_var.get() == "root"
+    assert order == [
+        ("enter", "c1"),
+        ("enter", "c2"),
+        ("enter", "p1"),
+        ("enter", "p2"),
+        ("exit", "p2"),
+        ("exit", "p1"),
+        ("exit", "c2"),
+        ("exit", "c1"),
+    ]
+
+    order.clear()
+    child.span_enter("s2", bound_args)
+    child.span_drop("s2", bound_args, err=RuntimeError("boom"))
+    assert ctx_var.get() == "root"
+    assert order == [
+        ("enter", "c1"),
+        ("enter", "c2"),
+        ("enter", "p1"),
+        ("enter", "p2"),
+        ("drop", "p2"),
+        ("drop", "p1"),
+        ("drop", "c2"),
+        ("drop", "c1"),
+    ]
