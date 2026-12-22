@@ -45,6 +45,20 @@ class BaseMemory(BaseComponent):
         """Get all chat history."""
         return await asyncio.to_thread(self.get_all)
 
+    def get_by_id(self, message_id: str) -> Optional[ChatMessage]:
+        """Get a message by its id, or None if not found."""
+        for message in self.get_all():
+            if message.id == message_id:
+                return message
+        return None
+
+    async def aget_by_id(self, message_id: str) -> Optional[ChatMessage]:
+        """Get a message by its id, or None if not found."""
+        for message in await self.aget_all():
+            if message.id == message_id:
+                return message
+        return None
+
     @abstractmethod
     def put(self, message: ChatMessage) -> None:
         """Put chat history."""

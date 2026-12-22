@@ -1956,3 +1956,12 @@ def test_tool_call_block_format():
     # Currently, ToolCallBlock does not support template vars
     assert formatted_block.tool_name == "{tool_name}"
     assert formatted_block.tool_kwargs == {"param": "{param_value}"}
+
+
+def test_chat_message_optional_id() -> None:
+    assert ChatMessage(content="hi").id is None
+    message = ChatMessage(id="msg-1", content="hi")
+    assert message.id == "msg-1"
+    restored = ChatMessage.model_validate(message.model_dump())
+    assert restored.id == "msg-1"
+    assert ChatMessage.from_str("hi", id="msg-2").id == "msg-2"
