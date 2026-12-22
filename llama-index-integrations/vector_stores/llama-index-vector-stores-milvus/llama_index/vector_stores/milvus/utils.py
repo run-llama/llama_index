@@ -112,8 +112,20 @@ def parse_filter_value(filter_value: any, is_text_match: bool = False):
         return filter_value
 
     if is_text_match:
-        # Per Milvus, "only prefix pattern match like ab% and equal match like ab(no wildcards) are supported"
-        return f"'{filter_value!s}%'"
+        # TEXT_MATCH is a literal substring match in llama-index-core, so
+        # LIKE wildcards in the value must not act as wildcards. Escape
+        # backslash, % and _ for the LIKE pattern (the %/_ escape
+        # backslash is doubled so it survives Milvus string-literal
+        # unescaping; a literal backslash is doubled once), and
+        # escape single quotes so the value cannot close the literal.
+        escaped = (
+            str(filter_value)
+            .replace("\\", "\\\\")
+            .replace("%", "\\\\%")
+            .replace("_", "\\\\_")
+            .replace("'", "\\'")
+        )
+        return f"'{escaped}%'"
 
     if isinstance(filter_value, str):
         # Escape single quotes in strings
