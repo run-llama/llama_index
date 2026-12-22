@@ -359,14 +359,14 @@ class SelectorPromptTemplate(BasePromptTemplate):  # type: ignore[no-redef]
     def format(self, llm: Optional[BaseLLM] = None, **kwargs: Any) -> str:
         """Format the prompt into a string."""
         prompt = self.select(llm=llm)
-        return prompt.format(**kwargs)
+        return prompt.format(llm=llm, **kwargs)
 
     def format_messages(
         self, llm: Optional[BaseLLM] = None, **kwargs: Any
     ) -> List[ChatMessage]:
         """Format the prompt into a list of chat messages."""
         prompt = self.select(llm=llm)
-        return prompt.format_messages(**kwargs)
+        return prompt.format_messages(llm=llm, **kwargs)
 
     def get_template(self, llm: Optional[BaseLLM] = None) -> str:
         prompt = self.select(llm=llm)
