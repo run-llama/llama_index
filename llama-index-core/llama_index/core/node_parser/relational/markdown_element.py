@@ -1,3 +1,4 @@
+import re
 from typing import Any, Callable, List, Optional
 
 from llama_index.core.node_parser.relational.base_element import (
@@ -6,6 +7,10 @@ from llama_index.core.node_parser.relational.base_element import (
 )
 from llama_index.core.schema import BaseNode, TextNode, NodeRelationship
 from llama_index.core.node_parser.relational.utils import md_to_df
+
+# Match <table> as well as opening tags that carry attributes, e.g. <table class="x">.
+_HTML_TABLE_OPEN_RE = re.compile(r"<table(?:\s[^>]*)?>")
+_HTML_TABLE_CLOSE = "</table>"
 
 
 class MarkdownElementNodeParser(BaseElementNodeParser):
@@ -83,14 +88,24 @@ class MarkdownElementNodeParser(BaseElementNodeParser):
                 n = len(text)
 
                 while i < n:
-                    table_start = text.find("<table>", i)
-                    if table_start == -1:
+                    open_match = _HTML_TABLE_OPEN_RE.search(text, i)
+                    if open_match is None:
                         break
 
-                    table_end = text.find("</table>", table_start)
-                    if table_end - table_start <= 7:
-                        # not a valid <table></table>
+                    table_start = open_match.start()
+                    table_end = text.find(_HTML_TABLE_CLOSE, open_match.end())
+                    if table_end == -1:
+                        # not a valid <table>...</table>
                         break
+
+                    # Empty or whitespace-only tables (including ones whose only
+                    # extra content is attributes on the opening tag) used to be
+                    # skipped. Leave them in the surrounding text so they do not
+                    # become table elements and trigger a summary call.
+                    inner = text[open_match.end() : table_end]
+                    if not inner.strip():
+                        i = open_match.end()
+                        continue
 
                     # extract text before the table
                     pre_text = text[last_pos:table_start].strip()
@@ -104,9 +119,8 @@ class MarkdownElementNodeParser(BaseElementNodeParser):
                         )
 
                     # extract the html table
-                    table_content = text[
-                        table_start : table_end + 8
-                    ]  # 8 is length of </table>
+                    close_end = table_end + len(_HTML_TABLE_CLOSE)
+                    table_content = text[table_start:close_end]
                     new_elements.append(
                         Element(
                             id=f"{element.id}_{len(new_elements)}",
@@ -115,7 +129,7 @@ class MarkdownElementNodeParser(BaseElementNodeParser):
                         )
                     )
 
-                    last_pos = table_end + 8
+                    last_pos = close_end
                     i = last_pos
 
                 # add the last piece of text
