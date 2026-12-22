@@ -3,9 +3,12 @@ from typing import List
 import pytest
 
 from llama_index.core.agent.workflow import FunctionAgent, ReActAgent, AgentInput
+from llama_index.core.agent.workflow.base_agent import _build_retry_input
 from llama_index.core.base.llms.types import (
     ChatMessage,
+    ImageBlock,
     MessageRole,
+    TextBlock,
 )
 from llama_index.core.llms.mock import MockFunctionCallingLLM
 from llama_index.core.llms.llm import ToolSelection
@@ -560,3 +563,134 @@ async def test_run_id_default(function_agent: FunctionAgent) -> None:
     assert handler.run_id is not None
     assert isinstance(handler.run_id, str)
     handler.cancel()
+
+
+@pytest.mark.asyncio
+async def test_react_agent_retry_does_not_duplicate_user_message():
+    """After an output parsing error, the retry must send the user message once."""
+    responses = [
+        'Thought: I need to add these numbers\nAction: add\n{"a": 5 "b": 3}\n',
+        "Thought: The result is 8\nAnswer: The sum is 8",
+    ]
+    llm_inputs: List[List[ChatMessage]] = []
+
+    def generator(messages: List[ChatMessage], **kwargs) -> ChatMessage:
+        llm_inputs.append(list(messages))
+        return ChatMessage(
+            role=MessageRole.ASSISTANT, content=responses[len(llm_inputs) - 1]
+        )
+
+    agent = ReActAgent(
+        name="calculator",
+        description="Performs basic arithmetic operations",
+        tools=[FunctionTool.from_defaults(fn=add)],
+        llm=MockFunctionCallingLLM(response_generator=generator),
+    )
+
+    response = await agent.run(
+        user_msg="Can you add 5 and 3?", memory=ChatMemoryBuffer.from_defaults()
+    )
+
+    assert "8" in str(response.response)
+    assert len(llm_inputs) == 2
+    retry_user_messages = [
+        m.content
+        for m in llm_inputs[1]
+        if m.role == MessageRole.USER and m.content == "Can you add 5 and 3?"
+    ]
+    assert len(retry_user_messages) == 1
+    assert "Error while parsing the output" in llm_inputs[1][-1].content
+
+
+class _StubStore:
+    def __init__(self, values: dict) -> None:
+        self._values = values
+
+    async def get(self, key: str, default=None):
+        return self._values.get(key, default)
+
+
+class _StubContext:
+    def __init__(self, values: dict) -> None:
+        self.store = _StubStore(values)
+
+
+_RETRY_MSG = ChatMessage(
+    role=MessageRole.USER, content="Error while parsing the output"
+)
+
+
+def _user_texts(messages: List[ChatMessage]) -> List[str]:
+    return [m.content for m in messages if m.role == MessageRole.USER]
+
+
+@pytest.mark.asyncio
+async def test_retry_input_readds_current_message_trimmed_behind_earlier_turns():
+    """Earlier turns are in memory but this run's message was trimmed away."""
+    history = [
+        ChatMessage(role=MessageRole.USER, content="What is 2 + 2?"),
+        ChatMessage(role=MessageRole.ASSISTANT, content="4"),
+    ]
+    ctx = _StubContext({"user_msg_str": "Can you add 5 and 3?"})
+
+    retry_input = await _build_retry_input(ctx, history, [_RETRY_MSG])
+
+    assert retry_input[:2] == history
+    assert retry_input[2].role == MessageRole.USER
+    assert retry_input[2].content == "Can you add 5 and 3?"
+    assert retry_input[-1] is _RETRY_MSG
+
+
+@pytest.mark.asyncio
+async def test_retry_input_readds_current_message_when_memory_has_no_user_message():
+    history = [ChatMessage(role=MessageRole.SYSTEM, content="You are helpful.")]
+    ctx = _StubContext({"user_msg_str": "Can you add 5 and 3?"})
+
+    retry_input = await _build_retry_input(ctx, history, [_RETRY_MSG])
+
+    assert _user_texts(retry_input) == [
+        "Can you add 5 and 3?",
+        "Error while parsing the output",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_retry_input_keeps_memory_copy_with_prepended_memory_blocks():
+    """Memory with InsertMethod.USER prepends block content to the user message."""
+    current = ChatMessage(
+        role=MessageRole.USER,
+        blocks=[
+            TextBlock(text="<memory>user likes math</memory>"),
+            TextBlock(text="Can you add 5 and 3?"),
+        ],
+    )
+    ctx = _StubContext({"user_msg_str": "Can you add 5 and 3?"})
+
+    retry_input = await _build_retry_input(ctx, [current], [_RETRY_MSG])
+
+    assert retry_input == [current, _RETRY_MSG]
+
+
+@pytest.mark.asyncio
+async def test_retry_input_keeps_multimodal_memory_copy():
+    current = ChatMessage(
+        role=MessageRole.USER,
+        blocks=[
+            ImageBlock(url="https://example.com/sum.png"),
+            TextBlock(text="Can you add these numbers?"),
+        ],
+    )
+    ctx = _StubContext({"user_msg_str": "Can you add these numbers?"})
+
+    retry_input = await _build_retry_input(ctx, [current], [_RETRY_MSG])
+
+    assert retry_input == [current, _RETRY_MSG]
+
+
+@pytest.mark.asyncio
+async def test_retry_input_without_stored_user_message():
+    history = [ChatMessage(role=MessageRole.ASSISTANT, content="Hi")]
+
+    retry_input = await _build_retry_input(_StubContext({}), history, [_RETRY_MSG])
+
+    assert retry_input == [*history, _RETRY_MSG]
