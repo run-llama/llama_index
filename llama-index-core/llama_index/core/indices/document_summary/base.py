@@ -281,6 +281,9 @@ class DocumentSummaryIndex(BaseIndex[IndexDocumentSummary]):
         for doc_id in remove_docs:
             self.delete_ref_doc(doc_id)
 
+        if valid_node_ids:
+            self._storage_context.index_store.add_index_struct(self._index_struct)
+
     def delete_ref_doc(
         self, ref_doc_id: str, delete_from_docstore: bool = False, **delete_kwargs: Any
     ) -> None:

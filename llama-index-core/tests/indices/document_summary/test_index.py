@@ -89,3 +89,42 @@ def test_delete_nodes_deletes_valid_ids_and_skips_invalid_ones(
     index.delete_nodes(["does_not_exist_1", valid_node_id, "does_not_exist_2"])
 
     assert valid_node_id not in index.index_struct.node_id_to_summary_id
+
+
+def test_delete_nodes_persists_index_struct_on_partial_delete() -> None:
+    """Partial deletion of a document's nodes must persist the updated index_struct."""
+    from llama_index.core.data_structs.document_summary import IndexDocumentSummary
+    from llama_index.core.schema import NodeRelationship, RelatedNodeInfo, TextNode
+    from llama_index.core.storage.storage_context import StorageContext
+
+    sc = StorageContext.from_defaults()
+    index_struct = IndexDocumentSummary()
+    summary = TextNode(
+        id_="sum1",
+        text="summary",
+        relationships={NodeRelationship.SOURCE: RelatedNodeInfo(node_id="doc1")},
+    )
+    n1 = TextNode(
+        id_="n1",
+        text="chunk1",
+        relationships={NodeRelationship.SOURCE: RelatedNodeInfo(node_id="doc1")},
+    )
+    n2 = TextNode(
+        id_="n2",
+        text="chunk2",
+        relationships={NodeRelationship.SOURCE: RelatedNodeInfo(node_id="doc1")},
+    )
+    sc.docstore.add_documents([summary, n1, n2])
+    index_struct.add_summary_and_nodes(summary, [n1, n2])
+    sc.index_store.add_index_struct(index_struct)
+
+    index = DocumentSummaryIndex.__new__(DocumentSummaryIndex)
+    index._index_struct = index_struct
+    index._storage_context = sc
+
+    index.delete_nodes(["n1"])
+
+    persisted = sc.index_store.get_index_struct(index_struct.index_id)
+    assert persisted is not None
+    assert "n1" not in persisted.node_id_to_summary_id
+    assert persisted.summary_id_to_node_ids["sum1"] == ["n2"]
