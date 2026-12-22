@@ -75,6 +75,8 @@ async def handoff(ctx: Context, to_agent: str, reason: str) -> str:
     agents: list[str] = await ctx.store.get("agents")
     current_agent_name: str = await ctx.store.get("current_agent_name")
     can_handoff_to: dict[str, list[str]] = await ctx.store.get("can_handoff_to")
+    if to_agent == current_agent_name:
+        return f"Agent {current_agent_name} cannot hand off to itself. Please select another agent."
     if to_agent not in agents:
         valid_agents = ", ".join([x for x in agents if x != current_agent_name])
         return f"Agent {to_agent} not found. Please select a valid agent to hand off to. Valid agents: {valid_agents}"
