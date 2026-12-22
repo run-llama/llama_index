@@ -139,7 +139,10 @@ class RedisChatStore(BaseChatStore):
 
     def get_keys(self) -> List[str]:
         """Get all keys."""
-        return [key.decode("utf-8") for key in self._redis_client.keys("*")]
+        return [
+            key.decode("utf-8") if isinstance(key, bytes) else key
+            for key in self._redis_client.keys("*")
+        ]
 
     def _insert_element_at_index(
         self, key: str, index: int, message: ChatMessage
