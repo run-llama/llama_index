@@ -4,14 +4,14 @@ title: Usage Pattern (Retrieval)
 
 ## Using `RetrieverEvaluator`
 
-This runs evaluation over a single query + ground-truth document set given a retriever.
+`RetrieverEvaluator` evaluates a single query against a set of ground-truth document IDs.
 
-The standard practice is to specify a set of valid metrics with `from_metrics`.
+The standard practice is to specify a set of valid metrics with `from_metric_names`.
 
 ```python
 from llama_index.core.evaluation import RetrieverEvaluator
 
-# define retriever somewhere (e.g. from index)
+# Define a retriever somewhere (e.g. from an index)
 # retriever = index.as_retriever(similarity_top_k=2)
 retriever = ...
 
@@ -19,31 +19,48 @@ retriever_evaluator = RetrieverEvaluator.from_metric_names(
     ["mrr", "hit_rate"], retriever=retriever
 )
 
-retriever_evaluator.evaluate(
-    query="query", expected_ids=["node_id1", "node_id2"]
+eval_result = retriever_evaluator.evaluate(
+    query="query",
+    expected_ids=["node_id1", "node_id2"],
 )
 ```
 
-## Building an Evaluation Dataset
+## Evaluating Multiple Queries
 
-You can manually curate a retrieval evaluation dataset of questions + node id's. We also offer synthetic dataset generation over an existing text corpus with our `generate_question_context_pairs` function:
+You can manually create a collection of evaluation records. Each record contains a query and its expected document IDs.
+
+Use `aevaluate` to evaluate records asynchronously, limiting concurrency with an `asyncio.Semaphore`.
 
 ```python
-from llama_index.core.evaluation import generate_question_context_pairs
+import asyncio
 
-qa_dataset = generate_question_context_pairs(
-    nodes, llm=llm, num_questions_per_chunk=2
+eval_records = [
+    {
+        "query": "What is retrieval augmented generation?",
+        "expected_ids": ["node_id1", "node_id2"],
+    },
+    {
+        "query": "How does semantic search work?",
+        "expected_ids": ["node_id3"],
+    },
+]
+
+semaphore = asyncio.Semaphore(4)
+
+
+async def evaluate_record(record):
+    async with semaphore:
+        return await retriever_evaluator.aevaluate(
+            query=record["query"],
+            expected_ids=record["expected_ids"],
+        )
+
+
+eval_results = await asyncio.gather(
+    *(evaluate_record(record) for record in eval_records)
 )
 ```
 
-The returned result is a `EmbeddingQAFinetuneDataset` object (containing `queries`, `relevant_docs`, and `corpus`).
+The results are returned in the same order as the input records. Adjust the semaphore limit to control concurrency.
 
-### Plugging it into `RetrieverEvaluator`
-
-We offer a convenience function to run a `RetrieverEvaluator` over a dataset in batch mode.
-
-```python
-eval_results = await retriever_evaluator.aevaluate_dataset(qa_dataset)
-```
-
-This should run much faster than you trying to call `.evaluate` on each query separately.
+Each record is evaluated independently. This example does not provide dataset-level aggregation or per-record failure handling.
