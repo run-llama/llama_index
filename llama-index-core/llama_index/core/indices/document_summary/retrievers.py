@@ -19,11 +19,22 @@ from llama_index.core.indices.utils import (
 from llama_index.core.llms.llm import LLM
 from llama_index.core.prompts import BasePromptTemplate
 from llama_index.core.prompts.default_prompts import DEFAULT_CHOICE_SELECT_PROMPT
-from llama_index.core.schema import NodeWithScore, QueryBundle
+from llama_index.core.schema import BaseNode, NodeWithScore, QueryBundle
 from llama_index.core.settings import Settings
-from llama_index.core.vector_stores.types import VectorStoreQuery
+from llama_index.core.vector_stores.types import MetadataFilters, VectorStoreQuery
+from llama_index.core.vector_stores.utils import build_metadata_filter_fn
 
 logger = logging.getLogger(__name__)
+
+
+def _filter_nodes(
+    nodes: List[BaseNode], filters: Optional[MetadataFilters]
+) -> List[BaseNode]:
+    if filters is None:
+        return nodes
+    metadata = {node.node_id: node.metadata for node in nodes}
+    passes = build_metadata_filter_fn(lambda node_id: metadata[node_id], filters)
+    return [node for node in nodes if passes(node.node_id)]
 
 
 class DocumentSummaryIndexLLMRetriever(BaseRetriever):
@@ -40,6 +51,8 @@ class DocumentSummaryIndexLLMRetriever(BaseRetriever):
         format_node_batch_fn (Callable): Function to format a batch of nodes for LLM.
         parse_choice_select_answer_fn (Callable): Function to parse LLM response.
         llm (LLM): The llm to use.
+        filters (Optional[MetadataFilters]): Only summaries and nodes whose
+            metadata matches these filters are returned.
 
     """
 
@@ -55,9 +68,11 @@ class DocumentSummaryIndexLLMRetriever(BaseRetriever):
         callback_manager: Optional[CallbackManager] = None,
         object_map: Optional[dict] = None,
         verbose: bool = False,
+        filters: Optional[MetadataFilters] = None,
         **kwargs: Any,
     ) -> None:
         self._index = index
+        self._filters = filters
         self._choice_select_prompt = (
             choice_select_prompt or DEFAULT_CHOICE_SELECT_PROMPT
         )
@@ -84,6 +99,11 @@ class DocumentSummaryIndexLLMRetriever(BaseRetriever):
     ) -> List[NodeWithScore]:
         """Retrieve nodes."""
         summary_ids = self._index.index_struct.summary_ids
+        if self._filters is not None:
+            summary_nodes = self._index.docstore.get_nodes(summary_ids)
+            summary_ids = [
+                n.node_id for n in _filter_nodes(summary_nodes, self._filters)
+            ]
 
         all_summary_ids: List[str] = []
         all_relevances: List[float] = []
@@ -115,7 +135,9 @@ class DocumentSummaryIndexLLMRetriever(BaseRetriever):
         results = []
         for summary_id, relevance in top_k_list:
             node_ids = self._index.index_struct.summary_id_to_node_ids[summary_id]
-            nodes = self._index.docstore.get_nodes(node_ids)
+            nodes = _filter_nodes(
+                self._index.docstore.get_nodes(node_ids), self._filters
+            )
             results.extend([NodeWithScore(node=n, score=relevance) for n in nodes])
 
         return results
@@ -128,6 +150,8 @@ class DocumentSummaryIndexEmbeddingRetriever(BaseRetriever):
     Args:
         index (DocumentSummaryIndex): The index to retrieve from.
         similarity_top_k (int): The number of summary nodes to retrieve.
+        filters (Optional[MetadataFilters]): Only summaries and nodes whose
+            metadata matches these filters are returned.
 
     """
 
@@ -139,10 +163,12 @@ class DocumentSummaryIndexEmbeddingRetriever(BaseRetriever):
         callback_manager: Optional[CallbackManager] = None,
         object_map: Optional[dict] = None,
         verbose: bool = False,
+        filters: Optional[MetadataFilters] = None,
         **kwargs: Any,
     ) -> None:
         """Init params."""
         self._index = index
+        self._filters = filters
         self._vector_store = self._index.vector_store
         self._embed_model = embed_model or Settings.embed_model
         self._docstore = self._index.docstore
@@ -170,6 +196,7 @@ class DocumentSummaryIndexEmbeddingRetriever(BaseRetriever):
         query = VectorStoreQuery(
             query_embedding=query_bundle.embedding,
             similarity_top_k=self._similarity_top_k,
+            filters=self._filters,
         )
         query_result = self._vector_store.query(query)
 
@@ -186,7 +213,7 @@ class DocumentSummaryIndexEmbeddingRetriever(BaseRetriever):
         results = []
         for summary_id in top_k_summary_ids:
             node_ids = self._index_struct.summary_id_to_node_ids[summary_id]
-            nodes = self._docstore.get_nodes(node_ids)
+            nodes = _filter_nodes(self._docstore.get_nodes(node_ids), self._filters)
             results.extend([NodeWithScore(node=n) for n in nodes])
         return results
 

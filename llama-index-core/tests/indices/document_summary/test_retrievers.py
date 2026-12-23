@@ -1,5 +1,6 @@
 """Test document summary retrievers."""
 
+import pytest
 from llama_index.core.indices.document_summary.base import (
     DocumentSummaryIndex,
     DocumentSummaryRetrieverMode,
@@ -8,6 +9,13 @@ from llama_index.core.indices.document_summary.retrievers import (
     DocumentSummaryIndexEmbeddingRetriever,
     DocumentSummaryIndexLLMRetriever,
 )
+from llama_index.core.response_synthesizers import get_response_synthesizer
+from llama_index.core.schema import NodeRelationship, RelatedNodeInfo, TextNode
+from llama_index.core.vector_stores.types import (
+    ExactMatchFilter,
+    MetadataFilters,
+)
+from tests.mock_utils.mock_prompts import MOCK_REFINE_PROMPT, MOCK_TEXT_QA_PROMPT
 
 
 def test_embedding_retriever(index: DocumentSummaryIndex) -> None:
@@ -32,3 +40,71 @@ def test_llm_retriever(
     assert isinstance(retriever, DocumentSummaryIndexLLMRetriever)
     results = retriever.retrieve("Test query")
     assert len(results) == 1
+
+
+def _tenant_node(text: str, doc_id: str, tenant: str) -> TextNode:
+    return TextNode(
+        text=text,
+        metadata={"tenant": tenant},
+        relationships={NodeRelationship.SOURCE: RelatedNodeInfo(node_id=doc_id)},
+    )
+
+
+@pytest.fixture()
+def tenant_index(patch_llm_predictor, mock_embed_model) -> DocumentSummaryIndex:
+    nodes = [
+        _tenant_node("This is a test.", "doc_a", "A"),
+        _tenant_node("Hello world.", "doc_b", "B"),
+        _tenant_node("This is another test.", "doc_mixed", "A"),
+        _tenant_node("Hello again.", "doc_mixed", "B"),
+    ]
+    response_synthesizer = get_response_synthesizer(
+        text_qa_template=MOCK_TEXT_QA_PROMPT,
+        refine_template=MOCK_REFINE_PROMPT,
+    )
+    return DocumentSummaryIndex(
+        nodes,
+        response_synthesizer=response_synthesizer,
+        summary_query="summary_query",
+        embed_model=mock_embed_model,
+    )
+
+
+TENANT_A = MetadataFilters(filters=[ExactMatchFilter(key="tenant", value="A")])
+
+
+def test_embedding_retriever_filters(tenant_index: DocumentSummaryIndex) -> None:
+    results = tenant_index.as_retriever(similarity_top_k=3).retrieve("Test query")
+    assert {r.node.metadata["tenant"] for r in results} == {"A", "B"}
+
+    retriever = tenant_index.as_retriever(similarity_top_k=3, filters=TENANT_A)
+    results = retriever.retrieve("Test query")
+    assert sorted(r.node.get_content() for r in results) == [
+        "This is a test.",
+        "This is another test.",
+    ]
+
+
+def test_llm_retriever_filters(tenant_index: DocumentSummaryIndex) -> None:
+    def choose_all(answer: str, num_choices: int):
+        return list(range(1, num_choices + 1)), [1.0] * num_choices
+
+    retriever = tenant_index.as_retriever(
+        retriever_mode=DocumentSummaryRetrieverMode.LLM,
+        choice_top_k=3,
+        parse_choice_select_answer_fn=choose_all,
+    )
+    results = retriever.retrieve("Test query")
+    assert {r.node.metadata["tenant"] for r in results} == {"A", "B"}
+
+    retriever = tenant_index.as_retriever(
+        retriever_mode=DocumentSummaryRetrieverMode.LLM,
+        choice_top_k=3,
+        parse_choice_select_answer_fn=choose_all,
+        filters=TENANT_A,
+    )
+    results = retriever.retrieve("Test query")
+    assert sorted(r.node.get_content() for r in results) == [
+        "This is a test.",
+        "This is another test.",
+    ]
