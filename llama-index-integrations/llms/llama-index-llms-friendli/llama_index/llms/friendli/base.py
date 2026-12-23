@@ -24,6 +24,18 @@ from llama_index.llms.friendli.utils import (
 import friendli
 
 
+def _text_or_none(value: Any) -> Optional[str]:
+    """Return ``value`` if it is a string, else ``None`` (handles the SDK's UNSET)."""
+    return value if isinstance(value, str) else None
+
+
+def _dump(obj: Any) -> Dict[str, Any]:
+    """Serialize an SDK response model to a plain dict."""
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump()
+    return dict(getattr(obj, "__dict__", {}))
+
+
 class Friendli(LLM):
     """Friendli LLM."""
 
@@ -70,8 +82,13 @@ class Friendli(LLM):
             output_parser=output_parser,
         )
 
-        self._client = friendli.Friendli(token=friendli_token)
-        self._aclient = friendli.AsyncFriendli(token=friendli_token)
+        # When ``friendli_token`` is None, the SDK reads ``FRIENDLI_TOKEN`` from
+        # the environment at request time. ``x_friendli_team`` only feeds the SDK's
+        # dataset helpers; setting it to None silences a spurious init warning.
+        self._client = friendli.SyncFriendli(token=friendli_token, x_friendli_team=None)
+        self._aclient = friendli.AsyncFriendli(
+            token=friendli_token, x_friendli_team=None
+        )
 
     @classmethod
     def class_name(cls) -> str:
@@ -106,17 +123,18 @@ class Friendli(LLM):
     def chat(self, messages: Sequence[ChatMessage], **kwargs: Any) -> ChatResponse:
         all_kwargs = self._get_all_kwargs(**kwargs)
 
-        response = self._client.chat.completions.create(
+        response = self._client.serverless.chat.complete(
             stream=False,
             **get_chat_request(messages),
             **all_kwargs,
         )
         return ChatResponse(
             message=ChatMessage(
-                role=MessageRole.ASSISTANT, content=response.choices[0].message.content
+                role=MessageRole.ASSISTANT,
+                content=_text_or_none(response.choices[0].message.content),
             ),
-            raw=response.__dict__,
-            additional_kwargs={"usage": response.usage.__dict__},
+            raw=_dump(response),
+            additional_kwargs={"usage": _dump(response.usage)},
         )
 
     @llm_completion_callback()
@@ -125,15 +143,17 @@ class Friendli(LLM):
     ) -> CompletionResponse:
         all_kwargs = self._get_all_kwargs(**kwargs)
 
-        response = self._client.completions.create(
-            prompt=prompt,
-            stream=False,
-            **all_kwargs,
+        response = self._client.serverless.completions.complete(
+            serverless_completions_body={
+                "prompt": prompt,
+                "stream": False,
+                **all_kwargs,
+            },
         )
         return CompletionResponse(
             text=response.choices[0].text,
-            additional_kwargs={"usage": response.usage.__dict__},
-            raw=response.__dict__,
+            additional_kwargs={"usage": _dump(response.usage)},
+            raw=_dump(response),
         )
 
     @llm_chat_callback()
@@ -142,7 +162,7 @@ class Friendli(LLM):
     ) -> ChatResponseGen:
         all_kwargs = self._get_all_kwargs(**kwargs)
 
-        stream = self._client.chat.completions.create(
+        stream = self._client.serverless.chat.complete(
             stream=True,
             **get_chat_request(messages),
             **all_kwargs,
@@ -151,12 +171,15 @@ class Friendli(LLM):
         def gen() -> ChatResponseGen:
             content = ""
             for chunk in stream:
-                content_delta = chunk.choices[0].delta.content or ""
+                choices = chunk.data.choices
+                content_delta = (
+                    _text_or_none(choices[0].delta.content) if choices else None
+                ) or ""
                 content += content_delta
                 yield ChatResponse(
                     message=ChatMessage(role=MessageRole.ASSISTANT, content=content),
                     delta=content_delta,
-                    raw=chunk.__dict__,
+                    raw=_dump(chunk.data),
                 )
 
         return gen()
@@ -167,21 +190,24 @@ class Friendli(LLM):
     ) -> CompletionResponseGen:
         all_kwargs = self._get_all_kwargs(**kwargs)
 
-        stream = self._client.completions.create(
-            prompt=prompt,
-            stream=True,
-            **all_kwargs,
+        stream = self._client.serverless.completions.complete(
+            serverless_completions_body={
+                "prompt": prompt,
+                "stream": True,
+                **all_kwargs,
+            },
         )
 
         def gen() -> CompletionResponseGen:
             content = ""
             for chunk in stream:
-                content_delta = chunk.text
+                choices = chunk.data.choices
+                content_delta = (choices[0].text if choices else "") or ""
                 content += content_delta
                 yield CompletionResponse(
                     text=content,
                     delta=content_delta,
-                    raw=chunk.__dict__,
+                    raw=_dump(chunk.data),
                 )
 
         return gen()
@@ -192,17 +218,18 @@ class Friendli(LLM):
     ) -> ChatResponse:
         all_kwargs = self._get_all_kwargs(**kwargs)
 
-        response = await self._aclient.chat.completions.create(
+        response = await self._aclient.serverless.chat.complete(
             stream=False,
             **get_chat_request(messages),
             **all_kwargs,
         )
         return ChatResponse(
             message=ChatMessage(
-                role=MessageRole.ASSISTANT, content=response.choices[0].message.content
+                role=MessageRole.ASSISTANT,
+                content=_text_or_none(response.choices[0].message.content),
             ),
-            raw=response.__dict__,
-            additional_kwargs={"usage": response.usage.__dict__},
+            raw=_dump(response),
+            additional_kwargs={"usage": _dump(response.usage)},
         )
 
     @llm_completion_callback()
@@ -211,15 +238,17 @@ class Friendli(LLM):
     ) -> CompletionResponse:
         all_kwargs = self._get_all_kwargs(**kwargs)
 
-        response = await self._aclient.completions.create(
-            prompt=prompt,
-            stream=False,
-            **all_kwargs,
+        response = await self._aclient.serverless.completions.complete(
+            serverless_completions_body={
+                "prompt": prompt,
+                "stream": False,
+                **all_kwargs,
+            },
         )
         return CompletionResponse(
             text=response.choices[0].text,
-            additional_kwargs={"usage": response.usage.__dict__},
-            raw=response.__dict__,
+            additional_kwargs={"usage": _dump(response.usage)},
+            raw=_dump(response),
         )
 
     @llm_chat_callback()
@@ -228,7 +257,7 @@ class Friendli(LLM):
     ) -> ChatResponseAsyncGen:
         all_kwargs = self._get_all_kwargs(**kwargs)
 
-        stream = await self._aclient.chat.completions.create(
+        stream = await self._aclient.serverless.chat.complete(
             stream=True,
             **get_chat_request(messages),
             **all_kwargs,
@@ -237,12 +266,15 @@ class Friendli(LLM):
         async def gen() -> ChatResponseAsyncGen:
             content = ""
             async for chunk in stream:
-                content_delta = chunk.choices[0].delta.content or ""
+                choices = chunk.data.choices
+                content_delta = (
+                    _text_or_none(choices[0].delta.content) if choices else None
+                ) or ""
                 content += content_delta
                 yield ChatResponse(
                     message=ChatMessage(role=MessageRole.ASSISTANT, content=content),
                     delta=content_delta,
-                    raw=chunk.__dict__,
+                    raw=_dump(chunk.data),
                 )
 
         return gen()
@@ -253,21 +285,24 @@ class Friendli(LLM):
     ) -> CompletionResponseAsyncGen:
         all_kwargs = self._get_all_kwargs(**kwargs)
 
-        stream = await self._aclient.completions.create(
-            prompt=prompt,
-            stream=True,
-            **all_kwargs,
+        stream = await self._aclient.serverless.completions.complete(
+            serverless_completions_body={
+                "prompt": prompt,
+                "stream": True,
+                **all_kwargs,
+            },
         )
 
         async def gen() -> CompletionResponseAsyncGen:
             content = ""
             async for chunk in stream:
-                content_delta = chunk.text
+                choices = chunk.data.choices
+                content_delta = (choices[0].text if choices else "") or ""
                 content += content_delta
                 yield CompletionResponse(
                     text=content,
                     delta=content_delta,
-                    raw=chunk.__dict__,
+                    raw=_dump(chunk.data),
                 )
 
         return gen()
