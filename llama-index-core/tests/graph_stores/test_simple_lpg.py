@@ -1,6 +1,8 @@
 import os
 import tempfile
 
+import pytest
+
 from llama_index.core.graph_stores.simple_labelled import SimplePropertyGraphStore
 from llama_index.core.graph_stores.types import (
     EntityNode,
@@ -144,3 +146,93 @@ def test_persist_utf8_round_trip() -> None:
     assert loaded_nodes[e1.id].name == "定义图"
     assert loaded_nodes[e2.id].name == "テスト"
     assert loaded_nodes[e3.id].name == "émojis_✨🚀"
+
+
+def test_upsert_relations_updates_existing_properties() -> None:
+    """Re-upserting an existing relation updates its properties without duplicating triplets."""
+    g = SimplePropertyGraphStore()
+
+    alice = EntityNode(name="Alice", properties={"role": "researcher"})
+    bob = EntityNode(name="Bob", properties={"role": "engineer"})
+    carol = EntityNode(name="Carol", properties={"role": "designer"})
+    g.upsert_nodes([alice, bob, carol])
+
+    unrelated = Relation(
+        label="MENTORS",
+        source_id=alice.id,
+        target_id=carol.id,
+        properties={"since": 2024},
+    )
+    g.upsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id=alice.id,
+                target_id=bob.id,
+                properties={"confidence": 0.1},
+            ),
+            unrelated,
+        ]
+    )
+    g.upsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id=alice.id,
+                target_id=bob.id,
+                properties={"confidence": 0.9, "verified": True},
+            )
+        ]
+    )
+    # Replaying the same relation must stay deduplicated.
+    g.upsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id=alice.id,
+                target_id=bob.id,
+                properties={"confidence": 0.9, "verified": True},
+            )
+        ]
+    )
+
+    knows_triplets = g.get_triplets(relation_names=["KNOWS"])
+    assert len(knows_triplets) == 1
+    assert knows_triplets[0][1].properties == {"confidence": 0.9, "verified": True}
+    assert knows_triplets[0][0].properties == {"role": "researcher"}
+    assert knows_triplets[0][2].properties == {"role": "engineer"}
+
+    mentors_triplets = g.get_triplets(relation_names=["MENTORS"])
+    assert len(mentors_triplets) == 1
+    assert mentors_triplets[0][1].properties == {"since": 2024}
+
+
+@pytest.mark.asyncio
+async def test_aupsert_relations_updates_existing_properties() -> None:
+    """Async relation upserts also update existing relation properties without duplicates."""
+    g = SimplePropertyGraphStore()
+
+    await g.aupsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id="Alice",
+                target_id="Bob",
+                properties={"confidence": 0.1},
+            )
+        ]
+    )
+    await g.aupsert_relations(
+        [
+            Relation(
+                label="KNOWS",
+                source_id="Alice",
+                target_id="Bob",
+                properties={"confidence": 0.9},
+            )
+        ]
+    )
+
+    triplets = await g.aget_triplets(relation_names=["KNOWS"])
+    assert len(triplets) == 1
+    assert triplets[0][1].properties == {"confidence": 0.9}
