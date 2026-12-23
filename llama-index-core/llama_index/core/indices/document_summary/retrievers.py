@@ -52,12 +52,23 @@ def _matches_filters(metadata: Dict[str, Any], filters: MetadataFilters) -> bool
     raise ValueError(f"Invalid filter condition: {condition}")
 
 
+def _filter_metadata(node: BaseNode) -> Dict[str, Any]:
+    # mirror the ref doc keys that node_to_metadata_dict stores in vector stores
+    ref_doc_id = node.ref_doc_id or "None"
+    return {
+        **node.metadata,
+        "document_id": ref_doc_id,
+        "doc_id": ref_doc_id,
+        "ref_doc_id": ref_doc_id,
+    }
+
+
 def _filter_nodes(
     nodes: List[BaseNode], filters: Optional[MetadataFilters]
 ) -> List[BaseNode]:
     if filters is None:
         return nodes
-    return [node for node in nodes if _matches_filters(node.metadata, filters)]
+    return [node for node in nodes if _matches_filters(_filter_metadata(node), filters)]
 
 
 class DocumentSummaryIndexLLMRetriever(BaseRetriever):
@@ -74,8 +85,9 @@ class DocumentSummaryIndexLLMRetriever(BaseRetriever):
         format_node_batch_fn (Callable): Function to format a batch of nodes for LLM.
         parse_choice_select_answer_fn (Callable): Function to parse LLM response.
         llm (LLM): The llm to use.
-        filters (Optional[MetadataFilters]): Only summaries and nodes whose
-            metadata matches these filters are returned.
+        filters (Optional[MetadataFilters]): Only nodes whose metadata matches
+            these filters are returned. Summaries are matched on the metadata
+            of the first node of their document.
 
     """
 
@@ -173,8 +185,9 @@ class DocumentSummaryIndexEmbeddingRetriever(BaseRetriever):
     Args:
         index (DocumentSummaryIndex): The index to retrieve from.
         similarity_top_k (int): The number of summary nodes to retrieve.
-        filters (Optional[MetadataFilters]): Only summaries and nodes whose
-            metadata matches these filters are returned.
+        filters (Optional[MetadataFilters]): Only nodes whose metadata matches
+            these filters are returned. Summaries are matched on the metadata
+            of the first node of their document.
 
     """
 

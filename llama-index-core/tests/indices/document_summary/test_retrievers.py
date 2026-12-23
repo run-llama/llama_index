@@ -1,5 +1,7 @@
 """Test document summary retrievers."""
 
+from typing import List, Tuple
+
 import pytest
 from llama_index.core.indices.document_summary.base import (
     DocumentSummaryIndex,
@@ -13,7 +15,6 @@ from llama_index.core.indices.document_summary.retrievers import (
 from llama_index.core.response_synthesizers import get_response_synthesizer
 from llama_index.core.schema import NodeRelationship, RelatedNodeInfo, TextNode
 from llama_index.core.vector_stores.types import (
-    ExactMatchFilter,
     FilterCondition,
     FilterOperator,
     MetadataFilter,
@@ -54,6 +55,10 @@ def _tenant_node(text: str, doc_id: str, tenant: str) -> TextNode:
     )
 
 
+def _choose_all(answer: str, num_choices: int) -> Tuple[List[int], List[float]]:
+    return list(range(1, num_choices + 1)), [1.0] * num_choices
+
+
 @pytest.fixture()
 def tenant_index(patch_llm_predictor, mock_embed_model) -> DocumentSummaryIndex:
     nodes = [
@@ -74,7 +79,8 @@ def tenant_index(patch_llm_predictor, mock_embed_model) -> DocumentSummaryIndex:
     )
 
 
-TENANT_A = MetadataFilters(filters=[ExactMatchFilter(key="tenant", value="A")])
+TENANT_A = MetadataFilters(filters=[MetadataFilter(key="tenant", value="A")])
+TENANT_A_TEXTS = ["This is a test.", "This is another test."]
 
 
 def test_embedding_retriever_filters(tenant_index: DocumentSummaryIndex) -> None:
@@ -83,20 +89,14 @@ def test_embedding_retriever_filters(tenant_index: DocumentSummaryIndex) -> None
 
     retriever = tenant_index.as_retriever(similarity_top_k=3, filters=TENANT_A)
     results = retriever.retrieve("Test query")
-    assert sorted(r.node.get_content() for r in results) == [
-        "This is a test.",
-        "This is another test.",
-    ]
+    assert sorted(r.node.get_content() for r in results) == TENANT_A_TEXTS
 
 
 def test_llm_retriever_filters(tenant_index: DocumentSummaryIndex) -> None:
-    def choose_all(answer: str, num_choices: int):
-        return list(range(1, num_choices + 1)), [1.0] * num_choices
-
     retriever = tenant_index.as_retriever(
         retriever_mode=DocumentSummaryRetrieverMode.LLM,
         choice_top_k=3,
-        parse_choice_select_answer_fn=choose_all,
+        parse_choice_select_answer_fn=_choose_all,
     )
     results = retriever.retrieve("Test query")
     assert {r.node.metadata["tenant"] for r in results} == {"A", "B"}
@@ -104,20 +104,14 @@ def test_llm_retriever_filters(tenant_index: DocumentSummaryIndex) -> None:
     retriever = tenant_index.as_retriever(
         retriever_mode=DocumentSummaryRetrieverMode.LLM,
         choice_top_k=3,
-        parse_choice_select_answer_fn=choose_all,
+        parse_choice_select_answer_fn=_choose_all,
         filters=TENANT_A,
     )
     results = retriever.retrieve("Test query")
-    assert sorted(r.node.get_content() for r in results) == [
-        "This is a test.",
-        "This is another test.",
-    ]
+    assert sorted(r.node.get_content() for r in results) == TENANT_A_TEXTS
 
 
 def test_llm_retriever_nested_filters(tenant_index: DocumentSummaryIndex) -> None:
-    def choose_all(answer: str, num_choices: int):
-        return list(range(1, num_choices + 1)), [1.0] * num_choices
-
     filters = MetadataFilters(
         filters=[
             MetadataFilters(
@@ -132,14 +126,26 @@ def test_llm_retriever_nested_filters(tenant_index: DocumentSummaryIndex) -> Non
     retriever = tenant_index.as_retriever(
         retriever_mode=DocumentSummaryRetrieverMode.LLM,
         choice_top_k=3,
-        parse_choice_select_answer_fn=choose_all,
+        parse_choice_select_answer_fn=_choose_all,
         filters=filters,
     )
     results = retriever.retrieve("Test query")
-    assert sorted(r.node.get_content() for r in results) == [
-        "This is a test.",
-        "This is another test.",
-    ]
+    assert sorted(r.node.get_content() for r in results) == TENANT_A_TEXTS
+
+
+@pytest.mark.parametrize("retriever_mode", list(DocumentSummaryRetrieverMode))
+def test_retriever_filters_on_doc_id(
+    tenant_index: DocumentSummaryIndex, retriever_mode: DocumentSummaryRetrieverMode
+) -> None:
+    retriever = tenant_index.as_retriever(
+        retriever_mode=retriever_mode,
+        similarity_top_k=3,
+        choice_top_k=3,
+        parse_choice_select_answer_fn=_choose_all,
+        filters=MetadataFilters(filters=[MetadataFilter(key="doc_id", value="doc_a")]),
+    )
+    results = retriever.retrieve("Test query")
+    assert [r.node.get_content() for r in results] == ["This is a test."]
 
 
 @pytest.mark.parametrize(
@@ -150,7 +156,9 @@ def test_llm_retriever_nested_filters(tenant_index: DocumentSummaryIndex) -> Non
         (FilterCondition.NOT, ["b2"]),
     ],
 )
-def test_filter_nodes_conditions(condition, expected) -> None:
+def test_filter_nodes_conditions(
+    condition: FilterCondition, expected: List[str]
+) -> None:
     nodes = [
         TextNode(id_="a1", metadata={"tenant": "A", "year": 2024}),
         TextNode(id_="a2", metadata={"tenant": "A", "year": 2020}),
