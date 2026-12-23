@@ -11,6 +11,9 @@ from llama_index.core.node_parser.interface import (
     MetadataAwareTextSplitter,
 )
 from llama_index.core.node_parser.node_utils import default_id_func
+from llama_index.core.node_parser.text.token import (
+    DEFAULT_METADATA_FORMAT_LEN,
+)
 from llama_index.core.node_parser.text.utils import (
     split_by_char,
     split_by_regex,
@@ -154,7 +157,13 @@ class SentenceSplitter(MetadataAwareTextSplitter):
         return "SentenceSplitter"
 
     def split_text_metadata_aware(self, text: str, metadata_str: str) -> List[str]:
-        metadata_len = len(self._tokenizer(metadata_str))
+        if metadata_str.strip():
+            metadata_len = (
+                len(self._tokenizer(metadata_str)) + DEFAULT_METADATA_FORMAT_LEN
+            )
+        else:
+            metadata_len = 0
+
         effective_chunk_size = self.chunk_size - metadata_len
         if effective_chunk_size <= 0:
             raise ValueError(

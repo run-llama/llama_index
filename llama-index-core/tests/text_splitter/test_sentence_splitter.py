@@ -85,6 +85,39 @@ def test_split_with_metadata(english_text: str) -> None:
         assert len(tokenizer.encode(node_content)) <= 100
 
 
+def test_metadata_aware_split_respects_rendered_chunk_size() -> None:
+    tokenizer = tiktoken.get_encoding("cl100k_base").encode
+
+    splitter = SentenceSplitter(
+        chunk_size=10,
+        chunk_overlap=0,
+        tokenizer=tokenizer,
+    )
+
+    document = Document(
+        text="word word word word word.",
+        metadata={"source": "notes.txt"},
+    )
+
+    nodes = splitter.get_nodes_from_documents([document])
+
+    assert nodes
+
+    assert len(nodes) > 1
+
+    for node in nodes:
+        rendered = node.get_content(metadata_mode=MetadataMode.ALL)
+
+        assert rendered.startswith("source: notes.txt\n\n")
+
+        token_count = len(tokenizer(rendered))
+
+        assert token_count <= splitter.chunk_size, (
+            f"Rendered node contains {token_count} tokens, "
+            f"exceeding chunk_size={splitter.chunk_size}"
+        )
+
+
 def test_edge_case() -> None:
     """Test case from: https://github.com/jerryjliu/llama_index/issues/7287."""
     text = "\n\nMarch 2020\n\nL&D Metric (Org) - 2.92%\n\n| Training Name                                                                                                          | Category       | Duration (hrs) | Invitees | Attendance | Target Training Hours | Actual Training Hours | Adoption % |\n| ---------------------------------------------------------------------------------------------------------------------- | --------------- | -------------- | -------- | ---------- | --------------------- | --------------------- | ---------- |\n| Overview of Data Analytics                                      | Technical       | 1              | 23       | 10         | 23                    | 10                    | 43.5       |\n| Sales & Learning Best Practices - Introduction to OTT Platforms | Technical       | 0.5            | 16       | 12         | 8                     | 6                     | 75         |\n| Leading Through OKRs                                                                                                   | Lifeskill       | 1              | 1        | 1          | 1                     | 1                     | 100        |\n| COVID: Lockdown Awareness Session                                                                                      | Lifeskill       | 2              | 1        | 1          | 2                     | 2                     | 100        |\n| Navgati Interview                                                                                                      | Lifeskill       | 2              | 6        | 6          | 12                    | 12                    | 100        |\n| leadership Summit                                               | Leadership      | 18             | 42       | 42         | 756                   | 756                   | 100        |\n| AWS - AI/ML - Online Conference                                                                                        | Project Related | 15             | 2        | 2          | 30                    | 30                    | 100        |\n"
