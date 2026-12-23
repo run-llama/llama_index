@@ -6,7 +6,7 @@ This module contains retrievers for document summary indices.
 """
 
 import logging
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from llama_index.core.base.base_retriever import BaseRetriever
 from llama_index.core.base.embeddings.base import BaseEmbedding
@@ -21,10 +21,35 @@ from llama_index.core.prompts import BasePromptTemplate
 from llama_index.core.prompts.default_prompts import DEFAULT_CHOICE_SELECT_PROMPT
 from llama_index.core.schema import BaseNode, NodeWithScore, QueryBundle
 from llama_index.core.settings import Settings
-from llama_index.core.vector_stores.types import MetadataFilters, VectorStoreQuery
+from llama_index.core.vector_stores.types import (
+    FilterCondition,
+    MetadataFilters,
+    VectorStoreQuery,
+)
 from llama_index.core.vector_stores.utils import build_metadata_filter_fn
 
 logger = logging.getLogger(__name__)
+
+
+def _matches_filters(metadata: Dict[str, Any], filters: MetadataFilters) -> bool:
+    if not filters.filters:
+        return True
+    matches = []
+    for filter_ in filters.filters:
+        if isinstance(filter_, MetadataFilters):
+            matches.append(_matches_filters(metadata, filter_))
+        else:
+            single = MetadataFilters(filters=[filter_])
+            matches.append(build_metadata_filter_fn(lambda _: metadata, single)(""))
+
+    condition = filters.condition or FilterCondition.AND
+    if condition == FilterCondition.AND:
+        return all(matches)
+    if condition == FilterCondition.OR:
+        return any(matches)
+    if condition == FilterCondition.NOT:
+        return not any(matches)
+    raise ValueError(f"Invalid filter condition: {condition}")
 
 
 def _filter_nodes(
@@ -32,9 +57,7 @@ def _filter_nodes(
 ) -> List[BaseNode]:
     if filters is None:
         return nodes
-    metadata = {node.node_id: node.metadata for node in nodes}
-    passes = build_metadata_filter_fn(lambda node_id: metadata[node_id], filters)
-    return [node for node in nodes if passes(node.node_id)]
+    return [node for node in nodes if _matches_filters(node.metadata, filters)]
 
 
 class DocumentSummaryIndexLLMRetriever(BaseRetriever):

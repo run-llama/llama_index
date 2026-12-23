@@ -8,11 +8,15 @@ from llama_index.core.indices.document_summary.base import (
 from llama_index.core.indices.document_summary.retrievers import (
     DocumentSummaryIndexEmbeddingRetriever,
     DocumentSummaryIndexLLMRetriever,
+    _filter_nodes,
 )
 from llama_index.core.response_synthesizers import get_response_synthesizer
 from llama_index.core.schema import NodeRelationship, RelatedNodeInfo, TextNode
 from llama_index.core.vector_stores.types import (
     ExactMatchFilter,
+    FilterCondition,
+    FilterOperator,
+    MetadataFilter,
     MetadataFilters,
 )
 from tests.mock_utils.mock_prompts import MOCK_REFINE_PROMPT, MOCK_TEXT_QA_PROMPT
@@ -108,3 +112,57 @@ def test_llm_retriever_filters(tenant_index: DocumentSummaryIndex) -> None:
         "This is a test.",
         "This is another test.",
     ]
+
+
+def test_llm_retriever_nested_filters(tenant_index: DocumentSummaryIndex) -> None:
+    def choose_all(answer: str, num_choices: int):
+        return list(range(1, num_choices + 1)), [1.0] * num_choices
+
+    filters = MetadataFilters(
+        filters=[
+            MetadataFilters(
+                filters=[
+                    MetadataFilter(key="tenant", value="A"),
+                    MetadataFilter(key="tenant", value="C"),
+                ],
+                condition=FilterCondition.OR,
+            )
+        ]
+    )
+    retriever = tenant_index.as_retriever(
+        retriever_mode=DocumentSummaryRetrieverMode.LLM,
+        choice_top_k=3,
+        parse_choice_select_answer_fn=choose_all,
+        filters=filters,
+    )
+    results = retriever.retrieve("Test query")
+    assert sorted(r.node.get_content() for r in results) == [
+        "This is a test.",
+        "This is another test.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        (FilterCondition.AND, ["a1"]),
+        (FilterCondition.OR, ["a1", "a2", "b1"]),
+        (FilterCondition.NOT, ["b2"]),
+    ],
+)
+def test_filter_nodes_conditions(condition, expected) -> None:
+    nodes = [
+        TextNode(id_="a1", metadata={"tenant": "A", "year": 2024}),
+        TextNode(id_="a2", metadata={"tenant": "A", "year": 2020}),
+        TextNode(id_="b1", metadata={"tenant": "B", "year": 2024}),
+        TextNode(id_="b2", metadata={"tenant": "B", "year": 2020}),
+    ]
+    filters = MetadataFilters(
+        filters=[
+            MetadataFilter(key="tenant", value="A"),
+            MetadataFilter(key="year", value=2023, operator=FilterOperator.GT),
+        ],
+        condition=condition,
+    )
+    assert [n.node_id for n in _filter_nodes(nodes, filters)] == expected
+    assert _filter_nodes(nodes, None) == nodes
