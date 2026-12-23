@@ -1,7 +1,8 @@
-from io import BytesIO
+import asyncio
 import os
+from collections.abc import AsyncIterator
 from io import BytesIO
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -960,6 +961,59 @@ async def test_prepare_chat_params_does_not_mutate_messages():
     # And the caller's list must still be intact
     assert len(messages) == original_length
     assert messages[0].role == MessageRole.SYSTEM
+
+
+@pytest.mark.parametrize(
+    "finish_reason", [types.FinishReason.MAX_TOKENS, types.FinishReason.STOP]
+)
+@pytest.mark.parametrize("async_stream", [False, True])
+@pytest.mark.asyncio
+async def test_stream_chat_checks_finish_reason_without_content(
+    mock_google_genai: GoogleGenAI,
+    finish_reason: types.FinishReason,
+    async_stream: bool,
+) -> None:
+    messages = [ChatMessage(role=MessageRole.USER, content="Tell me a story.")]
+    chunks = [
+        types.GenerateContentResponse(
+            candidates=[
+                types.Candidate(
+                    content=types.Content(role="model", parts=[types.Part(text="Once")])
+                )
+            ]
+        ),
+        types.GenerateContentResponse(
+            candidates=[types.Candidate(finish_reason=finish_reason)]
+        ),
+    ]
+
+    async def aiter_chunks() -> AsyncIterator[types.GenerateContentResponse]:
+        for chunk in chunks:
+            yield chunk
+
+    client = cast(MagicMock, mock_google_genai._client)
+    if async_stream:
+        chat = client.aio.chats.create.return_value
+        chat.send_message_stream = AsyncMock(return_value=aiter_chunks())
+        stream = await mock_google_genai.astream_chat(messages)
+        assert (await anext(stream)).delta == "Once"
+        if finish_reason == types.FinishReason.MAX_TOKENS:
+            with pytest.raises(RuntimeError, match="MAX_TOKENS"):
+                await anext(stream)
+        else:
+            with pytest.raises(StopAsyncIteration):
+                await anext(stream)
+    else:
+        chat = client.chats.create.return_value
+        chat.send_message_stream.return_value = iter(chunks)
+        stream = await asyncio.to_thread(mock_google_genai.stream_chat, messages)
+        assert next(stream).delta == "Once"
+        if finish_reason == types.FinishReason.MAX_TOKENS:
+            with pytest.raises(RuntimeError, match="MAX_TOKENS"):
+                next(stream)
+        else:
+            with pytest.raises(StopIteration):
+                next(stream)
 
 
 @pytest.mark.skipif(SKIP_GEMINI, reason="GOOGLE_API_KEY not set")
