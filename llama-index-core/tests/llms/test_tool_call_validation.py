@@ -182,6 +182,36 @@ async def test_streaming_agent_runs_tool_call_when_id_repeats_in_every_chunk() -
 
 
 @pytest.mark.asyncio
+async def test_parallel_tool_calls_with_repetition_shaped_ids_stay_distinct() -> None:
+    """Ids ``1`` and ``11`` are different calls even though ``11`` repeats ``1``.
+
+    A repeated-unit comparison alone reduced both to ``1`` and merged two
+    parallel tool calls; the id must be a whole repetition of the other to
+    name the same call.
+    """
+    runs: List[tuple[str, str]] = []
+    llm = ScriptedToolCallingLLM(
+        [
+            [
+                _chunk(
+                    finish_reason="tool_calls",
+                    tool_calls=[("1", COMPLETE), ("11", COMPLETE)],
+                ),
+            ],
+            [_chunk(text="done", finish_reason="stop")],
+        ]
+    )
+    agent = _agent_with_tool(llm, runs)
+
+    await agent.run(user_msg="delete the old log files")
+
+    assert runs == [
+        ("/srv/app/logs/archive", "*.log"),
+        ("/srv/app/logs/archive", "*.log"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_streaming_agent_runs_tool_call_when_id_arrives_in_later_chunk() -> None:
     runs: List[tuple[str, str]] = []
     llm = ScriptedToolCallingLLM(

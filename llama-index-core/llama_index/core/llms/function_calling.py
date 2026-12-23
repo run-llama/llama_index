@@ -16,6 +16,9 @@ from typing import (
     Union,
 )
 
+#: Ids shorter than this are not merged as whole repetitions (``1`` vs ``11``).
+_MIN_REPEATED_ID_LENGTH = 4
+
 from llama_index.core.base.llms.types import (
     ChatMessage,
     ChatResponse,
@@ -51,6 +54,21 @@ def _repeating_unit(value: str) -> str:
     return value[: (value + value).find(value, 1)]
 
 
+def _same_repeating_growth(previous_id: str, current_id: str) -> bool:
+    """True when both ids are repetitions of one stable unit, of any length.
+
+    ``call_1`` (1x), ``call_1call_1`` (2x) and ``call_1call_1call_1`` (3x) all
+    repeat ``call_1``, so a stored grown id and the chunk's stable id still
+    name the same call. The unit itself must be at least
+    :data:`_MIN_REPEATED_ID_LENGTH` characters: a bare ``1`` / ``11`` pair is
+    ambiguous as call ids and stays distinct.
+    """
+    previous_unit = _repeating_unit(previous_id)
+    if len(previous_unit) < _MIN_REPEATED_ID_LENGTH:
+        return False
+    return previous_unit == _repeating_unit(current_id)
+
+
 def _ids_name_the_same_call(
     previous_id: Optional[str], current_id: Optional[str]
 ) -> bool:
@@ -61,13 +79,19 @@ def _ids_name_the_same_call(
     repeat it in every chunk, some only send it once the provider has one, and
     some append each chunk's id to the stored one (``t.id += delta.id``), so a
     stable-looking id like ``call_1`` grows into ``call_1call_1`` and then
-    ``call_1call_1call_1``. Compare the repeating unit so every length of that
-    growth still names the same call. An empty id is also the same call; a
-    genuinely different id is not.
+    ``call_1call_1call_1``. An empty id is also the same call.
+
+    Two non-empty ids are the same call when both are whole repetitions of the
+    same unit (``call_1`` / ``call_1call_1`` / ``call_1call_1call_1``) or are
+    equal. Different stable ids stay different, including ``1`` and ``11``:
+    they share a repeating character but neither id is a repetition of the
+    other.
     """
     if not previous_id or not current_id:
         return True
-    return _repeating_unit(previous_id) == _repeating_unit(current_id)
+    if previous_id == current_id:
+        return True
+    return _same_repeating_growth(previous_id, current_id)
 
 
 def _merge_streamed_arguments(previous: str, incoming: str) -> str:
