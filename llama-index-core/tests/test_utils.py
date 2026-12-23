@@ -13,6 +13,7 @@ from llama_index.core.utils import (
     _LLAMA_INDEX_COLORS,
     ErrorToRetry,
     aretry_on_exceptions_with_backoff,
+    concat_dirs,
     _get_colored_text,
     get_cache_dir,
     get_color_mapping,
@@ -353,3 +354,10 @@ def test_get_cache_dir_env_var_precedence(tmp_path, monkeypatch) -> None:
         mock_user_cache_dir.return_value = "/should/not/be/used"
         get_cache_dir()
         mock_user_cache_dir.assert_not_called()
+
+
+def test_concat_dirs_empty_dirname() -> None:
+    # An empty persist_dir means the current directory, matching os.path.join.
+    assert concat_dirs("", "docstore.json") == "docstore.json"
+    assert concat_dirs("storage", "docstore.json") == "storage/docstore.json"
+    assert concat_dirs("storage/", "docstore.json") == "storage/docstore.json"
