@@ -30,6 +30,9 @@ _FROM_LIST_END = frozenset(
         "returning",
         "for",
         "select",
+        "into",
+        "set",
+        "update",
     }
 )
 # Words after which "(" starts a subquery or a list, not a function call.
@@ -59,7 +62,7 @@ _NOT_FUNCTION_NAMES = frozenset(
 
 
 def _tokenize_sql(
-    command: str, backslash_escapes: bool = False
+    command: str, backslash_escapes: bool = False, bracket_quotes: bool = False
 ) -> List[Tuple[str, str, int]]:
     """
     Split SQL into (kind, text, start) tokens.
@@ -96,10 +99,14 @@ def _tokenize_sql(
                     j += 1
             tokens.append(("string", command[i : j + 1], i))
             i = j + 1
-        elif char in _CLOSING_QUOTE:
+        elif char in _CLOSING_QUOTE and (char != "[" or bracket_quotes):
             closing = _CLOSING_QUOTE[char]
             j = i + 1
             while j < n:
+                # MySQL "..." strings use backslash escapes too
+                if backslash_escapes and closing == '"' and command[j] == "\\":
+                    j += 2
+                    continue
                 if command[j] == closing:
                     if closing != "]" and command.startswith(closing * 2, j):
                         j += 2
@@ -173,7 +180,10 @@ def _cte_names(tokens: List[Tuple[str, str, int]], words: List[str]) -> Set[str]
 
 
 def _add_schema_prefix_to_sql(
-    command: str, schema: str, backslash_escapes: bool = False
+    command: str,
+    schema: str,
+    backslash_escapes: bool = False,
+    bracket_quotes: bool = False,
 ) -> str:
     """
     Add ``schema.`` in front of table names in FROM and JOIN clauses.
@@ -182,7 +192,7 @@ def _add_schema_prefix_to_sql(
     qualified are left alone. Text inside strings, comments and quoted
     identifiers is never treated as SQL.
     """
-    tokens = _tokenize_sql(command, backslash_escapes)
+    tokens = _tokenize_sql(command, backslash_escapes, bracket_quotes)
     words = [text.lower() if kind == "word" else "" for kind, text, _ in tokens]
     cte_names = _cte_names(tokens, words)
 
@@ -254,9 +264,14 @@ def _add_schema_prefix_to_sql(
             elif word in _FROM_LIST_END:
                 from_depths.remove(depth)
 
-    for pos in reversed(inserts):
-        command = command[:pos] + f"{schema}." + command[pos:]
-    return command
+    parts: List[str] = []
+    last = 0
+    for pos in inserts:
+        parts.append(command[last:pos])
+        parts.append(f"{schema}.")
+        last = pos
+    parts.append(command[last:])
+    return "".join(parts)
 
 
 class SQLDatabase:
@@ -473,8 +488,13 @@ class SQLDatabase:
         """
         if not self._schema:
             return command
-        backslash_escapes = self._engine.dialect.name in ("mysql", "mariadb")
-        return _add_schema_prefix_to_sql(command, self._schema, backslash_escapes)
+        dialect = self._engine.dialect.name
+        return _add_schema_prefix_to_sql(
+            command,
+            self._schema,
+            backslash_escapes=dialect in ("mysql", "mariadb"),
+            bracket_quotes=dialect in ("mssql", "sqlite"),
+        )
 
     def run_sql(self, command: str) -> Tuple[str, Dict]:
         """

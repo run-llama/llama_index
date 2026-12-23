@@ -278,6 +278,23 @@ def test_schema_prefix_case_insensitive(sql_database: SQLDatabase) -> None:
             "SELECT a, b FROM users GROUP BY a, b ORDER BY a, b",
             "SELECT a, b FROM s.users GROUP BY a, b ORDER BY a, b",
         ),
+        (
+            "UPDATE t JOIN u ON t.id = u.id SET a = 1, b = 2",
+            "UPDATE t JOIN s.u ON t.id = u.id SET a = 1, b = 2",
+        ),
+        (
+            "INSERT INTO t SELECT * FROM u ON CONFLICT (a) DO UPDATE SET a = 1, b = 2",
+            "INSERT INTO t SELECT * FROM s.u ON CONFLICT (a) DO UPDATE SET a = 1, b = 2",
+        ),
+        (
+            "INSERT INTO t SELECT * FROM u ON DUPLICATE KEY UPDATE a = 1, b = 2",
+            "INSERT INTO t SELECT * FROM s.u ON DUPLICATE KEY UPDATE a = 1, b = 2",
+        ),
+        # brackets are array syntax unless bracket_quotes is set
+        (
+            "SELECT ARRAY[(SELECT id FROM users)] FROM t",
+            "SELECT ARRAY[(SELECT id FROM s.users)] FROM s.t",
+        ),
     ],
 )
 def test_add_schema_prefix_to_sql(sql: str, expected: str) -> None:
@@ -288,3 +305,13 @@ def test_add_schema_prefix_to_sql_backslash_escapes() -> None:
     sql = r"SELECT 'it\'s FROM x' FROM users"
     expected = r"SELECT 'it\'s FROM x' FROM s.users"
     assert _add_schema_prefix_to_sql(sql, "s", backslash_escapes=True) == expected
+
+    sql = r'SELECT "it\"s FROM x" FROM users'
+    expected = r'SELECT "it\"s FROM x" FROM s.users'
+    assert _add_schema_prefix_to_sql(sql, "s", backslash_escapes=True) == expected
+
+
+def test_add_schema_prefix_to_sql_bracket_quotes() -> None:
+    sql = "SELECT [FROM x] FROM [users]"
+    expected = "SELECT [FROM x] FROM s.[users]"
+    assert _add_schema_prefix_to_sql(sql, "s", bracket_quotes=True) == expected
