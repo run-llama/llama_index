@@ -70,13 +70,13 @@ def _to_lance_filter(
             filter.operator == FilterOperator.TEXT_MATCH
             or filter.operator == FilterOperator.NE
         ):
-            filters.append(f"{key}{operator}'%{filter.value}%'")
+            pattern = _sql_string_literal(f"%{filter.value!s}%")
+            filters.append(f"{key}{operator}{pattern}")
         elif isinstance(filter.value, list):
             processed_values = []
             for v in filter.value:
                 if isinstance(v, str):
-                    safe_v = v.replace("'", "''")
-                    processed_values.append(f"'{safe_v}'")
+                    processed_values.append(_sql_string_literal(v))
                 else:
                     processed_values.append(str(v))
             val = ",".join(processed_values)
@@ -84,7 +84,7 @@ def _to_lance_filter(
         elif isinstance(filter.value, (int, float)):
             filters.append(f"{key}{operator}{filter.value}")
         else:
-            filters.append(f"{key}{operator}'{filter.value!s}'")
+            filters.append(f"{key}{operator}{_sql_string_literal(str(filter.value))}")
     if standard_filters.condition == FilterCondition.OR:
         return " OR ".join(filters)
     else:
@@ -440,7 +440,10 @@ class LanceDBVectorStore(BasePydanticVectorStore):
             node_ids (List[str]): The list of node_ids to delete.
 
         """
-        self.table.delete(f"id in {_sql_in_list(node_ids)}")
+        table = self.table
+        if not node_ids:
+            return
+        table.delete(f"id in {_sql_in_list(node_ids)}")
 
     def get_nodes(
         self,
