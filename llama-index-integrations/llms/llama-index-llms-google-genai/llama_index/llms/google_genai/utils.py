@@ -553,11 +553,17 @@ async def prepare_chat_params(
     # Copy the list to avoid mutating the caller's original, which would
     # strip the system message on retries (e.g. after a 429 rate-limit).
     messages = list(messages)
-    system_message: str | None = None
-    if messages and messages[0].role == MessageRole.SYSTEM:
-        sys_msg = messages.pop(0)
-        system_message = sys_msg.content
+    # Every system message is an instruction for the model, no matter where it
+    # appears: Gemini only accepts them via system_instruction, so later ones
+    # must be lifted too instead of leaking into the end user's turn.
+    system_contents = [
+        msg.content for msg in messages if msg.role == MessageRole.SYSTEM
+    ]
+    system_message: str | None = (
+        "\n\n".join(system_contents) if system_contents else None
+    )
     # Now messages contains the rest of the chat history
+    messages = [msg for msg in messages if msg.role != MessageRole.SYSTEM]
 
     # Merge messages with the same role
     merged_messages = merge_neighboring_same_role_messages(messages)
