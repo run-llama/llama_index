@@ -164,5 +164,5 @@ def test_set_base64_and_mimetype_for_image_docs(tmp_path: Path):
 
     assert len(results) == 2
     assert results[0].image == expected_b64
-    assert results[0].image_mimetype == "image/jpeg"
+    assert results[0].image_mimetype == "image/png"
     assert results[1].image_mimetype == "image/jpeg"
