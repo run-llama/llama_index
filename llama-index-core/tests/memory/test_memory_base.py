@@ -7,7 +7,7 @@ from llama_index.core.base.llms.types import (
     AudioBlock,
     VideoBlock,
 )
-from llama_index.core.memory.memory import Memory
+from llama_index.core.memory.memory import InsertMethod, Memory
 from llama_index.core.storage.chat_store.sql import MessageStatus
 
 
@@ -337,3 +337,16 @@ async def test_manage_queue_only_tool_message_remaining():
         assert cur_messages[0].role == "user", (
             f"First message must be 'user', got '{cur_messages[0].role}'"
         )
+
+
+@pytest.mark.parametrize("method", [InsertMethod.SYSTEM, InsertMethod.USER])
+def test_insert_memory_content_keeps_saved_message_unchanged(method):
+    memory = Memory.from_defaults(insert_method=method, tokenizer_fn=list)
+    saved = ChatMessage(role=method.value, content="base")
+    note = ChatMessage(role="user", content="note").blocks
+
+    first = memory._insert_memory_content([], note, [saved])
+    second = memory._insert_memory_content([], note, [saved])
+
+    assert saved.content == "base"
+    assert first[0].blocks == second[0].blocks == [*note, *saved.blocks]

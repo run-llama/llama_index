@@ -594,10 +594,10 @@ class Memory(BaseMemory):
 
                 if system_idx is not None:
                     # Update existing system message
-                    result[system_idx].blocks = [
-                        *memory_content,
-                        *result[system_idx].blocks,
-                    ]
+                    target = result[system_idx]
+                    result[system_idx] = target.model_copy(
+                        update={"blocks": [*memory_content, *target.blocks]}
+                    )
                 else:
                     # Create new system message at the beginning
                     result.insert(0, ChatMessage(role="system", blocks=memory_content))
@@ -612,10 +612,10 @@ class Memory(BaseMemory):
                     # Get actual index (since we enumerated in reverse)
                     actual_idx = len(result) - 1 - session_idx
                     # Update existing user message
-                    result[actual_idx].blocks = [
-                        *memory_content,
-                        *result[actual_idx].blocks,
-                    ]
+                    target = result[actual_idx]
+                    result[actual_idx] = target.model_copy(
+                        update={"blocks": [*memory_content, *target.blocks]}
+                    )
                 else:
                     result.append(ChatMessage(role="user", blocks=memory_content))
 
