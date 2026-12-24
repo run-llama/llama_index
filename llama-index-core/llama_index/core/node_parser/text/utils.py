@@ -87,7 +87,7 @@ def _split_cjk_sentences(sentence: str) -> List[str]:
     """
     Split a punkt sentence further on CJK sentence terminators.
 
-    The terminator (plus any closing quotes/brackets and trailing spaces)
+    The terminator (plus any closing quotes/brackets and trailing whitespace)
     stays with the sentence it ends, mirroring how punkt sentences keep
     their trailing whitespace. Text without CJK terminators is returned
     unchanged. Empty input returns ``[""]``.
@@ -96,7 +96,7 @@ def _split_cjk_sentences(sentence: str) -> List[str]:
     start = 0
     for match in _CJK_SENTENCE_END.finditer(sentence):
         end = match.end()
-        while end < len(sentence) and sentence[end] in " \t":
+        while end < len(sentence) and sentence[end].isspace():
             end += 1
         if end < len(sentence):
             parts.append(sentence[start:end])

@@ -79,3 +79,19 @@ def test_sentence_splitter_cjk_chunking() -> None:
     chunks = splitter.split_text(text)
     assert "".join(chunks) == text
     assert all(chunk.endswith(("。", "！", "？")) for chunk in chunks)
+
+
+def test_cjk_trailing_newline_absorbed() -> None:
+    split = split_by_sentence_tokenizer()
+    assert split("今天天氣很好。我們去公園散步吧。\n") == [
+        "今天天氣很好。",
+        "我們去公園散步吧。\n",
+    ]
+
+
+def test_cjk_newline_between_sentences_absorbed() -> None:
+    split = split_by_sentence_tokenizer()
+    assert split("今天天氣很好。\n我們去公園散步吧。") == [
+        "今天天氣很好。\n",
+        "我們去公園散步吧。",
+    ]
