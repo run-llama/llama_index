@@ -2,7 +2,13 @@
 
 import pytest
 
-from llama_index.core.tools.calling import acall_tool, call_tool
+from llama_index.core.llms.llm import ToolSelection
+from llama_index.core.tools.calling import (
+    acall_tool,
+    acall_tool_with_selection,
+    call_tool,
+    call_tool_with_selection,
+)
 from llama_index.core.tools.function_tool import FunctionTool
 
 
@@ -57,3 +63,42 @@ def test_call_tool_supports_positional_only_function_tool() -> None:
     output = call_tool(tool, {"query": "LlamaIndex"})
 
     assert output.raw_output == "LlamaIndex"
+
+
+def test_call_tool_with_selection_unknown_tool_returns_error() -> None:
+    def lookup(query: str) -> str:
+        return query
+
+    tool = FunctionTool.from_defaults(lookup)
+    selection = ToolSelection(
+        tool_id="call_1",
+        tool_name="missing_tool",
+        tool_kwargs={"query": "LlamaIndex"},
+    )
+
+    output = call_tool_with_selection(selection, [tool])
+
+    assert output.is_error
+    assert output.tool_name == "missing_tool"
+    assert "missing_tool" in output.content
+    assert output.raw_input == {"query": "LlamaIndex"}
+
+
+@pytest.mark.asyncio
+async def test_acall_tool_with_selection_unknown_tool_returns_error() -> None:
+    def lookup(query: str) -> str:
+        return query
+
+    tool = FunctionTool.from_defaults(lookup)
+    selection = ToolSelection(
+        tool_id="call_1",
+        tool_name="missing_tool",
+        tool_kwargs={"query": "LlamaIndex"},
+    )
+
+    output = await acall_tool_with_selection(selection, [tool])
+
+    assert output.is_error
+    assert output.tool_name == "missing_tool"
+    assert "missing_tool" in output.content
+    assert output.raw_input == {"query": "LlamaIndex"}
