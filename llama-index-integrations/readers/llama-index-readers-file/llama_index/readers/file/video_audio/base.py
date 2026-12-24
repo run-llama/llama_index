@@ -6,11 +6,14 @@ Contains parsers for mp3, mp4 files.
 """
 
 from pathlib import Path
+from shutil import copyfileobj
+from tempfile import TemporaryDirectory
 from typing import Any, Dict, List, Optional, cast
 import logging
 from fsspec import AbstractFileSystem
 
 from llama_index.core.readers.base import BaseReader
+from llama_index.core.readers.file.base import is_default_fs
 from llama_index.core.schema import Document
 
 logger = logging.getLogger(__name__)
@@ -51,27 +54,16 @@ class VideoAudioReader(BaseReader):
         """Parse file."""
         import whisper
 
-        if file.name.endswith("mp4"):
-            try:
-                from pydub import AudioSegment
-            except ImportError:
-                raise ImportError("Please install pydub 'pip install pydub' ")
-            if fs:
-                with fs.open(file, "rb") as f:
-                    video = AudioSegment.from_file(f, format="mp4")
-            else:
-                # open file
-                video = AudioSegment.from_file(file, format="mp4")
-
-            # Extract audio from video
-            audio = video.split_to_mono()[0]
-
-            file_str = str(file)[:-4] + ".mp3"
-            # export file
-            audio.export(file_str, format="mp3")
-
         model = cast(whisper.Whisper, self.parser_config["model"])
-        result = model.transcribe(str(file))
+        # Whisper decodes both audio and video directly from a local path.
+        if fs is None or is_default_fs(fs):
+            result = model.transcribe(str(file))
+        else:
+            with TemporaryDirectory() as directory:
+                local_file = Path(directory) / f"media{file.suffix}"
+                with fs.open(str(file), "rb") as source, local_file.open("wb") as dest:
+                    copyfileobj(source, dest)
+                result = model.transcribe(str(local_file))
 
         transcript = result["text"]
 
