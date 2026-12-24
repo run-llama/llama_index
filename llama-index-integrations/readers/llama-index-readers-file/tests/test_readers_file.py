@@ -16,6 +16,7 @@ from llama_index.readers.file import (
     IPYNBReader,
     MarkdownReader,
     MboxReader,
+    PagedCSVReader,
     PandasCSVReader,
     PDFReader,
     PptxReader,
@@ -23,6 +24,15 @@ from llama_index.readers.file import (
     XMLReader,
     ImageTabularChartReader,
 )
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_paged_csv_quoted_first_header(tmp_path, encoding):
+    path = tmp_path / "contacts.csv"
+    path.write_text('"Last, First",City\n"Doe, Jane",Paris\n', encoding=encoding)
+
+    [doc] = PagedCSVReader().load_data(path)
+    assert doc.text == "Last, First: Doe, Jane\nCity: Paris"
 
 
 class FakeHWPFile:
