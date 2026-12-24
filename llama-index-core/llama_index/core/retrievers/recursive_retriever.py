@@ -1,4 +1,4 @@
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from llama_index.core.base.base_query_engine import BaseQueryEngine
 from llama_index.core.base.base_retriever import BaseRetriever
@@ -12,11 +12,94 @@ from llama_index.core.schema import (
     TextNode,
 )
 from llama_index.core.utils import print_text
+from llama_index.core.vector_stores.types import FilterCondition, MetadataFilters
+from llama_index.core.vector_stores.utils import build_metadata_filter_fn
 
 DEFAULT_QUERY_RESPONSE_TMPL = "Query: {query_str}\nResponse: {response}"
 
 
 RQN_TYPE = Union[BaseRetriever, BaseQueryEngine, BaseNode]
+
+
+def _extract_retriever_filters(
+    retriever: BaseRetriever,
+) -> Optional[MetadataFilters]:
+    """Return active MetadataFilters configured on a retriever or its wrapped child."""
+    visited: set[int] = set()
+    current: Any = retriever
+    while current is not None and id(current) not in visited:
+        visited.add(id(current))
+        for attr in ("_filters", "filters"):
+            candidate = getattr(current, attr, None)
+            if isinstance(candidate, MetadataFilters) and candidate.filters:
+                return candidate
+        next_retriever = None
+        for wrapper_attr in ("_retriever", "_vector_retriever"):
+            wrapped = getattr(current, wrapper_attr, None)
+            if isinstance(wrapped, BaseRetriever):
+                next_retriever = wrapped
+                break
+        current = next_retriever
+    return None
+
+
+def _node_metadata_for_filter(node: BaseNode) -> Mapping[str, Any]:
+    """Build a read-only metadata view including ref_doc_id aliases used by vector stores."""
+    metadata = dict(node.metadata)
+    if node.ref_doc_id is not None:
+        metadata.setdefault("document_id", node.ref_doc_id)
+        metadata.setdefault("doc_id", node.ref_doc_id)
+        metadata.setdefault("ref_doc_id", node.ref_doc_id)
+    return metadata
+
+
+def _node_matches_metadata_filters(
+    node: BaseNode,
+    metadata_filters: MetadataFilters,
+    metadata: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    """Return True if a node's metadata satisfies the given (possibly nested) MetadataFilters."""
+    if not metadata_filters.filters:
+        return True
+
+    node_metadata = (
+        metadata if metadata is not None else _node_metadata_for_filter(node)
+    )
+    has_nested = any(isinstance(f, MetadataFilters) for f in metadata_filters.filters)
+    if not has_nested:
+        filter_fn = build_metadata_filter_fn(lambda _: node_metadata, metadata_filters)
+        return filter_fn(node.node_id)
+
+    condition = metadata_filters.condition or FilterCondition.AND
+    results = []
+    for sub_filter in metadata_filters.filters:
+        if isinstance(sub_filter, MetadataFilters):
+            results.append(
+                _node_matches_metadata_filters(node, sub_filter, node_metadata)
+            )
+        else:
+            leaf_fn = build_metadata_filter_fn(
+                lambda _: node_metadata, MetadataFilters(filters=[sub_filter])
+            )
+            results.append(leaf_fn(node.node_id))
+
+    if condition == FilterCondition.AND:
+        return all(results)
+    if condition == FilterCondition.OR:
+        return any(results)
+    if condition == FilterCondition.NOT:
+        return not any(results)
+    raise ValueError(f"Invalid filter condition: {condition}")
+
+
+def _node_matches_all_filters(
+    node: BaseNode, active_filters: Sequence[MetadataFilters]
+) -> bool:
+    """Return True if a node satisfies every active MetadataFilters constraint."""
+    node_metadata = _node_metadata_for_filter(node)
+    return all(
+        _node_matches_metadata_filters(node, mf, node_metadata) for mf in active_filters
+    )
 
 
 class RecursiveRetriever(BaseRetriever):
@@ -82,7 +165,10 @@ class RecursiveRetriever(BaseRetriever):
         return deduplicate_nodes
 
     def _query_retrieved_nodes(
-        self, query_bundle: QueryBundle, nodes_with_score: List[NodeWithScore]
+        self,
+        query_bundle: QueryBundle,
+        nodes_with_score: List[NodeWithScore],
+        active_filters: Optional[Sequence[MetadataFilters]] = None,
     ) -> Tuple[List[NodeWithScore], List[NodeWithScore]]:
         """
         Query for retrieved nodes.
@@ -121,6 +207,7 @@ class RecursiveRetriever(BaseRetriever):
                     query_bundle,
                     query_id=node.index_id,
                     cur_similarity=node_with_score.score,
+                    active_filters=active_filters,
                 )
             else:
                 assert isinstance(node, TextNode)
@@ -160,6 +247,7 @@ class RecursiveRetriever(BaseRetriever):
         query_bundle: QueryBundle,
         query_id: Optional[str] = None,
         cur_similarity: Optional[float] = None,
+        active_filters: Optional[Sequence[MetadataFilters]] = None,
     ) -> Tuple[List[NodeWithScore], List[NodeWithScore]]:
         """Query recursively."""
         if self._verbose:
@@ -172,7 +260,10 @@ class RecursiveRetriever(BaseRetriever):
 
         obj = self._get_object(query_id)
         if isinstance(obj, BaseNode):
-            nodes_to_add = [NodeWithScore(node=obj, score=cur_similarity)]
+            if active_filters and not _node_matches_all_filters(obj, active_filters):
+                nodes_to_add = []
+            else:
+                nodes_to_add = [NodeWithScore(node=obj, score=cur_similarity)]
             additional_nodes: List[NodeWithScore] = []
         elif isinstance(obj, BaseRetriever):
             with self.callback_manager.event(
@@ -182,8 +273,15 @@ class RecursiveRetriever(BaseRetriever):
                 nodes = obj.retrieve(query_bundle)
                 event.on_end(payload={EventPayload.NODES: nodes})
 
+            next_filters = list(active_filters) if active_filters else []
+            retriever_filters = _extract_retriever_filters(obj)
+            if retriever_filters is not None:
+                next_filters.append(retriever_filters)
+
             nodes_to_add, additional_nodes = self._query_retrieved_nodes(
-                query_bundle, nodes
+                query_bundle,
+                nodes,
+                active_filters=next_filters or None,
             )
 
         elif isinstance(obj, BaseQueryEngine):
