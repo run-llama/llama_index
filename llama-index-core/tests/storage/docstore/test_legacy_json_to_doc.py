@@ -39,3 +39,23 @@ def test_legacy_json_to_doc_unknown_type_raises():
     }
     with pytest.raises(ValueError):
         legacy_json_to_doc(doc_dict)
+
+
+@pytest.mark.parametrize("key", ["extra_info", "relationships"])
+def test_legacy_json_to_doc_handles_explicit_null(key):
+    # dict.get(key, default) returns None, not default, when key is present
+    # with an explicit null value - extra_info already guarded against this
+    # (`or {}`); relationships must too.
+    doc_dict = {
+        TYPE_KEY: TextNode.get_type(),
+        DATA_KEY: {
+            "text": "hello",
+            "extra_info": {},
+            "doc_id": "x",
+            "relationships": {},
+            key: None,
+        },
+    }
+    node = legacy_json_to_doc(doc_dict)
+    assert node.id_ == "x"
+    assert node.relationships == {}
