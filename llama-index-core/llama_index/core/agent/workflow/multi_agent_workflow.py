@@ -25,6 +25,7 @@ from llama_index.core.agent.workflow.base_agent import (
     DEFAULT_AGENT_DESCRIPTION,
     DEFAULT_MAX_ITERATIONS,
     _get_waiting_for_event_exception,
+    _return_direct_message,
 )
 from llama_index.core.agent.workflow.prompts import DEFAULT_EARLY_STOPPING_PROMPT
 from llama_index.core.agent.workflow.function_agent import FunctionAgent
@@ -727,10 +728,7 @@ class AgentWorkflow(Workflow, PromptMixin, metaclass=AgentWorkflowMeta):
 
             # always finalize the agent, even if we're just handing off
             result = AgentOutput(
-                response=ChatMessage(
-                    role="assistant",
-                    content=return_direct_tool.tool_output.content or "",
-                ),
+                response=_return_direct_message(return_direct_tool.tool_output),
                 tool_calls=[
                     ToolSelection(
                         tool_id=t.tool_id,
