@@ -48,19 +48,23 @@ def test_missing_reference_is_scored_reference_free(reference: Any) -> None:
     assert PLACEHOLDER in judge.last_prompt
 
 
-def test_reference_is_forwarded_to_the_judge() -> None:
-    """A provided reference reaches the judge and replaces the placeholder."""
+@pytest.mark.parametrize(
+    "reference", ["Canberra", "   "], ids=["text", "whitespace-only"]
+)
+def test_reference_is_forwarded_to_the_judge(reference: str) -> None:
+    """A provided reference reaches the judge unchanged, even if whitespace-only."""
     judge = RecordingJudge()
     result = CorrectnessEvaluator(llm=judge).evaluate(
         query="What is the capital of Australia?",
         response="Sydney",
-        reference="Canberra",
+        reference=reference,
     )
 
     assert result.score == 5.0
     assert PLACEHOLDER not in judge.last_prompt
-    assert "## Reference Answer\nCanberra" in judge.last_prompt
-    assert "## Generated Answer\nSydney" in judge.last_prompt
+    assert f"## Reference Answer\n{reference}\n\n## Generated Answer\nSydney" in (
+        judge.last_prompt
+    )
 
 
 def test_query_and_response_are_still_required() -> None:
