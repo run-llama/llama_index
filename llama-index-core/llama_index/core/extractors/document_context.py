@@ -13,7 +13,6 @@ from typing import (
     Sequence,
     Set,
     Union,
-    cast,
 )
 from typing_extensions import TypeGuard
 
@@ -21,13 +20,10 @@ from llama_index.core import Settings
 from llama_index.core.async_utils import DEFAULT_NUM_WORKERS, run_jobs
 from llama_index.core.extractors import BaseExtractor
 from llama_index.core.llms import (
-    AudioBlock,
     ChatMessage,
     ChatResponse,
-    ImageBlock,
     LLM,
     TextBlock,
-    DocumentBlock,
 )
 from llama_index.core.schema import BaseNode, Node, TextNode
 from llama_index.core.storage.docstore.types import BaseDocumentStore
@@ -207,17 +203,14 @@ class DocumentContextExtractor(BaseExtractor):
                     messages, max_tokens=self.max_output_tokens, extra_headers=headers
                 )
 
-                first_block: Union[TextBlock, ImageBlock, AudioBlock, DocumentBlock] = (
-                    cast(
-                        Union[TextBlock, ImageBlock, AudioBlock, DocumentBlock],
-                        response.message.blocks[0],
-                    )
-                )
-                if isinstance(first_block, TextBlock):
-                    metadata[key] = first_block.text
+                # The text is not always the first block, reasoning models return
+                # a ThinkingBlock before it
+                context = response.message.content
+                if context:
+                    metadata[key] = context
                 else:
                     logging.warning(
-                        f"Received non-text block type: {type(first_block)}"
+                        f"Received no text in the response for node {node.node_id}"
                     )
                 return metadata
 

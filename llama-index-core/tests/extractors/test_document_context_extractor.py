@@ -1,5 +1,6 @@
 import pytest
 
+from llama_index.core.base.llms.types import TextBlock, ThinkingBlock
 from llama_index.core.extractors import DocumentContextExtractor
 from llama_index.core.llms import ChatMessage, ChatResponse, MockLLM
 from llama_index.core.schema import Document, NodeRelationship, TextNode
@@ -169,3 +170,31 @@ async def test_multiple_documents_context(
     assert len(metadata_list) == 2
     for metadata in metadata_list:
         assert "context" in metadata
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("blocks", "expected_metadata"),
+    [
+        (
+            [ThinkingBlock(content="Let me think."), TextBlock(text="The context")],
+            {"context": "The context"},
+        ),
+        # all the output tokens were spent on thinking
+        ([ThinkingBlock(content="Let me think.")], {}),
+        ([ThinkingBlock(content="Let me think."), TextBlock(text="")], {}),
+    ],
+)
+async def test_context_extraction_with_thinking_block(
+    docstore, sample_documents, create_text_nodes, blocks, expected_metadata
+):
+    """Reasoning models return a ThinkingBlock before the text."""
+
+    class ThinkingLLM(MockLLM):
+        def chat(self, messages, **kwargs):
+            return ChatResponse(message=ChatMessage(role="assistant", blocks=blocks))
+
+    extractor = DocumentContextExtractor(docstore=docstore, llm=ThinkingLLM())
+    nodes = create_text_nodes(sample_documents[0], ["This is chapter 1."])
+
+    assert await extractor.aextract(nodes) == [expected_metadata]
