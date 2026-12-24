@@ -310,3 +310,52 @@ async def test_streamable_http_tuple_unpack():
 
     # streamable_http_client was called for the https endpoint
     assert mock_shc.called
+
+@pytest.mark.asyncio
+async def test_call_tool_unwraps_single_exception_group():
+    """A lone MCP failure must surface as itself, not as a TaskGroup message."""
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, MagicMock
+
+    client = BasicMCPClient("https://example.com/mcp")
+    leaf = RuntimeError("Server returned an error response")
+    grouped = ExceptionGroup(
+        "unhandled errors in a TaskGroup",
+        [ExceptionGroup("unhandled errors in a TaskGroup", [leaf])],
+    )
+    session = MagicMock()
+    session.call_tool = AsyncMock(side_effect=grouped)
+
+    @asynccontextmanager
+    async def fake_run_session():
+        yield session
+
+    client._run_session = fake_run_session
+
+    with pytest.raises(RuntimeError, match="Server returned an error response"):
+        await client.call_tool("get_order", {"order_id": "10021"})
+
+
+@pytest.mark.asyncio
+async def test_call_tool_keeps_multi_error_exception_group():
+    """Several distinct failures stay grouped instead of dropping all but one."""
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, MagicMock
+
+    client = BasicMCPClient("https://example.com/mcp")
+    grouped = ExceptionGroup(
+        "unhandled errors in a TaskGroup",
+        [RuntimeError("first"), ValueError("second")],
+    )
+    session = MagicMock()
+    session.call_tool = AsyncMock(side_effect=grouped)
+
+    @asynccontextmanager
+    async def fake_run_session():
+        yield session
+
+    client._run_session = fake_run_session
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        await client.call_tool("get_order", {"order_id": "10021"})
+    assert len(excinfo.value.exceptions) == 2
