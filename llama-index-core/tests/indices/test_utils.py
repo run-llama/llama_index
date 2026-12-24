@@ -34,3 +34,19 @@ def test_default_parse_choice_select_answer_fn(answer):
     answer_nums, answer_relevances = default_parse_choice_select_answer_fn(answer, 5)
     assert answer_nums == [2, 4]
     assert answer_relevances == [8, 6]
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("Doc: 1, Relevance: 0.9\nDoc: 2, Relevance: 0.25", [0.9, 0.25]),
+        ("Doc: 1, Relevance: 7.5\nDoc: 2, Relevance: 10", [7.5, 10.0]),
+        ("Doc: 1, Relevance: .8\nDoc: 2, Relevance: 8/10", [0.8, 8.0]),
+    ],
+)
+def test_default_parse_choice_select_answer_fn_decimal_relevance(answer, expected):
+    from llama_index.core.indices.utils import default_parse_choice_select_answer_fn
+
+    answer_nums, answer_relevances = default_parse_choice_select_answer_fn(answer, 5)
+    assert answer_nums == [1, 2]
+    assert answer_relevances == expected
