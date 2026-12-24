@@ -315,3 +315,20 @@ def test_add_schema_prefix_to_sql_bracket_quotes() -> None:
     sql = "SELECT [FROM x] FROM [users]"
     expected = "SELECT [FROM x] FROM s.[users]"
     assert _add_schema_prefix_to_sql(sql, "s", bracket_quotes=True) == expected
+
+
+@pytest.mark.parametrize(
+    ("sql", "expected"),
+    [
+        (
+            "SELECT 1 /* /* x */ FROM y */ FROM users",
+            "SELECT 1 /* /* x */ FROM y */ FROM s.users",
+        ),
+        (
+            "SELECT 1 /* a /* b */ it's */ FROM users",
+            "SELECT 1 /* a /* b */ it's */ FROM s.users",
+        ),
+    ],
+)
+def test_add_schema_prefix_to_sql_nested_comments(sql: str, expected: str) -> None:
+    assert _add_schema_prefix_to_sql(sql, "s", nested_comments=True) == expected

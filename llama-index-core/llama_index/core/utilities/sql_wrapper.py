@@ -62,7 +62,10 @@ _NOT_FUNCTION_NAMES = frozenset(
 
 
 def _tokenize_sql(
-    command: str, backslash_escapes: bool = False, bracket_quotes: bool = False
+    command: str,
+    backslash_escapes: bool = False,
+    bracket_quotes: bool = False,
+    nested_comments: bool = False,
 ) -> List[Tuple[str, str, int]]:
     """
     Split SQL into (kind, text, start) tokens.
@@ -80,8 +83,17 @@ def _tokenize_sql(
             end = command.find("\n", i)
             i = n if end == -1 else end
         elif command.startswith("/*", i):
-            end = command.find("*/", i + 2)
-            i = n if end == -1 else end + 2
+            depth, j = 1, i + 2
+            while depth and j < n:
+                if command.startswith("*/", j):
+                    depth -= 1
+                    j += 2
+                elif nested_comments and command.startswith("/*", j):
+                    depth += 1
+                    j += 2
+                else:
+                    j += 1
+            i = j
         elif char == "'":
             # PostgreSQL E'...' strings always use backslash escapes
             escapes = backslash_escapes or (
@@ -184,6 +196,7 @@ def _add_schema_prefix_to_sql(
     schema: str,
     backslash_escapes: bool = False,
     bracket_quotes: bool = False,
+    nested_comments: bool = False,
 ) -> str:
     """
     Add ``schema.`` in front of table names in FROM and JOIN clauses.
@@ -192,7 +205,7 @@ def _add_schema_prefix_to_sql(
     qualified are left alone. Text inside strings, comments and quoted
     identifiers is never treated as SQL.
     """
-    tokens = _tokenize_sql(command, backslash_escapes, bracket_quotes)
+    tokens = _tokenize_sql(command, backslash_escapes, bracket_quotes, nested_comments)
     words = [text.lower() if kind == "word" else "" for kind, text, _ in tokens]
     cte_names = _cte_names(tokens, words)
 
@@ -494,6 +507,7 @@ class SQLDatabase:
             self._schema,
             backslash_escapes=dialect in ("mysql", "mariadb"),
             bracket_quotes=dialect in ("mssql", "sqlite"),
+            nested_comments=dialect == "postgresql",
         )
 
     def run_sql(self, command: str) -> Tuple[str, Dict]:
