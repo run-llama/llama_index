@@ -85,6 +85,19 @@ async def acall_tool(tool: BaseTool, arguments: dict) -> ToolOutput:
         )
 
 
+def _tool_not_found_output(tool_call: ToolSelection) -> ToolOutput:
+    """Build an error ToolOutput for a tool call naming a tool that is not available."""
+    error_msg = f"Tool '{tool_call.tool_name}' not found in tools."
+    return ToolOutput(
+        content="Encountered error: " + error_msg,
+        tool_name=tool_call.tool_name,
+        raw_input=tool_call.tool_kwargs,
+        raw_output=error_msg,
+        is_error=True,
+        exception=KeyError(error_msg),
+    )
+
+
 def call_tool_with_selection(
     tool_call: ToolSelection,
     tools: Sequence["BaseTool"],
@@ -98,7 +111,9 @@ def call_tool_with_selection(
         arguments_str = json.dumps(tool_call.tool_kwargs)
         print("=== Calling Function ===")
         print(f"Calling function: {name} with args: {arguments_str}")
-    tool = tools_by_name[name]
+    tool = tools_by_name.get(name)
+    if tool is None:
+        return _tool_not_found_output(tool_call)
     output = call_tool(tool, tool_call.tool_kwargs)
 
     if verbose:
@@ -121,7 +136,9 @@ async def acall_tool_with_selection(
         arguments_str = json.dumps(tool_call.tool_kwargs)
         print("=== Calling Function ===")
         print(f"Calling function: {name} with args: {arguments_str}")
-    tool = tools_by_name[name]
+    tool = tools_by_name.get(name)
+    if tool is None:
+        return _tool_not_found_output(tool_call)
     output = await acall_tool(tool, tool_call.tool_kwargs)
 
     if verbose:

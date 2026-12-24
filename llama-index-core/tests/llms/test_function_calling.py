@@ -154,6 +154,66 @@ async def test_apredict_and_call_throws_if_error_on_tool(
         await llm.apredict_and_call(tools=[person_tool], error_on_tool_error=True)
 
 
+def test_predict_and_call_unknown_tool_returns_error(person_tool: FunctionTool) -> None:
+    """A hallucinated tool name returns an error ToolOutput instead of raising KeyError."""
+    unknown_selection = ToolSelection(
+        tool_id="call_1",
+        tool_name="missing_tool",
+        tool_kwargs={"query": "LlamaIndex"},
+    )
+    llm = MockFunctionCallingLLM([unknown_selection])
+    response = llm.predict_and_call(tools=[person_tool])
+    assert len(response.sources) == 1
+    assert response.sources[0].is_error
+    assert "missing_tool" in response.sources[0].content
+
+
+def test_predict_and_call_unknown_tool_throws_if_error_on_tool(
+    person_tool: FunctionTool,
+) -> None:
+    """error_on_tool_error raises ValueError, not KeyError, for an unknown tool."""
+    unknown_selection = ToolSelection(
+        tool_id="call_1",
+        tool_name="missing_tool",
+        tool_kwargs={"query": "LlamaIndex"},
+    )
+    llm = MockFunctionCallingLLM([unknown_selection])
+    with pytest.raises(ValueError, match="missing_tool"):
+        llm.predict_and_call(tools=[person_tool], error_on_tool_error=True)
+
+
+@pytest.mark.asyncio
+async def test_apredict_and_call_unknown_tool_returns_error(
+    person_tool: FunctionTool,
+) -> None:
+    """Async variant returns an error ToolOutput instead of raising KeyError."""
+    unknown_selection = ToolSelection(
+        tool_id="call_1",
+        tool_name="missing_tool",
+        tool_kwargs={"query": "LlamaIndex"},
+    )
+    llm = MockFunctionCallingLLM([unknown_selection])
+    response = await llm.apredict_and_call(tools=[person_tool])
+    assert len(response.sources) == 1
+    assert response.sources[0].is_error
+    assert "missing_tool" in response.sources[0].content
+
+
+@pytest.mark.asyncio
+async def test_apredict_and_call_unknown_tool_throws_if_error_on_tool(
+    person_tool: FunctionTool,
+) -> None:
+    """Async error_on_tool_error raises ValueError, not KeyError, for an unknown tool."""
+    unknown_selection = ToolSelection(
+        tool_id="call_1",
+        tool_name="missing_tool",
+        tool_kwargs={"query": "LlamaIndex"},
+    )
+    llm = MockFunctionCallingLLM([unknown_selection])
+    with pytest.raises(ValueError, match="missing_tool"):
+        await llm.apredict_and_call(tools=[person_tool], error_on_tool_error=True)
+
+
 def test_tool_required_compatibility_without_support(
     person_tool: FunctionTool, person_tool_selection: ToolSelection
 ) -> None:
