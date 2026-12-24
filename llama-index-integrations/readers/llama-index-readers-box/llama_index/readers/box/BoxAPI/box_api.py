@@ -148,8 +148,9 @@ def download_file_by_id(box_client: BoxClient, box_file: File, temp_dir: str) ->
         BoxAPIError: If an error occurs while interacting with the Box API.
 
     """
-    # Save the downloaded file to the specified local directory.
-    file_path = os.path.join(temp_dir, box_file.name)
+    # Box file names are only unique within their parent folder.
+    file_dir = os.path.join(temp_dir, box_file.id)
+    file_path = os.path.join(file_dir, box_file.name)
 
     try:
         file_stream: ByteStream = box_client.downloads.download_file(box_file.id)
@@ -158,6 +159,7 @@ def download_file_by_id(box_client: BoxClient, box_file: File, temp_dir: str) ->
         return e.message
 
     logger.info(f"Downloading file: {box_file.id} {box_file.name} ")
+    os.makedirs(file_dir, exist_ok=True)
     with open(file_path, "wb") as file:
         shutil.copyfileobj(file_stream, file)
 
