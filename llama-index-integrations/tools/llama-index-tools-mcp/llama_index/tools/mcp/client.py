@@ -29,6 +29,20 @@ from pydantic import AnyUrl
 from llama_index.core.llms import ChatMessage, TextBlock, ImageBlock
 
 
+def _unwrap_single_exception_group(exc: ExceptionGroup) -> BaseException:
+    """Return the sole leaf of nested single-member exception groups.
+
+    The MCP client's task groups wrap transport/session failures in
+    exception groups, so ``str(exc)`` is only the group's own message
+    (e.g. "unhandled errors in a TaskGroup (1 sub-exception)") and the real
+    error never reaches the caller. A group holding several distinct errors
+    is returned unchanged.
+    """
+    while isinstance(exc, ExceptionGroup) and len(exc.exceptions) == 1:
+        exc = exc.exceptions[0]
+    return exc
+
+
 class StreamingHandler(logging.Handler):
     def __init__(
         self, callback: Callable, events: Optional[List[types.TextContent]]
@@ -304,27 +318,37 @@ class BasicMCPClient(ClientSession):
         progress_callback: Optional[ProgressFnT] = None,
     ) -> types.CallToolResult:
         """Call a tool on the MCP server."""
-        if self.tool_call_logs_callback is not None:
-            # we use a string stream so that we can recover all logs at the end of the session
-            handler = self._configure_tool_call_logs_callback()
+        try:
+            if self.tool_call_logs_callback is not None:
+                # we use a string stream so that we can recover all logs at the end of the session
+                handler = self._configure_tool_call_logs_callback()
 
-            async with self._run_session() as session:
-                result = await session.call_tool(
-                    tool_name, arguments=arguments, progress_callback=progress_callback
-                )
+                async with self._run_session() as session:
+                    result = await session.call_tool(
+                        tool_name,
+                        arguments=arguments,
+                        progress_callback=progress_callback,
+                    )
 
-                # get all logs by dividing the string with \n, since the format of the log has an \n at the end of the log message
-                extra_values = handler.getvalue().split("\n")
+                    # get all logs by dividing the string with \n, since the format of the log has an \n at the end of the log message
+                    extra_values = handler.getvalue().split("\n")
 
-                # pipe the logs list into tool_call_logs_callback
-                await self.tool_call_logs_callback(extra_values)
+                    # pipe the logs list into tool_call_logs_callback
+                    await self.tool_call_logs_callback(extra_values)
 
-                return result
-        else:
-            async with self._run_session() as session:
-                return await session.call_tool(
-                    tool_name, arguments=arguments, progress_callback=progress_callback
-                )
+                    return result
+            else:
+                async with self._run_session() as session:
+                    return await session.call_tool(
+                        tool_name,
+                        arguments=arguments,
+                        progress_callback=progress_callback,
+                    )
+        except ExceptionGroup as eg:
+            unwrapped = _unwrap_single_exception_group(eg)
+            if unwrapped is eg:
+                raise
+            raise unwrapped from eg
 
     async def list_tools(self) -> types.ListToolsResult:
         """List all available tools on the MCP server."""
