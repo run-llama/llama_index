@@ -80,6 +80,18 @@ def get_default_llm() -> LLM:
     return Settings.llm
 
 
+def _return_direct_message(tool_output: ToolOutput) -> ChatMessage:
+    """Preserve multimodal results and keep text-only replies in a single block."""
+    if all(isinstance(block, TextBlock) for block in tool_output.blocks):
+        return ChatMessage(role="assistant", content=tool_output.content or "")
+
+    # ToolOutput already validated these blocks. Avoid re-encoding binary media
+    # and let finalizers edit top-level fields without changing the tool result.
+    message = ChatMessage(role="assistant")
+    message.blocks = [block.model_copy() for block in tool_output.blocks]
+    return message
+
+
 class BaseWorkflowAgentMeta(WorkflowMeta, ModelMetaclass):
     """Metaclass for BaseWorkflowAgent that properly combines WorkflowMeta, BaseModel's metaclass, and ABCMeta."""
 
@@ -708,10 +720,7 @@ class BaseWorkflowAgent(
 
             # always finalize the agent, even if we're just handing off
             result = AgentOutput(
-                response=ChatMessage(
-                    role="assistant",
-                    content=return_direct_tool.tool_output.content or "",
-                ),
+                response=_return_direct_message(return_direct_tool.tool_output),
                 tool_calls=[
                     ToolSelection(
                         tool_id=t.tool_id,

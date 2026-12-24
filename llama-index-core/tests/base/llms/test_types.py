@@ -896,6 +896,22 @@ def test_image_block_resolve_image_buffer(png_1px: bytes):
     assert b.resolve_image() == img
 
 
+@pytest.mark.parametrize("encoded", [False, True], ids=["raw", "base64"])
+def test_image_block_serialize_buffer(
+    png_1px: bytes, png_1px_b64: bytes, encoded: bool
+) -> None:
+    data = png_1px_b64 if encoded else png_1px
+    buffer = BytesIO(data)
+    buffer.seek(3)
+    block = ImageBlock(image=buffer)
+
+    restored = ImageBlock.model_validate_json(block.model_dump_json())
+    assert restored.resolve_image().read() == png_1px
+    assert buffer.tell() == 3
+    assert block.model_dump()["image"] == data
+    assert buffer.tell() == 3
+
+
 def test_image_block_resolve_image_path(
     tmp_path: Path, png_1px_b64: bytes, png_1px: bytes
 ):

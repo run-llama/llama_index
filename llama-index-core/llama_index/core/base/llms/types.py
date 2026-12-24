@@ -39,6 +39,7 @@ from llama_index.core.bridge.pydantic import (
     ConfigDict,
     Field,
     FilePath,
+    SerializationInfo,
     field_serializer,
     field_validator,
     model_validator,
@@ -323,13 +324,22 @@ class ImageBlock(BaseContentBlock):
         return AnyUrl(url=url)
 
     @field_serializer("image")
-    def serialize_image(self, image: bytes | IOBase | None) -> bytes | None:
-        """Serialize the image field."""
+    def serialize_image(
+        self, image: bytes | IOBase | None, info: SerializationInfo
+    ) -> bytes | None:
+        """Serialize the image without consuming a caller-owned stream."""
         if isinstance(image, bytes):
             return image
         if isinstance(image, IOBase):
-            image.seek(0)
-            return image.read()
+            position = image.tell()
+            try:
+                image.seek(0)
+                data = image.read()
+            finally:
+                image.seek(position)
+            if info.mode == "json":
+                return resolve_binary(data, as_base64=True).read()
+            return data
         return None
 
     @model_validator(mode="after")
