@@ -20,11 +20,11 @@ class PagedCSVReader(BaseReader):
 
     Args:
         encoding (str): Encoding used to open the file.
-            utf-8 by default.
+            Defaults to UTF-8 with or without a byte order mark.
 
     """
 
-    def __init__(self, *args: Any, encoding: str = "utf-8", **kwargs: Any) -> None:
+    def __init__(self, *args: Any, encoding: str = "utf-8-sig", **kwargs: Any) -> None:
         """Init params."""
         super().__init__(*args, **kwargs)
         self._encoding = encoding
