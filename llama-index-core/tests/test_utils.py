@@ -302,6 +302,8 @@ def test_resolve_binary_data_url_keeps_fragment_and_query_in_payload() -> None:
     # Everything after the first comma is payload, so '#' and '?' are data and not URL delimiters
     assert resolve_binary(url="data:text/markdown,# Heading").read() == b"# Heading"
     assert resolve_binary(url="data:text/plain,a?b=1").read() == b"a?b=1"
+    # URL schemes are case insensitive
+    assert resolve_binary(url="DATA:text/plain,hello").read() == b"hello"
 
 
 def test_resolve_binary_data_url_with_base64_payload() -> None:
