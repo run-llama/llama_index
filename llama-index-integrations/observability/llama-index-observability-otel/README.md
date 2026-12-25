@@ -81,3 +81,18 @@ if __name__ == "__main__":
     query_result = query_engine.query("Who is Paul?")
     query_result_one = query_engine.query("What did Paul do?")
 ```
+
+## GenAI semantic conventions
+
+By default the spans carry LlamaIndex's own names and attributes. To get spans that follow the [OpenTelemetry GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai) (`invoke_agent`, `execute_tool`, `retrieval`), install the `genai` extra and set `genai_semconv`:
+
+```shell
+pip install "llama-index-observability-otel[genai]"
+```
+
+```python
+instrumentor = LlamaIndexOpenTelemetry(genai_semconv=True)
+instrumentor.start_registering()
+```
+
+These spans come from [`opentelemetry-instrumentation-genai-llama-index`](https://github.com/open-telemetry/opentelemetry-python-genai/tree/main/instrumentation/opentelemetry-instrumentation-genai-llama-index) and replace the default ones. Prompts and outputs are left out unless you turn on [content capture](https://github.com/open-telemetry/opentelemetry-python-genai/tree/main/instrumentation/opentelemetry-instrumentation-genai-llama-index#configuration). Model calls are recorded by the instrumentation of the provider's SDK, such as `opentelemetry-instrumentation-genai-openai`.

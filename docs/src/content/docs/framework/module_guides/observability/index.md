@@ -110,6 +110,8 @@ if __name__ == "__main__":
     # ... your code here
 ```
 
+To get spans that follow the [OpenTelemetry GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai) instead of LlamaIndex's own names, install `llama-index-observability-otel[genai]` and pass `genai_semconv=True` to `LlamaIndexOpenTelemetry`.
+
 We also have a [demo repository](https://github.com/run-llama/agents-observability-demo) where we show how to trace agentic workflows and pipe the registered traces into a Postgres database.
 
 ### LlamaTrace (Hosted Arize Phoenix)

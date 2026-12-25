@@ -22,11 +22,13 @@ dev = [
     "codespell[toml]>=v2.2.6",
     "diff-cover>=9.2.0",
     "pytest-cov>=6.1.1",
+    "llama-index-core>=0.14.19,<0.15",
+    "llama-index-observability-otel[genai]",
 ]
 
 [project]
 name = "llama-index-observability-otel"
-version = "0.8.0"
+version = "0.9.0"
 description = "llama-index observability integration with OpenTelemetry"
 authors = [{name = "Clelia Astra Bertelli", email = "clelia@runllama.ai"}]
 requires-python = ">=3.11,<4.0"
@@ -39,6 +41,9 @@ dependencies = [
     "termcolor>=3.1.0,<4",
     "llama-index-instrumentation>=0.5.0,<0.6",
 ]
+
+[project.optional-dependencies]
+genai = ["opentelemetry-instrumentation-genai-llama-index>=1.4b0,<2"]
 
 [tool.codespell]
 check-filenames = true
