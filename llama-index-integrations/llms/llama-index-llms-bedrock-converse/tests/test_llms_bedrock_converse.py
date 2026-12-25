@@ -291,6 +291,65 @@ def test_init_openai_models(mock_boto3_session, model, sends_temperature):
     assert ("temperature" in llm._model_kwargs) is sends_temperature
 
 
+class CapturingMockClient(MockClient):
+    def __init__(self) -> "CapturingMockClient":
+        super().__init__()
+        self.calls = []
+
+    def converse(self, *args, **kwargs):
+        self.calls.append(kwargs)
+        return super().converse(*args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["global.amazon.ergo-1.0", "us.amazon.ergo-1.0", "amazon.ergo-1.0"],
+)
+def test_init_amazon_ergo(mock_boto3_session, model):
+    """Ergo is only served through the global. and us. inference profiles."""
+    llm = BedrockConverse(model=model)
+
+    assert llm.metadata.context_window == 1000000
+    assert llm.metadata.is_function_calling_model is True
+    assert "temperature" in llm._model_kwargs
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["global.amazon.ergo-1.0", "us.amazon.ergo-1.0", "amazon.ergo-1.0"],
+)
+def test_chat_amazon_ergo_request(model):
+    client = CapturingMockClient()
+    llm = BedrockConverse(model=model, client=client, region_name="us-east-1")
+    tool = FunctionTool.from_defaults(
+        fn=lambda a, b: a + b, name="add", description="Add two numbers."
+    )
+
+    response = llm.chat_with_tools(
+        [tool],
+        chat_history=[
+            ChatMessage(
+                role=MessageRole.SYSTEM,
+                blocks=[
+                    TextBlock(text="You are helpful."),
+                    CachePoint(cache_control=CacheControl(type="default")),
+                ],
+            ),
+            ChatMessage(role=MessageRole.USER, content="What is 2 + 2?"),
+        ],
+    )
+
+    assert response.message.content == EXP_RESPONSE
+    request = client.calls[-1]
+    assert request["modelId"] == model
+    assert request["system"] == [
+        {"text": "You are helpful."},
+        {"cachePoint": {"type": "default"}},
+    ]
+    assert request["toolConfig"]["tools"][0]["toolSpec"]["name"] == "add"
+    assert "additionalModelRequestFields" not in request
+
+
 def test_chat(bedrock_converse):
     response = bedrock_converse.chat(messages)
 
