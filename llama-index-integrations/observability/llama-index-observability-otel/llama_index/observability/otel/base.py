@@ -340,6 +340,7 @@ class LlamaIndexOpenTelemetry(BaseModel):
         span_exporter (Optional[SpanExporter]): The OpenTelemetry span exporter. Defaults to ConsoleSpanExporter.
         span_processor (Literal["simple", "batch"]): The span processor type, either 'simple' or 'batch'. Defaults to 'batch'.
         service_name_or_resource (Union[str, Resource]): The service name or OpenTelemetry Resource. Defaults to a Resource with service name 'llamaindex.opentelemetry'.
+        genai_semconv (bool): Emit spans that follow the OpenTelemetry GenAI semantic conventions instead of LlamaIndex's own spans. Needs the 'genai' extra. Defaults to False.
 
     """
 
@@ -367,6 +368,10 @@ class LlamaIndexOpenTelemetry(BaseModel):
     debug: bool = Field(
         default=False,
         description="Debug the start and end of span and the recording of events",
+    )
+    genai_semconv: bool = Field(
+        default=False,
+        description="Emit spans that follow the OpenTelemetry GenAI semantic conventions instead of LlamaIndex's own spans. Needs the 'genai' extra. Defaults to False.",
     )
     _tracer: Optional[trace.Tracer] = PrivateAttr(default=None)
     _tracer_provider_instance: Optional[TracerProvider] = PrivateAttr(default=None)
@@ -401,6 +406,9 @@ class LlamaIndexOpenTelemetry(BaseModel):
         self,
     ) -> None:
         """Starts LlamaIndex instrumentation."""
+        if self.genai_semconv:
+            self._start_genai_semconv()
+            return
         self._start_otel()
         dispatcher = instrument.get_dispatcher()
         assert self._tracer is not None, (
@@ -414,4 +422,20 @@ class LlamaIndexOpenTelemetry(BaseModel):
         dispatcher.add_span_handler(span_handler)
         dispatcher.add_event_handler(
             OTelCompatibleEventHandler(span_handler=span_handler, debug=self.debug)
+        )
+
+    def _start_genai_semconv(self) -> None:
+        """Let the OpenTelemetry LlamaIndex instrumentation emit the spans."""
+        try:
+            from opentelemetry.instrumentation.genai.llama_index import (
+                LlamaIndexInstrumentor,
+            )
+        except ImportError as err:
+            raise ImportError(
+                "genai_semconv=True needs the 'genai' extra: "
+                "`pip install llama-index-observability-otel[genai]`"
+            ) from err
+        self._start_otel()
+        LlamaIndexInstrumentor().instrument(
+            tracer_provider=self._tracer_provider_instance
         )

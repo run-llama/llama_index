@@ -1,10 +1,14 @@
 import functools
 import inspect
 import logging
+import sys
 from collections import OrderedDict
 from contextvars import copy_context
-from typing import Any, Optional, Sequence
+from typing import Any, List, Optional, Sequence
 
+import pytest
+from llama_index.core.base.base_retriever import BaseRetriever
+from llama_index.core.schema import NodeWithScore, QueryBundle, TextNode
 from llama_index.observability.otel import LlamaIndexOpenTelemetry
 from llama_index.observability.otel.base import (
     SERVICE_NAME,
@@ -17,6 +21,7 @@ from llama_index_instrumentation.base import BaseEvent
 from llama_index_instrumentation.span import active_span_id
 from llama_index.observability.otel.utils import flatten_dict
 from opentelemetry import context, trace
+from opentelemetry.instrumentation.genai.llama_index import LlamaIndexInstrumentor
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.util.instrumentation import (
     InstrumentationInfo,
@@ -37,6 +42,7 @@ def test_initialization() -> None:
     assert instrumentor.span_processor == "batch"
     assert instrumentor._tracer is None
     assert not instrumentor.debug
+    assert not instrumentor.genai_semconv
 
 
 def test_diff_initialization() -> None:
@@ -801,3 +807,47 @@ def test_event_for_ended_span_does_not_leak() -> None:
 
     event_handler.handle(_ProbeEvent(span_id="gone-uuid"))
     assert handler._events_by_span == {}
+
+
+# ---------------------------------------------------------------------------
+# GenAI semantic conventions
+# ---------------------------------------------------------------------------
+
+
+class _StaticRetriever(BaseRetriever):
+    def _retrieve(self, query_bundle: QueryBundle) -> List[NodeWithScore]:
+        return [NodeWithScore(node=TextNode(text="Paul wrote essays."), score=1.0)]
+
+
+def test_genai_semconv_emits_only_genai_spans() -> None:
+    """With the flag on, a retrieval is one span named by the GenAI conventions."""
+    exporter = InMemorySpanExporter()
+    instrumentor = LlamaIndexOpenTelemetry(
+        span_exporter=exporter, span_processor="simple", genai_semconv=True
+    )
+    instrumentor.start_registering()
+    try:
+        _StaticRetriever().retrieve("What did Paul do?")
+    finally:
+        LlamaIndexInstrumentor().uninstrument()
+
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes["gen_ai.operation.name"] == "retrieval"
+    assert all(key.startswith("gen_ai.") for key in span.attributes)
+    assert not span.events
+    assert span.status.status_code is trace.StatusCode.UNSET
+
+
+def test_genai_semconv_without_the_extra_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing extra is reported before any tracer provider is installed."""
+    monkeypatch.setitem(
+        sys.modules, "opentelemetry.instrumentation.genai.llama_index", None
+    )
+    instrumentor = LlamaIndexOpenTelemetry(genai_semconv=True)
+
+    with pytest.raises(ImportError, match=r"llama-index-observability-otel\[genai\]"):
+        instrumentor.start_registering()
+
+    assert instrumentor._tracer_provider_instance is None
