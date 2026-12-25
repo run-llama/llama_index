@@ -248,7 +248,7 @@ class FunctionCallingLLM(LLM):
                 [tool_output.content for tool_output in tool_outputs]
             )
             raise ValueError(error_text)
-        elif allow_parallel_tool_calls:
+        elif allow_parallel_tool_calls and tool_outputs:
             output_text = "\n\n".join(
                 [tool_output.content for tool_output in tool_outputs]
             )
@@ -316,7 +316,7 @@ class FunctionCallingLLM(LLM):
                 [tool_output.content for tool_output in tool_outputs]
             )
             raise ValueError(error_text)
-        elif allow_parallel_tool_calls:
+        elif allow_parallel_tool_calls and tool_outputs:
             output_text = "\n\n".join(
                 [tool_output.content for tool_output in tool_outputs]
             )
