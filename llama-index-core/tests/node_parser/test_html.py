@@ -206,3 +206,36 @@ def test_no_empty_nodes_for_container_tags() -> None:
         "First paragraph.",
         "Second paragraph.",
     ]
+
+
+@pytest.mark.xfail(
+    raises=ImportError,
+    reason="Requires beautifulsoup4.",
+    condition=importlib.util.find_spec("bs4") is None,
+)
+def test_nested_list_items_are_not_duplicated() -> None:
+    html_parser = HTMLNodeParser()
+
+    splits = html_parser.get_nodes_from_documents(
+        [
+            Document(
+                text="""
+<ul>
+    <li>Item 1
+        <ol>
+            <li>Item 1a</li>
+        </ol>
+    </li>
+    <li>Item 2</li>
+</ul>
+"""
+            )
+        ]
+    )
+
+    # Neighboring <li> tags are merged into one node, matching the parser's
+    # existing handling of consecutive identical tags.
+    assert len(splits) == 1
+    assert splits[0].metadata["tag"] == "li"
+    assert splits[0].text == "Item 1\nItem 1a\nItem 2"
+    assert splits[0].text.count("Item 1a") == 1

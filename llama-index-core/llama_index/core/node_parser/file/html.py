@@ -124,12 +124,30 @@ class HTMLNodeParser(NodeParser):
                     if elem.name in self.tags:
                         continue
                     else:
-                        texts.append(elem.get_text().strip())
+                        nested_text = self._get_text_excluding_extracted_tags(elem)
+                        if nested_text:
+                            texts.append(nested_text)
                 elif isinstance(elem, PageElement):
                     texts.append(elem.get_text().strip())
         else:
             texts.append(tag.get_text().strip())
         return "\n".join(texts)
+
+    def _get_text_excluding_extracted_tags(self, tag: "Tag") -> str:
+        """Return flattened text, skipping descendant tags extracted separately."""
+        from bs4 import NavigableString, Tag
+
+        parts: List[str] = []
+        for child in tag.children:
+            if isinstance(child, NavigableString):
+                parts.append(str(child))
+            elif isinstance(child, Tag):
+                if child.name in self.tags:
+                    continue
+                parts.append(self._get_text_excluding_extracted_tags(child))
+            else:
+                parts.append(child.get_text())
+        return "".join(parts).strip()
 
     def _build_node_from_split(
         self,
