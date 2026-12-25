@@ -1,7 +1,7 @@
 import pytest
 from typing import Any, Dict, List, Sequence
 
-from llama_index.core.base.llms.types import ChatMessage
+from llama_index.core.base.llms.types import ChatMessage, ImageBlock
 from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.memory.memory_blocks.vector import VectorMemoryBlock
 from llama_index.core.postprocessor.types import BaseNodePostprocessor
@@ -178,6 +178,33 @@ async def test_message_without_text(vector_memory_block: VectorMemoryBlock):
 
     # Check that nothing was added
     assert len(vector_memory_block.vector_store.nodes) == 0
+
+
+@pytest.mark.asyncio
+async def test_image_only_context_skips_retrieval(
+    vector_memory_block: VectorMemoryBlock, mocker
+):
+    await vector_memory_block.aput([ChatMessage(role="user", content="Old memory")])
+    embed_query = mocker.spy(MockEmbedding, "aget_query_embedding")
+    messages = [
+        ChatMessage(role="user", blocks=[ImageBlock(url="https://example.com/a.jpg")]),
+        ChatMessage(role="user", blocks=[ImageBlock(url="https://example.com/b.jpg")]),
+    ]
+
+    assert await vector_memory_block.aget(messages) == ""
+    embed_query.assert_not_called()
+
+    messages.append(ChatMessage(role="user", content="What did I say?"))
+    assert "Old memory" in await vector_memory_block.aget(messages)
+
+
+@pytest.mark.asyncio
+async def test_whitespace_only_messages_are_not_stored(
+    vector_memory_block: VectorMemoryBlock,
+):
+    await vector_memory_block.aput([ChatMessage(role="user", content=" \t\n")])
+
+    assert not vector_memory_block.vector_store.nodes
 
 
 @pytest.mark.asyncio
