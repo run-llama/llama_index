@@ -446,19 +446,18 @@ the collections are being fetched.
 2. Collections are fetched for the logged-in user with the `fetchCollections()` function:
 
 ```tsx
-const
-fetchCollections = async () = > {
-try {
-const accessToken = localStorage.getItem("accessToken");
-if (accessToken) {
-const response = await getMyCollections(accessToken);
-setCollections(response.data);
-}
-} catch (error) {
-console.error(error);
-} finally {
-setLoading(false);
-}
+const fetchCollections = async () => {
+  try {
+    const accessToken = localStorage.getItem("accessToken");
+    if (accessToken) {
+      const response = await getMyCollections(accessToken);
+      setCollections(response.data);
+    }
+  } catch (error) {
+    console.error(error);
+  } finally {
+    setLoading(false);
+  }
 };
 ```
 
