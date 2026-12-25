@@ -1,4 +1,5 @@
-from inspect import Parameter, signature
+from functools import partial
+from inspect import Parameter, signature, unwrap
 from typing import (
     Any,
     Awaitable,
@@ -16,7 +17,34 @@ from typing import (
 import datetime
 import typing
 
-from llama_index.core.bridge.pydantic import BaseModel, FieldInfo, create_model
+from llama_index.core.bridge.pydantic import (
+    BaseModel,
+    FieldInfo,
+    TypeAdapter,
+    create_model,
+)
+
+
+def _resolve_annotation(annotation: Any, func: Callable[..., Any]) -> Any:
+    """
+    Evaluate a string annotation in the module namespace of `func`.
+
+    Annotations are strings under `from __future__ import annotations`. One that
+    can't be evaluated (e.g. a name imported only under `TYPE_CHECKING`), or whose
+    type pydantic doesn't support, is returned unchanged. The tool can then still
+    be created and called, and only building its JSON schema fails.
+    """
+    if not isinstance(annotation, str):
+        return annotation
+
+    if isinstance(func, partial):
+        func = func.func
+    try:
+        resolved = eval(annotation, getattr(unwrap(func), "__globals__", {}))
+        TypeAdapter(resolved)  # raises if pydantic doesn't support the type
+        return resolved
+    except Exception:
+        return annotation
 
 
 def create_schema_from_function(
@@ -55,7 +83,7 @@ def create_schema_from_function(
         ):
             continue
 
-        param_type = params[param_name].annotation
+        param_type = _resolve_annotation(params[param_name].annotation, func)
         param_default = params[param_name].default
         description = None
         json_schema_extra: dict[str, Any] = {}
