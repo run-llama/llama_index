@@ -35,7 +35,6 @@ from typing import (
 
 import platformdirs
 import requests
-from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     from nltk.tokenize import PunktSentenceTokenizer
@@ -667,11 +666,11 @@ def resolve_binary(
         return BytesIO(data)
 
     elif url is not None:
-        parsed_url = urlparse(url)
-        if parsed_url.scheme == "data":
+        if url.startswith("data:"):
             # Parse data URL: data:[<mediatype>][;base64],<data>
-            # The path contains everything after "data:"
-            data_part = parsed_url.path
+            # Everything after the first comma is the payload. A '#' or '?' in it belongs to the
+            # data, not to a URL fragment or query, so the URL is not run through urlparse here.
+            data_part = url[len("data:") :]
 
             # Split on the first comma to separate metadata from data
             if "," not in data_part:
