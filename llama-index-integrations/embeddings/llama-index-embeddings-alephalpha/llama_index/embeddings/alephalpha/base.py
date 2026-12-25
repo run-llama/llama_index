@@ -205,7 +205,7 @@ class AlephAlphaEmbedding(BaseEmbedding):
 
     async def _aget_query_embedding(self, query: str) -> List[float]:
         """Get query embedding async. For query embeddings, representation='query'."""
-        return self._aget_embedding(query, SemanticRepresentation.Query)
+        return await self._aget_embedding(query, SemanticRepresentation.Query)
 
     def _get_text_embedding(self, text: str) -> List[float]:
         """Get text embedding. For text embeddings, representation='document'."""
@@ -213,7 +213,7 @@ class AlephAlphaEmbedding(BaseEmbedding):
 
     async def _aget_text_embedding(self, text: str) -> List[float]:
         """Get text embedding async."""
-        return self._aget_embedding(text, SemanticRepresentation.Document)
+        return await self._aget_embedding(text, SemanticRepresentation.Document)
 
     def _get_text_embeddings(self, texts: List[str]) -> List[List[float]]:
         """Get text embeddings."""
@@ -221,4 +221,4 @@ class AlephAlphaEmbedding(BaseEmbedding):
 
     async def _aget_text_embeddings(self, texts: List[str]) -> List[List[float]]:
         """Get text embeddings async."""
-        return self._aget_embeddings(texts, SemanticRepresentation.Document)
+        return await self._aget_embeddings(texts, SemanticRepresentation.Document)
