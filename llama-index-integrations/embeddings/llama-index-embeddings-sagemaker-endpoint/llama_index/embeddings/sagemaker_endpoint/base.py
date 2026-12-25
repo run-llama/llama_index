@@ -14,6 +14,19 @@ from llama_index.embeddings.sagemaker_endpoint.utils import (
 DEFAULT_IO_HANDLER = IOHandler()
 
 
+def _unwrap_single_vector(row: List[Any]) -> Embedding:
+    """Unwrap a single vector without pooling or dropping token vectors."""
+    if not isinstance(row, list) or not row or not isinstance(row[0], list):
+        return row
+    vector = row[0]
+    if len(row) == 1 and vector and all(isinstance(v, (int, float)) for v in vector):
+        return vector
+    raise ValueError(
+        "Expected one embedding vector per input from SageMaker. "
+        "For token-level outputs, use a custom content_handler to pool the vectors."
+    )
+
+
 class SageMakerEmbedding(BaseEmbedding):
     endpoint_name: str = Field(description="SageMaker Embedding endpoint name")
     endpoint_kwargs: Dict[str, Any] = Field(
@@ -125,7 +138,8 @@ class SageMakerEmbedding(BaseEmbedding):
             **self.endpoint_kwargs,
         )["Body"]
 
-        return self.content_handler.deserialize_output(response=response)
+        embeddings = self.content_handler.deserialize_output(response=response)
+        return [_unwrap_single_vector(row) for row in embeddings]
 
     def _get_query_embedding(self, query: str, **kwargs: Any) -> Embedding:
         query = query.replace("\n", " ")
