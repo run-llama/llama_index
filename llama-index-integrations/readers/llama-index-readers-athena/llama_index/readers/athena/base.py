@@ -47,8 +47,10 @@ class AthenaReader(BaseReader):
         if not aws_access_key or not aws_secret_key:
             conn_str = (
                 "awsathena+rest://:@athena.{region_name}.amazonaws.com:443/"
-                "{database}?s3_staging_dir={s3_staging_dir}?work_group={workgroup}"
+                "{database}?s3_staging_dir={s3_staging_dir}"
             )
+            if workgroup:
+                conn_str += "&work_group={workgroup}"
 
             engine = create_engine(
                 conn_str.format(
@@ -72,8 +74,10 @@ class AthenaReader(BaseReader):
 
             conn_str = (
                 "awsathena+rest://:@athena.{region_name}.amazonaws.com:443/"
-                "{database}?s3_staging_dir={s3_staging_dir}?work_group={workgroup}"
+                "{database}?s3_staging_dir={s3_staging_dir}"
             )
+            if workgroup:
+                conn_str += "&work_group={workgroup}"
 
             engine = create_engine(
                 conn_str.format(
