@@ -666,10 +666,11 @@ def resolve_binary(
         return BytesIO(data)
 
     elif url is not None:
-        if url.startswith("data:"):
+        if url[:5].lower() == "data:":
             # Parse data URL: data:[<mediatype>][;base64],<data>
             # Everything after the first comma is the payload. A '#' or '?' in it belongs to the
             # data, not to a URL fragment or query, so the URL is not run through urlparse here.
+            # Schemes are case insensitive (RFC 3986), so DATA: and Data: count too.
             data_part = url[len("data:") :]
 
             # Split on the first comma to separate metadata from data
