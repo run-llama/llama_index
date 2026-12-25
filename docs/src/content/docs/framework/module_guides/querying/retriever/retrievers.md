@@ -5,6 +5,28 @@ title: Retriever Modules
 We are actively adding more tailored retrieval guides.
 In the meanwhile, please take a look at the [API References](/python/framework-api-reference/retrievers).
 
+:::caution[Metadata filters do not constrain node expansion]
+`MetadataFilters` are applied by the vector store query only. They are
+**not** re-checked when a component later fetches or expands nodes:
+
+- `AutoMergingRetriever` can merge filtered children back into a parent
+  node that contains sections the filter excluded.
+- `PrevNextNodePostprocessor` fetches neighbouring nodes from the
+  docstore without applying the retriever's filter.
+- `RecursiveRetriever` returns nodes referenced through `node_dict`
+  without applying the root retriever's filter.
+- `MetadataReplacementPostProcessor` (sentence-window retrieval)
+  substitutes window text captured at ingestion time, which can contain
+  neighbouring sentences the filter excluded.
+
+A metadata filter on its own is therefore **not a tenant/ACL boundary**
+when combined with these components. If you rely on per-node filters
+for access control, scope the index and docstore per tenant, or apply
+your filter again after post-processing. See
+[#24630](https://github.com/run-llama/llama_index/issues/24630) for the
+full analysis and repro.
+:::
+
 ## Index Retrievers
 
 Please see [the retriever modes](/python/framework/module_guides/querying/retriever/retriever_modes) for more details on how to get a retriever from any given index.

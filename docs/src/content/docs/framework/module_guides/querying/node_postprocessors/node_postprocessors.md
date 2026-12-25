@@ -4,6 +4,28 @@ title: Node Postprocessor Modules
 
 Node postprocessors run between retrieval and response synthesis: they take the nodes returned by a retriever and transform, filter, or re-order them before the LLM sees them. The most common kind is a **reranker**, covered immediately below.
 
+:::caution[Metadata filters do not constrain node expansion]
+`MetadataFilters` are applied by the vector store query only. They are
+**not** re-checked when a component later fetches or expands nodes:
+
+- `AutoMergingRetriever` can merge filtered children back into a parent
+  node that contains sections the filter excluded.
+- `PrevNextNodePostprocessor` fetches neighbouring nodes from the
+  docstore without applying the retriever's filter.
+- `RecursiveRetriever` returns nodes referenced through `node_dict`
+  without applying the root retriever's filter.
+- `MetadataReplacementPostProcessor` (sentence-window retrieval)
+  substitutes window text captured at ingestion time, which can contain
+  neighbouring sentences the filter excluded.
+
+A metadata filter on its own is therefore **not a tenant/ACL boundary**
+when combined with these components. If you rely on per-node filters
+for access control, scope the index and docstore per tenant, or apply
+your filter again after post-processing. See
+[#24630](https://github.com/run-llama/llama_index/issues/24630) for the
+full analysis and repro.
+:::
+
 ## Choosing a reranker
 
 - No API key, local, recommended default: [`SentenceTransformerRerank`](#sentencetransformerrerank), a cross-encoder via `sentence-transformers`. Use `cross-encoder/ms-marco-MiniLM-L6-v2` for speed, `Qwen/Qwen3-Reranker-0.6B` for stronger multilingual quality.
