@@ -18,6 +18,7 @@ from llama_index.core.utils import (
     get_color_mapping,
     get_retry_on_exceptions_with_backoff_decorator,
     get_tokenizer,
+    resolve_binary,
     iter_batch,
     print_text,
     retry_on_exceptions_with_backoff,
@@ -295,6 +296,16 @@ def test_print_text(capsys: CaptureFixture) -> None:
     print_text(text, end=" ")
     captured = capsys.readouterr()
     assert captured.out == f"{text} "
+
+
+def test_resolve_binary_data_url_keeps_fragment_and_query_in_payload() -> None:
+    # Everything after the first comma is payload, so '#' and '?' are data and not URL delimiters
+    assert resolve_binary(url="data:text/markdown,# Heading").read() == b"# Heading"
+    assert resolve_binary(url="data:text/plain,a?b=1").read() == b"a?b=1"
+
+
+def test_resolve_binary_data_url_with_base64_payload() -> None:
+    assert resolve_binary(url="data:text/plain;base64,aGVsbG8=").read() == b"hello"
 
 
 def test_get_cache_dir_with_env_override(tmp_path, monkeypatch) -> None:
