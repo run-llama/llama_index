@@ -94,6 +94,20 @@ workflow = LoudWorkflow()
 mcp = workflow_as_mcp(workflow, start_event_model=RunEvent)
 ```
 
+Passing an instance shares it across all MCP clients. Each run has its own
+`Context`, but values stored on `self` persist between calls. If your workflow
+keeps request data on `self`, pass a factory that returns a fresh instance.
+Supply the tool name and input model so the server can register the tool
+without calling the factory.
+
+```python
+mcp = workflow_as_mcp(
+    lambda: LoudWorkflow(timeout=30),
+    workflow_name="LoudWorkflow",
+    start_event_model=RunEvent,
+)
+```
+
 Then, you can launch the MCP server (assuming you have the `mcp[cli]` extra installed):
 
 ```bash
