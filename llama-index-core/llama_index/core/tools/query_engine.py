@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING, Any, Optional
 
 from llama_index.core.base.base_query_engine import BaseQueryEngine
+from llama_index.core.base.response.schema import AsyncStreamingResponse
 
 if TYPE_CHECKING:
     from llama_index.core.langchain_helpers.agents.tools import (
@@ -78,8 +79,14 @@ class QueryEngineTool(AsyncBaseTool):
     async def acall(self, *args: Any, **kwargs: Any) -> ToolOutput:
         query_str = self._get_query_str(*args, **kwargs)
         response = await self._query_engine.aquery(query_str)
+        # Async streams may await futures bound to the current event loop.
+        text_response = (
+            await response.get_response()
+            if isinstance(response, AsyncStreamingResponse)
+            else response
+        )
         return ToolOutput(
-            content=str(response),
+            content=str(text_response),
             tool_name=self.metadata.get_name(),
             raw_input={"input": query_str},
             raw_output=response,
