@@ -97,6 +97,7 @@ def test_insert(documents: List[Document], patch_token_text_splitter) -> None:
     """Test insert."""
     table = SimpleKeywordTableIndex([])
     assert len(table.index_struct.table.keys()) == 0
+    assert table.index_struct.node_ids == set()
     table.insert(documents[0])
     nodes = table.docstore.get_nodes(list(table.index_struct.node_ids))
     table_chunks = {n.get_content() for n in nodes}
@@ -165,6 +166,10 @@ def test_delete(patch_token_text_splitter) -> None:
     nodes = table.docstore.get_nodes(list(table.index_struct.node_ids))
     node_texts = {n.get_content() for n in nodes}
     assert node_texts == {"This is another test.", "This is a test v2."}
+
+    table.delete_ref_doc("test_id_2")
+    table.delete_ref_doc("test_id_3")
+    assert table.index_struct.node_ids == set()
 
     table = SimpleKeywordTableIndex.from_documents(new_documents)
 
