@@ -13,6 +13,7 @@ Data loaders (readers) live in the [`readers` directory](https://github.com/run-
 Agent tools and tool specs live in the [`tools` directory](https://github.com/run-llama/llama_index/tree/main/llama-index-integrations/tools) of the LlamaIndex repo. See the [tools guide](/python/framework/module_guides/deploying/agents/tools) for how to use them.
 
 - [MCP Toolbox](/python/examples/tools/mcp_toolbox)
+- [OursMeme MCP](https://github.com/muranwirebaugh-cmyk/ours-mcp) - Hosted Streamable HTTP MCP server (48 tools) on BNB Chain Testnet covering 11 Pyth perpetual feeds (BTC, ETH, 24/7 XAU Gold, XAG Silver, SOL, BNB, HYPE, XRP, DOGE, TRX, PYTH), 0.02% OI-balancing / 0.035% standard fee analytics, and non-custodial unsigned EVM calldata builders (usable via `llama-index-tools-mcp`).
 
 ## LlamaPacks -- Code Templates
 
