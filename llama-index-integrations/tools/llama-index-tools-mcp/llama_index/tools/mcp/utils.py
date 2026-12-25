@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from mcp.client.session import ClientSession
 from mcp.server.mcpserver import MCPServer, Context
@@ -75,21 +75,22 @@ async def aget_tools_from_mcp_url(
 
 
 def workflow_as_mcp(
-    workflow: Workflow,
+    workflow: Workflow | Callable[[], Workflow],
     workflow_name: Optional[str] = None,
     workflow_description: Optional[str] = None,
-    start_event_model: Optional[BaseModel] = None,
+    start_event_model: Optional[type[BaseModel]] = None,
     **mcp_server_init_kwargs: Any,
 ) -> MCPServer:
     """
     Convert a workflow to an MCP app.
 
-    This will convert any `Workflow` to an MCP app. It will expose the workflow as a tool
-    within MCP, which will
+    Pass a workflow instance to share it across tool calls, or a zero-argument
+    factory to create a workflow per call. Factories require `workflow_name`
+    and `start_event_model` so registration never needs to call the factory.
 
     Args:
         workflow:
-            The workflow to convert.
+            A workflow instance or a factory returning a new instance.
         workflow_name (optional):
             The name of the workflow. Defaults to the workflow class name.
         workflow_description (optional):
@@ -106,29 +107,34 @@ def workflow_as_mcp(
     """
     app = MCPServer(**mcp_server_init_kwargs)
 
-    # Dynamically get the start event class -- this is a bit of a hack
-    StartEventCLS = start_event_model or workflow._start_event_class
+    if isinstance(workflow, Workflow):
+        workflow_name = workflow_name or workflow.__class__.__name__
+        workflow_description = workflow_description or workflow.__doc__
+        start_event_model = start_event_model or workflow._start_event_class
+    elif not workflow_name or start_event_model is None:
+        raise ValueError(
+            "A workflow factory requires workflow_name and start_event_model."
+        )
+
+    StartEventCLS = start_event_model
     if StartEventCLS == StartEvent:
         raise ValueError(
             "Must declare a custom StartEvent class in your workflow or provide a start_event_model."
         )
 
-    # Get the workflow name and description
-    workflow_name = workflow_name or workflow.__class__.__name__
-    workflow_description = workflow_description or workflow.__doc__
-
     @app.tool(name=workflow_name, description=workflow_description)
     async def _workflow_tool(run_args: StartEventCLS, context: Context) -> Any:
+        instance = workflow if isinstance(workflow, Workflow) else workflow()
         # Handle edge cases where the start event is an Event or a BaseModel
         # If the workflow does not have a custom StartEvent class, then we need to handle the event differently
 
-        if isinstance(run_args, Event) and workflow._start_event_class != StartEvent:
-            handler = workflow.run(start_event=run_args)
+        if isinstance(run_args, Event) and instance._start_event_class != StartEvent:
+            handler = instance.run(start_event=run_args)
         elif isinstance(run_args, BaseModel):
-            handler = workflow.run(**run_args.model_dump())
+            handler = instance.run(**run_args.model_dump())
         elif isinstance(run_args, dict):
             start_event = StartEventCLS.model_validate(run_args)
-            handler = workflow.run(start_event=start_event)
+            handler = instance.run(start_event=start_event)
         else:
             raise ValueError(f"Invalid start event type: {type(run_args)}")
 
