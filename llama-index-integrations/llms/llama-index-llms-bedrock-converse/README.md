@@ -256,6 +256,29 @@ messages = [
 response = llm.chat(messages)
 ```
 
+A cache point lasts 5 minutes by default. For models that support it, use `CacheControl(type="default", ttl="1h")` to keep it for one hour. This needs `botocore>=1.42.31`; with an older version, or a model that only supports 5 minutes, a warning is logged and 5 minutes is used. Bedrock requires 1-hour cache points to come before 5-minute ones, in the order tools, system prompt, messages, so a 1-hour cache point after a 5-minute one is also sent as 5 minutes.
+
+### Prompt Caching Tools
+
+Set `tool_caching=True` to add one cache point after the tool definitions on every call. A `tool_caching` value passed to a single call takes precedence:
+
+```py
+llm = BedrockConverse(
+    model="us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    profile_name=profile_name,
+    tool_caching=True,
+)
+
+response = llm.chat_with_tools([multiply_tool], user_msg="What is 5 times 7?")
+
+# Don't cache the tools for this call
+response = llm.chat_with_tools(
+    [multiply_tool], user_msg="What is 5 times 7?", tool_caching=False
+)
+```
+
+Amazon Nova models don't support cache points in tools, so `tool_caching=True` is ignored for them with a warning.
+
 ### LLM Implementation example
 
 https://docs.llamaindex.ai/en/stable/examples/llm/bedrock_converse/

@@ -9,6 +9,7 @@ from typing import (
     Literal,
     Optional,
     Sequence,
+    Set,
     Tuple,
     Union,
 )
@@ -53,6 +54,7 @@ from llama_index.llms.bedrock_converse.utils import (
     converse_with_retry_async,
     force_single_tool_call,
     is_bedrock_adaptive_thinking_supported_model,
+    is_bedrock_tool_caching_supported_model,
     is_bedrock_function_calling_model,
     is_reasoning,
     join_two_dicts,
@@ -211,6 +213,7 @@ class BedrockConverse(FunctionCallingLLM):
     _asession: Any = PrivateAttr(default=None)
     _async_client: Any = PrivateAttr(default=None)
     _boto_client_kwargs: Any = PrivateAttr()
+    _ttl_warnings: Set[str] = PrivateAttr(default_factory=set)
 
     def __init__(
         self,
@@ -277,6 +280,13 @@ class BedrockConverse(FunctionCallingLLM):
             warnings.warn(
                 f"Model {model} does not support adaptive thinking mode. "
                 "Thinking will be disabled.",
+                UserWarning,
+            )
+
+        if tool_caching and not is_bedrock_tool_caching_supported_model(model):
+            tool_caching = False
+            warnings.warn(
+                f"Model {model} does not support tool caching, tool_caching will be ignored.",
                 UserWarning,
             )
 
@@ -405,6 +415,8 @@ class BedrockConverse(FunctionCallingLLM):
 
     def _get_all_kwargs(self, **kwargs: Any) -> Dict[str, Any]:
         return {
+            "tool_caching": self.tool_caching,
+            "ttl_warnings": self._ttl_warnings,
             **self._model_kwargs,
             **kwargs,
         }
@@ -475,7 +487,7 @@ class BedrockConverse(FunctionCallingLLM):
     def chat(self, messages: Sequence[ChatMessage], **kwargs: Any) -> ChatResponse:
         # convert Llama Index messages to AWS Bedrock Converse messages
         converse_messages, system_prompt = messages_to_converse_messages(
-            messages, self.model
+            messages, self.model, self._ttl_warnings
         )
         all_kwargs = self._get_all_kwargs(**kwargs)
         if self.thinking is not None:
@@ -487,7 +499,6 @@ class BedrockConverse(FunctionCallingLLM):
             messages=converse_messages,
             system_prompt=system_prompt,
             system_prompt_caching=self.system_prompt_caching,
-            tool_caching=self.tool_caching,
             max_retries=self.max_retries,
             stream=False,
             guardrail_identifier=self.guardrail_identifier,
@@ -526,7 +537,7 @@ class BedrockConverse(FunctionCallingLLM):
     ) -> ChatResponseGen:
         # convert Llama Index messages to AWS Bedrock Converse messages
         converse_messages, system_prompt = messages_to_converse_messages(
-            messages, self.model
+            messages, self.model, self._ttl_warnings
         )
         all_kwargs = self._get_all_kwargs(**kwargs)
         if self.thinking is not None:
@@ -538,7 +549,6 @@ class BedrockConverse(FunctionCallingLLM):
             messages=converse_messages,
             system_prompt=system_prompt,
             system_prompt_caching=self.system_prompt_caching,
-            tool_caching=self.tool_caching,
             max_retries=self.max_retries,
             stream=True,
             guardrail_identifier=self.guardrail_identifier,
@@ -761,7 +771,7 @@ class BedrockConverse(FunctionCallingLLM):
     ) -> ChatResponse:
         # convert Llama Index messages to AWS Bedrock Converse messages
         converse_messages, system_prompt = messages_to_converse_messages(
-            messages, self.model
+            messages, self.model, self._ttl_warnings
         )
         all_kwargs = self._get_all_kwargs(**kwargs)
         if self.thinking is not None:
@@ -773,7 +783,6 @@ class BedrockConverse(FunctionCallingLLM):
             messages=converse_messages,
             system_prompt=system_prompt,
             system_prompt_caching=self.system_prompt_caching,
-            tool_caching=self.tool_caching,
             max_retries=self.max_retries,
             stream=False,
             guardrail_identifier=self.guardrail_identifier,
@@ -815,7 +824,7 @@ class BedrockConverse(FunctionCallingLLM):
     ) -> ChatResponseAsyncGen:
         # convert Llama Index messages to AWS Bedrock Converse messages
         converse_messages, system_prompt = messages_to_converse_messages(
-            messages, self.model
+            messages, self.model, self._ttl_warnings
         )
         all_kwargs = self._get_all_kwargs(**kwargs)
         if self.thinking is not None:
@@ -827,7 +836,6 @@ class BedrockConverse(FunctionCallingLLM):
             messages=converse_messages,
             system_prompt=system_prompt,
             system_prompt_caching=self.system_prompt_caching,
-            tool_caching=self.tool_caching,
             max_retries=self.max_retries,
             stream=True,
             guardrail_identifier=self.guardrail_identifier,
@@ -1056,11 +1064,15 @@ class BedrockConverse(FunctionCallingLLM):
         verbose: bool = False,
         allow_parallel_tool_calls: bool = False,
         tool_required: bool = False,
-        tool_caching: bool = False,
+        tool_caching: Optional[bool] = None,
         tool_choice: Optional[dict] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        """Prepare the arguments needed to let the LLM chat with tools."""
+        """
+        Prepare the arguments needed to let the LLM chat with tools.
+
+        If tool_caching is None, the value set on the LLM is used.
+        """
         chat_history = chat_history or []
 
         if isinstance(user_msg, str):
@@ -1074,9 +1086,11 @@ class BedrockConverse(FunctionCallingLLM):
             tools,
             tool_choice=tool_choice,
             tool_required=tool_required,
-            tool_caching=tool_caching,
+            tool_caching=bool(tool_caching),
             supports_forced_tool_calls=self.supports_forced_tool_calls,
         )
+        if tool_caching is not None:
+            kwargs["tool_caching"] = tool_caching
 
         return {
             "messages": chat_history,

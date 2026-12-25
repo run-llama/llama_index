@@ -887,14 +887,235 @@ def test_prepare_chat_with_tools_custom_tool_choice(bedrock_converse):
 
 
 def test_prepare_chat_with_tools_cache_enabled(bedrock_converse):
-    """Test that custom tool_choice overrides tool_required."""
-    custom_tool_choice = {"specific": {"name": "search_tool"}}
+    """Test that tool_caching=True adds a cache point after the tools."""
     result = bedrock_converse._prepare_chat_with_tools(
         tools=[search_tool], tool_caching=True
     )
 
-    assert "tools" in result
     assert "toolChoice" in result["tools"]
+    assert result["tools"]["tools"][-1] == {"cachePoint": {"type": "default"}}
+
+
+CACHE_5M = {"cachePoint": {"type": "default"}}
+CACHE_1H = {"cachePoint": {"type": "default", "ttl": "1h"}}
+
+
+async def _sent_request(
+    monkeypatch, mode, llm_kwargs, chat_history=None, calls=1, **kwargs
+):
+    """Call the LLM with one tool and return the last request passed to the client."""
+    native = mode.startswith("native")
+    client = AsyncMockClient() if native else MockClient()
+    requests = []
+    for name in ("converse", "converse_stream"):
+        original = getattr(client, name)
+
+        def record(original=original, **request):
+            requests.append(request)
+            return original(**request)
+
+        monkeypatch.setattr(client, name, record)
+
+    # The constructor imports aioboto3 if this is set
+    monkeypatch.setattr("llama_index.llms.bedrock_converse.base.HAS_AIOBOTO3", False)
+    llm = BedrockConverse(**{"model": EXP_MODEL, "client": client, **llm_kwargs})
+    for module in ("base", "utils"):
+        monkeypatch.setattr(
+            f"llama_index.llms.bedrock_converse.{module}.HAS_AIOBOTO3", native
+        )
+    if native:
+        llm._asession, llm._async_client = MockAsyncSession(), client
+
+    kwargs |= {"tools": [search_tool], "chat_history": chat_history or [*messages]}
+    for _ in range(calls):
+        if mode == "sync":
+            llm.chat_with_tools(**kwargs)
+        elif mode == "sync_stream":
+            list(llm.stream_chat_with_tools(**kwargs))
+        elif mode.endswith("stream"):
+            _ = [r async for r in await llm.astream_chat_with_tools(**kwargs)]
+        else:
+            await llm.achat_with_tools(**kwargs)
+
+    assert len(requests) == calls
+    return requests[-1]
+
+
+all_call_modes = pytest.mark.parametrize(
+    "mode",
+    ["sync", "sync_stream", "thread", "thread_stream", "native", "native_stream"],
+)
+
+
+@all_call_modes
+@pytest.mark.parametrize(
+    ("on_llm", "per_call", "cached"),
+    [
+        (True, {}, True),
+        (True, {"tool_caching": True}, True),
+        (True, {"tool_caching": False}, False),
+        (False, {"tool_caching": True}, True),
+        (False, {}, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_tool_caching_request(
+    mock_boto3_session, monkeypatch, mode, on_llm, per_call, cached
+):
+    request = await _sent_request(
+        monkeypatch, mode, {"tool_caching": on_llm}, **per_call
+    )
+
+    assert "toolSpec" in request["toolConfig"]["tools"][0]
+    assert request["toolConfig"]["tools"][1:] == ([CACHE_5M] if cached else [])
+
+
+@all_call_modes
+@pytest.mark.asyncio
+async def test_tool_caching_unsupported_model(mock_boto3_session, monkeypatch, mode):
+    llm_kwargs = {"model": "us.amazon.nova-pro-v1:0", "tool_caching": True}
+    with pytest.warns(UserWarning, match="tool_caching will be ignored"):
+        request = await _sent_request(monkeypatch, mode, llm_kwargs)
+    assert len(request["toolConfig"]["tools"]) == 1
+
+
+@all_call_modes
+@pytest.mark.asyncio
+async def test_automatic_cache_points_match_later_one_hour_cache_point(
+    mock_boto3_session, monkeypatch, mode
+):
+    """Bedrock rejects a 5m cache point that comes before a 1h one."""
+    monkeypatch.setattr(
+        "llama_index.llms.bedrock_converse.utils.BOTOCORE_SUPPORTS_CACHE_TTL",
+        True,
+        raising=False,
+    )
+    request = await _sent_request(
+        monkeypatch,
+        mode,
+        {
+            "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "tool_caching": True,
+            "system_prompt_caching": True,
+        },
+        chat_history=[
+            ChatMessage(role=MessageRole.SYSTEM, content="system"),
+            ChatMessage(
+                role=MessageRole.USER,
+                blocks=[
+                    TextBlock(text="document"),
+                    CachePoint(cache_control=CacheControl(type="default", ttl="1h")),
+                ],
+            ),
+        ],
+    )
+
+    assert request["toolConfig"]["tools"][-1] == CACHE_1H
+    assert request["system"][-1] == CACHE_1H
+    assert request["messages"][0]["content"][-1] == CACHE_1H
+
+
+@all_call_modes
+@pytest.mark.parametrize("tool_caching", [True, False])
+@pytest.mark.asyncio
+async def test_one_hour_cache_point_after_five_minute_one(
+    mock_boto3_session, monkeypatch, caplog, mode, tool_caching
+):
+    """Bedrock rejects this order, so the later cache point is sent as 5m, warning once."""
+    monkeypatch.setattr(
+        "llama_index.llms.bedrock_converse.utils.BOTOCORE_SUPPORTS_CACHE_TTL",
+        True,
+        raising=False,
+    )
+    document = [
+        TextBlock(text="document"),
+        CachePoint(cache_control=CacheControl(type="default", ttl="1h")),
+    ]
+    request = await _sent_request(
+        monkeypatch,
+        mode,
+        {
+            "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "tool_caching": tool_caching,
+        },
+        chat_history=[
+            ChatMessage(
+                role=MessageRole.SYSTEM,
+                blocks=[
+                    TextBlock(text="system"),
+                    CachePoint(cache_control=CacheControl(type="default")),
+                ],
+            ),
+            ChatMessage(role=MessageRole.USER, blocks=document * 2),
+        ],
+        calls=2,
+    )
+
+    assert request["toolConfig"]["tools"][1:] == ([CACHE_5M] if tool_caching else [])
+    assert request["system"][1] == CACHE_5M
+    assert request["messages"][0]["content"][1::2] == [CACHE_5M, CACHE_5M]
+    assert caplog.text.count("falling back to '5m'") == 1
+
+
+@all_call_modes
+@pytest.mark.asyncio
+async def test_cache_ttl_fallback_warns_once_per_llm(
+    mock_boto3_session, monkeypatch, caplog, mode
+):
+    document = [
+        TextBlock(text="document"),
+        CachePoint(cache_control=CacheControl(type="default", ttl="1h")),
+    ]
+    history = [ChatMessage(role=MessageRole.USER, blocks=document * 2)]
+    for llms in (1, 2):
+        await _sent_request(monkeypatch, mode, {}, chat_history=history, calls=2)
+        assert caplog.text.count("does not support a cache ttl of '1h'") == llms
+
+
+def test_one_hour_cache_point_after_cached_tool_config(mock_boto3_session, monkeypatch):
+    """A cache point in a tool config built by the user also comes before the messages."""
+    client = MockClient()
+    requests = []
+    converse = client.converse
+    client.converse = lambda **request: requests.append(request) or converse(**request)
+    monkeypatch.setattr(
+        "llama_index.llms.bedrock_converse.utils.BOTOCORE_SUPPORTS_CACHE_TTL",
+        True,
+        raising=False,
+    )
+    llm = BedrockConverse(
+        model="anthropic.claude-sonnet-4-5-20250929-v1:0", client=client
+    )
+    tool_config = llm._prepare_chat_with_tools([search_tool], tool_caching=True)[
+        "tools"
+    ]
+    document = [
+        TextBlock(text="document"),
+        CachePoint(cache_control=CacheControl(type="default", ttl="1h")),
+    ]
+    llm.chat([ChatMessage(role=MessageRole.USER, blocks=document)], tools=tool_config)
+
+    assert requests[0]["toolConfig"]["tools"][-1] == CACHE_5M
+    assert requests[0]["messages"][0]["content"][-1] == CACHE_5M
+
+
+@all_call_modes
+@pytest.mark.asyncio
+async def test_tool_caching_respects_cache_point_limit(
+    mock_boto3_session, monkeypatch, mode
+):
+    """Bedrock accepts at most 4 cache points, and later ones already cover the tools."""
+    cached_block = [
+        TextBlock(text="document"),
+        CachePoint(cache_control=CacheControl(type="default")),
+    ]
+    request = await _sent_request(
+        monkeypatch,
+        mode,
+        {"tool_caching": True},
+        chat_history=[ChatMessage(role=MessageRole.USER, blocks=cached_block * 4)],
+    )
+    assert len(request["toolConfig"]["tools"]) == 1
 
 
 # Integration test for reproducing the empty text field error

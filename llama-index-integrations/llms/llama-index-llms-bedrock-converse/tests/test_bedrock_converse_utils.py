@@ -264,6 +264,55 @@ def test_cache_point_block():
     assert result1 == {"cachePoint": {"type": "default"}}
 
 
+@pytest.mark.parametrize(
+    ("ttl", "model", "botocore_supports_ttl", "sent_ttl", "warning"),
+    [
+        ("1h", "anthropic.claude-sonnet-4-5-20250929-v1:0", True, "1h", None),
+        ("1h", None, True, "1h", None),
+        ("5m", "anthropic.claude-sonnet-4-5-20250929-v1:0", True, None, None),
+        ("10m", None, True, None, "only supports a cache ttl of"),
+        ("1h", "us.amazon.nova-pro-v1:0", True, None, "does not support a cache ttl"),
+        (
+            "1h",
+            "us.anthropic.claude-sonnet-4-20250514-v1:0",
+            True,
+            None,
+            "does not support a cache ttl",
+        ),
+        ("1h", None, False, None, "needs botocore>=1.42.31"),
+    ],
+)
+def test_cache_point_ttl(
+    monkeypatch, caplog, ttl, model, botocore_supports_ttl, sent_ttl, warning
+):
+    monkeypatch.setattr(
+        "llama_index.llms.bedrock_converse.utils.BOTOCORE_SUPPORTS_CACHE_TTL",
+        botocore_supports_ttl,
+        raising=False,
+    )
+    blocks = [
+        TextBlock(text="context"),
+        CachePoint(cache_control=CacheControl(type="default", ttl=ttl)),
+    ]
+    converse_messages, system_prompt = messages_to_converse_messages(
+        [
+            ChatMessage(role=MessageRole.SYSTEM, blocks=blocks),
+            ChatMessage(role=MessageRole.USER, blocks=blocks),
+        ],
+        model,
+    )
+
+    cache_point = {"type": "default"}
+    if sent_ttl:
+        cache_point["ttl"] = sent_ttl
+    assert system_prompt[1] == {"cachePoint": cache_point}
+    assert converse_messages[0]["content"][1] == {"cachePoint": cache_point}
+    if warning:
+        assert warning in caplog.text
+    else:
+        assert not caplog.records
+
+
 @patch("llama_index.core.base.llms.types.ImageBlock.resolve_image")
 def test_content_block_to_bedrock_format_image_user(mock_resolve):
     mock_bytes = BytesIO(b"fake_image_data")
