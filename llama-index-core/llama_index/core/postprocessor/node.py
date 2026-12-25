@@ -1,7 +1,7 @@
 """Node postprocessor."""
 
 import logging
-from typing import Dict, List, Optional, cast
+from typing import Dict, List, Mapping, Optional, cast
 
 from llama_index.core.bridge.pydantic import (
     Field,
@@ -19,6 +19,8 @@ from llama_index.core.response_synthesizers import (
 from llama_index.core.schema import NodeRelationship, NodeWithScore, QueryBundle
 from llama_index.core.settings import Settings
 from llama_index.core.storage.docstore import BaseDocumentStore
+from llama_index.core.vector_stores.types import MetadataFilters
+from llama_index.core.vector_stores.utils import build_metadata_filter_fn
 
 logger = logging.getLogger(__name__)
 
@@ -160,12 +162,17 @@ class PrevNextNodePostprocessor(BaseNodePostprocessor):
         num_nodes (int): The number of nodes to return (default: 1)
         mode (str): The mode of the post-processor.
             Can be "previous", "next", or "both.
+        filters (Optional[MetadataFilters]): Metadata filters to apply to
+            neighbor nodes fetched from the docstore (default: None).
+            Set these to the same filters used by the retriever so that
+            filtered-out content is not re-introduced through expansion.
 
     """
 
     docstore: BaseDocumentStore
     num_nodes: int = Field(default=1)
     mode: str = Field(default="next")
+    filters: Optional[MetadataFilters] = Field(default=None)
 
     @field_validator("mode")
     @classmethod
@@ -201,6 +208,24 @@ class PrevNextNodePostprocessor(BaseNodePostprocessor):
                 )
             else:
                 raise ValueError(f"Invalid mode: {self.mode}")
+
+        # seed nodes already passed the retriever's filters in the vector
+        # store query; only the neighbors fetched from the docstore need
+        # the filters re-checked, otherwise filtered-out content is
+        # re-introduced through expansion
+        if self.filters is not None:
+            seed_ids = {node.node.node_id for node in nodes}
+            metadata_by_id: Mapping[str, dict] = {
+                node_id: nws.node.metadata for node_id, nws in all_nodes.items()
+            }
+            filter_fn = build_metadata_filter_fn(
+                lambda node_id: metadata_by_id.get(node_id, {}), self.filters
+            )
+            all_nodes = {
+                node_id: nws
+                for node_id, nws in all_nodes.items()
+                if node_id in seed_ids or filter_fn(node_id)
+            }
 
         all_nodes_values: List[NodeWithScore] = list(all_nodes.values())
         sorted_nodes: List[NodeWithScore] = []

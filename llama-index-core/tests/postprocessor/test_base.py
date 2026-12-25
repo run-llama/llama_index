@@ -23,6 +23,11 @@ from llama_index.core.schema import (
     TextNode,
 )
 from llama_index.core.storage.docstore.simple_docstore import SimpleDocumentStore
+from llama_index.core.vector_stores.types import (
+    FilterOperator,
+    MetadataFilter,
+    MetadataFilters,
+)
 
 spacy_installed = bool(find_spec("spacy"))
 
@@ -153,6 +158,59 @@ def test_forward_back_processor(tmp_path: Path) -> None:
     # check that raises value error for invalid mode
     with pytest.raises(ValueError):
         PrevNextNodePostprocessor(docstore=docstore, num_nodes=4, mode="asdfasdf")
+
+
+def test_prev_next_postprocessor_metadata_filters() -> None:
+    """Test that metadata filters are applied to neighbors fetched from the docstore."""
+    nodes = [
+        TextNode(text="Hello world.", id_="3", metadata={"tenant": "A"}),
+        TextNode(text="This is a test.", id_="2", metadata={"tenant": "A"}),
+        TextNode(text="This is another test.", id_="1", metadata={"tenant": "B"}),
+        TextNode(text="This is a test v2.", id_="4", metadata={"tenant": "A"}),
+        TextNode(text="This is a test v3.", id_="5", metadata={"tenant": "A"}),
+    ]
+    nodes_with_scores = [NodeWithScore(node=node) for node in nodes]
+    for i, node in enumerate(nodes):
+        if i > 0:
+            node.relationships.update(
+                {
+                    NodeRelationship.PREVIOUS: RelatedNodeInfo(
+                        node_id=nodes[i - 1].node_id
+                    )
+                },
+            )
+        if i < len(nodes) - 1:
+            node.relationships.update(
+                {NodeRelationship.NEXT: RelatedNodeInfo(node_id=nodes[i + 1].node_id)},
+            )
+
+    docstore = SimpleDocumentStore()
+    docstore.add_documents(nodes)
+
+    filters = MetadataFilters(
+        filters=[MetadataFilter(key="tenant", value="A", operator=FilterOperator.EQ)]
+    )
+
+    # neighbors that fail the filters are dropped, passing ones kept in order
+    node_postprocessor = PrevNextNodePostprocessor(
+        docstore=docstore, num_nodes=2, mode="next", filters=filters
+    )
+    processed_nodes = node_postprocessor.postprocess_nodes([nodes_with_scores[1]])
+    assert [n.node.node_id for n in processed_nodes] == ["2", "4"]
+
+    # previous-mode expansion gets the same check
+    node_postprocessor = PrevNextNodePostprocessor(
+        docstore=docstore, num_nodes=1, mode="both", filters=filters
+    )
+    processed_nodes = node_postprocessor.postprocess_nodes([nodes_with_scores[1]])
+    assert [n.node.node_id for n in processed_nodes] == ["3", "2"]
+
+    # no filters set: behavior is unchanged
+    node_postprocessor = PrevNextNodePostprocessor(
+        docstore=docstore, num_nodes=2, mode="next"
+    )
+    processed_nodes = node_postprocessor.postprocess_nodes([nodes_with_scores[1]])
+    assert [n.node.node_id for n in processed_nodes] == ["2", "1", "4"]
 
 
 def test_fixed_recency_postprocessor() -> None:
