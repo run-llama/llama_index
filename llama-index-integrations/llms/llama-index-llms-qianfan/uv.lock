@@ -1958,7 +1958,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-llms-qianfan"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 dependencies = [
     { name = "llama-index-core" },
@@ -1990,7 +1990,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
-    { name = "llama-index-utils-qianfan", specifier = ">=0.4.0,<0.5" },
+    { name = "llama-index-utils-qianfan", specifier = ">=0.4.0,<0.8" },
 ]
 
 [package.metadata.requires-dev]
@@ -2017,15 +2017,15 @@ dev = [
 
 [[package]]
 name = "llama-index-utils-qianfan"
-version = "0.4.1"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "llama-index-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fb/26/aa1f2e173eb0c2c8a77d62347b690f06a69aab588f8d4e7ac1fe63a7ed66/llama_index_utils_qianfan-0.4.1.tar.gz", hash = "sha256:5cfd0f338e3df5fcfd6743648d09efa75e691bc80af91999a6fbc005d32ec749", size = 6180, upload-time = "2025-09-08T20:47:01.979Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/8e/778fdff647d2815168a7a7bd92be2106ada10ad9ab7892933b045ef082ba/llama_index_utils_qianfan-0.7.0.tar.gz", hash = "sha256:37729841e1ed3e534e7655942cd83c6a74bbb0dd93270cd4e2d9bbfa41dce8d0", size = 6169, upload-time = "2026-11-14T02:40:24.486Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/54/82/4cb93b76f88355351373a853e1602cd2b82b7052b29ad5408cac88b73268/llama_index_utils_qianfan-0.4.1-py3-none-any.whl", hash = "sha256:44463c9900ec4b0acfac99d6739acd60056867b921a83e285531a3e79d165b13", size = 6441, upload-time = "2025-09-08T20:47:01.28Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/80/04de85195bee71df268d7bd96f7cc28952fb43020684bce839bb6877c45f/llama_index_utils_qianfan-0.7.0-py3-none-any.whl", hash = "sha256:1dbe0aed6a65923ab11da278eb85cd6adda761c36d901a76e5d17efe4bab7b95", size = 6438, upload-time = "2026-11-14T02:40:23.645Z" },
 ]
 
 [[package]]
