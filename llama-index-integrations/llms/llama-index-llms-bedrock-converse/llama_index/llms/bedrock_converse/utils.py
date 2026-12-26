@@ -9,10 +9,12 @@ from typing import (
     Literal,
     Optional,
     Sequence,
+    Set,
     Tuple,
     Union,
 )
 
+import botocore
 from botocore.exceptions import ClientError
 from llama_index.core.base.llms.types import (
     AudioBlock,
@@ -45,6 +47,11 @@ except ImportError:
     HAS_AIOBOTO3 = False
 
 logger = logging.getLogger(__name__)
+
+# `ttl` was added to CachePointBlock in botocore 1.42.31; older versions reject the request
+BOTOCORE_SUPPORTS_CACHE_TTL = tuple(
+    int(part) for part in botocore.__version__.split(".")[:3]
+) >= (1, 42, 31)
 
 HUMAN_PREFIX = "\n\nHuman:"
 ASSISTANT_PREFIX = "\n\nAssistant:"
@@ -245,6 +252,17 @@ BEDROCK_PROMPT_CACHING_SUPPORTED_MODELS = (
     "amazon.nova-micro-v1:0",
 )
 
+# Models that only cache for 5 minutes and can reject a request with a `ttl`
+BEDROCK_NO_ONE_HOUR_CACHE_MODELS = (
+    "amazon.",
+    "anthropic.claude-3-",
+    "anthropic.claude-opus-4-20250514",
+    "anthropic.claude-opus-4-1-",
+    "anthropic.claude-sonnet-4-20250514",
+)
+
+BEDROCK_MAX_CACHE_POINTS = 4
+
 BEDROCK_REASONING_MODELS = (
     "amazon.nova-2-lite-v1:0",
     "amazon.nova-2-pro-preview-20251202-v1:0",
@@ -338,6 +356,13 @@ def is_bedrock_prompt_caching_supported_model(model_name: str) -> bool:
     return get_model_name(model_name) in BEDROCK_PROMPT_CACHING_SUPPORTED_MODELS
 
 
+def is_bedrock_tool_caching_supported_model(model_name: str) -> bool:
+    """Amazon Nova accepts cache points in the system prompt and messages, but not in tools."""
+    return is_bedrock_prompt_caching_supported_model(model_name) and not get_model_name(
+        model_name
+    ).startswith("amazon.nova-")
+
+
 def is_bedrock_adaptive_thinking_supported_model(model_name: str) -> bool:
     return get_model_name(model_name) in BEDROCK_ADAPTIVE_THINKING_SUPPORTED_MODELS
 
@@ -396,8 +421,119 @@ def _get_bedrock_doc_format(mimetype: Optional[str]) -> str:
     return "txt"
 
 
+def _warn_once(message: str, seen: Optional[Set[str]] = None) -> None:
+    """Log a warning, unless the caller tracks warnings and has already had this one."""
+    if seen is None:
+        logger.warning(message)
+    elif message not in seen:
+        seen.add(message)
+        logger.warning(message)
+
+
+def _cache_point_to_bedrock_format(
+    block: CachePoint,
+    model: Optional[str] = None,
+    ttl_warnings: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
+    """Convert a cache point, falling back to 5 minutes if its ttl can't be sent."""
+    if block.cache_control.type != "default":
+        logger.warning(
+            "The only allowed caching strategy for Bedrock Converse is 'default', falling back to that..."
+        )
+        block.cache_control.type = "default"
+
+    cache_point = {"type": block.cache_control.type}
+    ttl = block.cache_control.ttl
+    if ttl == "5m":
+        # Left out because models without 1h support can reject any ttl
+        return {"cachePoint": cache_point}
+
+    if ttl != "1h":
+        _warn_once(
+            f"Bedrock Converse only supports a cache ttl of '5m' or '1h', not '{ttl}', falling back to '5m'...",
+            ttl_warnings,
+        )
+    elif model and any(m in model for m in BEDROCK_NO_ONE_HOUR_CACHE_MODELS):
+        _warn_once(
+            f"Model {model} does not support a cache ttl of '1h', falling back to '5m'...",
+            ttl_warnings,
+        )
+    elif not BOTOCORE_SUPPORTS_CACHE_TTL:
+        _warn_once(
+            f"A cache ttl of '1h' needs botocore>=1.42.31, but {botocore.__version__} is installed, falling back to '5m'...",
+            ttl_warnings,
+        )
+    else:
+        cache_point["ttl"] = ttl
+    return {"cachePoint": cache_point}
+
+
+def _place_cache_points(
+    request: Dict[str, Any],
+    system_prompt_caching: bool,
+    tool_caching: bool,
+    ttl_warnings: Optional[Set[str]] = None,
+) -> None:
+    """
+    Add the automatic cache points to a request and put its ttls in a valid order.
+
+    Bedrock processes tools, system, then messages, and rejects a 1h cache point after a
+    5m one. A 1h point after a 5m point set by the user is sent as 5m. An automatic point
+    uses 1h if a later point does.
+    """
+    tools = list(request.get("toolConfig", {}).get("tools", []))
+    if tool_caching and tools and tools[-1] == {"cachePoint": {"type": "default"}}:
+        tools.pop()  # added by tools_to_converse_tools, placed again below
+
+    def is_one_hour(block: Dict[str, Any]) -> bool:
+        return block.get("cachePoint", {}).get("ttl") == "1h"
+
+    has_five_minutes = any("cachePoint" in b and not is_one_hour(b) for b in tools)
+
+    def order_ttls(blocks: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        nonlocal has_five_minutes
+        ordered = []
+        for block in blocks:
+            if is_one_hour(block) and has_five_minutes:
+                _warn_once(
+                    "Bedrock does not allow a cache ttl of '1h' after a cache point with a ttl of '5m', "
+                    "falling back to '5m'. Set ttl='1h' on the earlier cache points too.",
+                    ttl_warnings,
+                )
+                block = {"cachePoint": {"type": "default"}}
+            has_five_minutes |= "cachePoint" in block and not is_one_hour(block)
+            ordered.append(block)
+        return ordered
+
+    def automatic_cache_point(later_blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
+        ttl = {"ttl": "1h"} if any(map(is_one_hour, later_blocks)) else {}
+        return {"cachePoint": {"type": "default", **ttl}}
+
+    system = order_ttls(request.get("system", []))
+    request["messages"] = [
+        {**message, "content": order_ttls(message["content"])}
+        for message in request["messages"]
+    ]
+    later_blocks = [b for message in request["messages"] for b in message["content"]]
+
+    if system:
+        if system_prompt_caching and "cachePoint" not in system[-1]:
+            system.append(automatic_cache_point(later_blocks))
+        request["system"] = system
+        later_blocks = [*system, *later_blocks]
+
+    if tool_caching and tools:
+        cache_points = sum("cachePoint" in b for b in [*tools, *later_blocks])
+        if "cachePoint" not in tools[-1] and cache_points < BEDROCK_MAX_CACHE_POINTS:
+            tools.append(automatic_cache_point(later_blocks))
+        request["toolConfig"] = {**request["toolConfig"], "tools": tools}
+
+
 def _content_block_to_bedrock_format(
-    block: ContentBlock, role: MessageRole
+    block: ContentBlock,
+    role: MessageRole,
+    model: Optional[str] = None,
+    ttl_warnings: Optional[Set[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Convert content block to AWS Bedrock Converse API required format."""
     if isinstance(block, TextBlock):
@@ -453,12 +589,7 @@ def _content_block_to_bedrock_format(
         raw_image_bytes = block.resolve_image(as_base64=False).read()
         return {"image": {"format": img_format, "source": {"bytes": raw_image_bytes}}}
     elif isinstance(block, CachePoint):
-        if block.cache_control.type != "default":
-            logger.warning(
-                "The only allowed caching strategy for Bedrock Converse is 'default', falling back to that..."
-            )
-            block.cache_control.type = "default"
-        return {"cachePoint": {"type": block.cache_control.type}}
+        return _cache_point_to_bedrock_format(block, model, ttl_warnings)
     elif isinstance(block, AudioBlock):
         logger.warning("Audio blocks are not supported in Bedrock Converse API.")
         return None
@@ -504,13 +635,15 @@ def __get_img_format_from_image_mimetype(image_mimetype: str) -> str:
 def messages_to_converse_messages(
     messages: Sequence[ChatMessage],
     model: Optional[str] = None,
+    ttl_warnings: Optional[Set[str]] = None,
 ) -> Tuple[Sequence[Dict[str, Any]], Sequence[Dict[str, Any]]]:
     """
     Converts a list of generic ChatMessages to AWS Bedrock Converse messages.
 
     Args:
         messages: List of ChatMessages
-        model: optional  model name used to omit cache point if the model does not support it
+        model: optional  model name used to omit cache point or its 1h ttl if the model does not support it
+        ttl_warnings: optional  cache ttl warnings already logged, which are not repeated
 
     Returns:
         Tuple of:
@@ -542,13 +675,8 @@ def messages_to_converse_messages(
                         or model is not None
                         and is_bedrock_prompt_caching_supported_model(model)
                     ):
-                        if block.cache_control.type != "default":
-                            logger.warning(
-                                "The only allowed caching strategy for Bedrock Converse is 'default', falling back to that..."
-                            )
-                            block.cache_control.type = "default"
                         system_prompt.append(
-                            {"cachePoint": {"type": block.cache_control.type}}
+                            _cache_point_to_bedrock_format(block, model, ttl_warnings)
                         )
                     else:
                         logger.warning(
@@ -562,7 +690,7 @@ def messages_to_converse_messages(
             tool_content: list[dict[str, Any]] = []
             for block in message.blocks:
                 bedrock_block = _content_block_to_bedrock_format(
-                    block, MessageRole.USER
+                    block, MessageRole.USER, model, ttl_warnings
                 )
                 if bedrock_block:
                     tool_content.append(bedrock_block)
@@ -588,6 +716,8 @@ def messages_to_converse_messages(
                 bedrock_format_block = _content_block_to_bedrock_format(
                     block=block,
                     role=message.role,
+                    model=model,
+                    ttl_warnings=ttl_warnings,
                 )
                 if bedrock_format_block:
                     content.append(bedrock_format_block)
@@ -794,6 +924,7 @@ def converse_with_retry(
     guardrail_version: Optional[str] = None,
     guardrail_stream_processing_mode: Optional[Literal["sync", "async"]] = None,
     trace: Optional[str] = None,
+    ttl_warnings: Optional[Set[str]] = None,
     **kwargs: Any,
 ) -> Any:
     """Use tenacity to retry the completion call."""
@@ -818,16 +949,12 @@ def converse_with_retry(
             system_messages: list[dict[str, Any]] = [{"text": system_prompt}]
         else:
             system_messages: list[dict[str, Any]] = system_prompt
-        if (
-            system_prompt_caching
-            and len(system_messages) > 0
-            and system_messages[-1].get("cachePoint", None) is None
-        ):
-            # "Adding cache point to system prompt if not present"
-            system_messages.append({"cachePoint": {"type": "default"}})
         converse_kwargs["system"] = system_messages
     if tool_config := kwargs.get("tools"):
         converse_kwargs["toolConfig"] = tool_config
+    _place_cache_points(
+        converse_kwargs, system_prompt_caching, tool_caching, ttl_warnings
+    )
 
     if guardrail_identifier and guardrail_version:
         converse_kwargs["guardrailConfig"] = {}
@@ -884,6 +1011,7 @@ async def converse_with_retry_async(
     session: Any = None,
     config: Any = None,
     boto_client_kwargs: Optional[Dict[str, Any]] = None,
+    ttl_warnings: Optional[Set[str]] = None,
     **kwargs: Any,
 ) -> Any:
     """
@@ -916,21 +1044,13 @@ async def converse_with_retry_async(
                 system_messages: list[dict[str, Any]] = [{"text": system_prompt}]
             else:
                 system_messages: list[dict[str, Any]] = system_prompt
-            if (
-                system_prompt_caching
-                and len(system_messages) > 0
-                and system_messages[-1].get("cachePoint", None) is None
-            ):
-                # "Adding cache point to system prompt if not present"
-                system_messages.append({"cachePoint": {"type": "default"}})
             converse_kwargs["system"] = system_messages
 
         if tool_config := kwargs.get("tools"):
             converse_kwargs["toolConfig"] = tool_config
-            if tool_caching and "tools" in converse_kwargs["toolConfig"]:
-                converse_kwargs["toolConfig"]["tools"].append(
-                    {"cachePoint": {"type": "default"}}
-                )
+        _place_cache_points(
+            converse_kwargs, system_prompt_caching, tool_caching, ttl_warnings
+        )
         if guardrail_identifier and guardrail_version:
             converse_kwargs["guardrailConfig"] = {}
             converse_kwargs["guardrailConfig"]["guardrailIdentifier"] = (
@@ -1017,6 +1137,7 @@ async def converse_with_retry_async(
                 system_prompt=system_prompt,
                 system_prompt_caching=system_prompt_caching,
                 tool_caching=tool_caching,
+                ttl_warnings=ttl_warnings,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 stream=False,
@@ -1042,6 +1163,7 @@ async def converse_with_retry_async(
                         system_prompt=system_prompt,
                         system_prompt_caching=system_prompt_caching,
                         tool_caching=tool_caching,
+                        ttl_warnings=ttl_warnings,
                         max_tokens=max_tokens,
                         temperature=temperature,
                         stream=True,
