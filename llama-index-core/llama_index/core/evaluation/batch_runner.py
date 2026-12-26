@@ -76,6 +76,12 @@ class BatchEvalRunner:
     """
     Batch evaluation runner.
 
+    Pass shared arguments as lists (e.g. `reference=["8%"]`) or supply
+    dictionaries keyed by registered evaluator names (e.g.
+    `correctness={"reference": ["8%"]}`). Evaluators without extra arguments
+    can be omitted. Mixing the two forms or using unknown evaluator names
+    raises a ValueError before any queries or evaluations run.
+
     Args:
         evaluators (Dict[str, BaseEvaluator]): Dictionary of evaluators.
         workers (int): Number of workers to use for parallelization.
@@ -141,44 +147,29 @@ class BatchEvalRunner:
                 new_inputs_list.append(inputs)
         return new_inputs_list
 
-    def _validate_nested_eval_kwargs_types(
-        self, eval_kwargs_lists: Dict[str, Any]
-    ) -> Dict[str, Any]:
-        """
-        Ensure eval kwargs are acceptable format.
-            either a Dict[str, List] or a Dict[str, Dict[str, List]].
-
-        Allows use of different kwargs (e.g. references) with different evaluators
-            while keeping backwards compatibility for single evaluators
-
-        """
-        if not isinstance(eval_kwargs_lists, dict):
-            raise ValueError(
-                f"eval_kwargs_lists must be a dict. Got {eval_kwargs_lists}"
-            )
-
-        for evaluator, eval_kwargs in eval_kwargs_lists.items():
-            if isinstance(eval_kwargs, list):
-                # maintain backwards compatibility - for use with single evaluator
-                eval_kwargs_lists[evaluator] = self._validate_and_clean_inputs(
-                    eval_kwargs
-                )[0]
-            elif isinstance(eval_kwargs, dict):
-                # for use with multiple evaluators
-                for k in eval_kwargs:
-                    v = eval_kwargs[k]
-                    if not isinstance(v, list):
+    def _validate_eval_kwargs(self, eval_kwargs_lists: Dict[str, Any]) -> bool:
+        """Validate evaluator arguments and return whether they are per-evaluator."""
+        multi_kwargs = any(isinstance(v, dict) for v in eval_kwargs_lists.values())
+        for name, values in eval_kwargs_lists.items():
+            if isinstance(values, list):
+                if multi_kwargs:
+                    raise ValueError(
+                        "Cannot mix shared and per-evaluator keyword arguments."
+                    )
+            elif isinstance(values, dict):
+                if name not in self.evaluators:
+                    raise ValueError(
+                        f"Unknown evaluator {name!r}. "
+                        f"Available evaluators: {list(self.evaluators)}"
+                    )
+                for key, items in values.items():
+                    if not isinstance(items, list):
                         raise ValueError(
-                            f"nested inner values in eval_kwargs must be a list. Got {evaluator}: {k}: {v}"
+                            f"Expected a list for evaluator {name!r}, argument {key!r}."
                         )
-                    eval_kwargs_lists[evaluator][k] = self._validate_and_clean_inputs(
-                        v
-                    )[0]
             else:
-                raise ValueError(
-                    f"eval_kwargs must be a list or a dict. Got {evaluator}: {eval_kwargs}"
-                )
-        return eval_kwargs_lists
+                raise ValueError(f"Expected a list or dict for {name!r}.")
+        return multi_kwargs
 
     def _get_eval_kwargs(
         self, eval_kwargs_lists: Dict[str, Any], idx: int
@@ -220,12 +211,7 @@ class BatchEvalRunner:
         queries, response_strs, contexts_list = self._validate_and_clean_inputs(
             queries, response_strs, contexts_list
         )
-        eval_kwargs_lists = self._validate_nested_eval_kwargs_types(eval_kwargs_lists)
-
-        # boolean to check if using multi kwarg evaluator
-        multi_kwargs = len(eval_kwargs_lists) > 0 and isinstance(
-            next(iter(eval_kwargs_lists.values())), dict
-        )
+        multi_kwargs = self._validate_eval_kwargs(eval_kwargs_lists)
 
         # run evaluations
         eval_jobs = []
@@ -280,12 +266,7 @@ class BatchEvalRunner:
 
         """
         queries, responses = self._validate_and_clean_inputs(queries, responses)
-        eval_kwargs_lists = self._validate_nested_eval_kwargs_types(eval_kwargs_lists)
-
-        # boolean to check if using multi kwarg evaluator
-        multi_kwargs = len(eval_kwargs_lists) > 0 and isinstance(
-            next(iter(eval_kwargs_lists.values())), dict
-        )
+        multi_kwargs = self._validate_eval_kwargs(eval_kwargs_lists)
 
         # run evaluations
         eval_jobs = []
@@ -334,6 +315,9 @@ class BatchEvalRunner:
         """
         if queries is None:
             raise ValueError("`queries` must be provided")
+
+        # Reject invalid evaluator arguments before issuing any queries.
+        self._validate_eval_kwargs(eval_kwargs_lists)
 
         # gather responses
         response_jobs = []

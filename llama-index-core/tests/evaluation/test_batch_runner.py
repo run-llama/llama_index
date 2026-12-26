@@ -1,4 +1,7 @@
 from typing import Any, Optional, Sequence
+from unittest.mock import AsyncMock, Mock
+
+import pytest
 
 from llama_index.core.base.response.schema import Response
 from llama_index.core.evaluation import BaseEvaluator
@@ -53,6 +56,52 @@ def get_eval_results(key, eval_results):
         if result.passing:
             correct += 1
     return correct / len(results)
+
+
+def test_unknown_evaluator_does_not_silently_drop_references() -> None:
+    runner = BatchEvalRunner({"correctness": MockEvaluator(), "other": MockEvaluator()})
+    kwargs = {"other": {}, "correctnes": {"reference": ["8%"]}}
+
+    with pytest.raises(ValueError, match="Unknown evaluator 'correctnes'"):
+        runner.evaluate_response_strs(response_strs=["12%"], **kwargs)
+    with pytest.raises(ValueError, match="Unknown evaluator 'correctnes'"):
+        runner.evaluate_responses(responses=[Response(response="12%")], **kwargs)
+
+
+def test_unknown_evaluator_fails_before_querying() -> None:
+    runner = BatchEvalRunner({"correctness": MockEvaluator()})
+    engine = Mock(aquery=AsyncMock(return_value=Response(response="12%")))
+
+    with pytest.raises(ValueError, match="Unknown evaluator 'correctnes'"):
+        runner.evaluate_queries(
+            engine, queries=["growth?"], correctnes={"reference": ["8%"]}
+        )
+    engine.aquery.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"correctness": {}, "reference": ["8%"]},
+        {"reference": ["8%"], "correctness": {}},
+    ],
+)
+def test_mixed_eval_kwargs_are_rejected_in_either_order(kwargs: dict) -> None:
+    runner = BatchEvalRunner({"correctness": MockEvaluator()})
+    with pytest.raises(ValueError, match="mix"):
+        runner.evaluate_response_strs(response_strs=["12%"], **kwargs)
+
+
+def test_query_kwargs_can_target_a_subset_of_evaluators() -> None:
+    runner = BatchEvalRunner({"correctness": MockEvaluator(), "other": MockEvaluator()})
+    engine = Mock(aquery=AsyncMock(return_value=Response(response="12%")))
+
+    results = runner.evaluate_queries(
+        engine, queries=["growth?"], correctness={"reference": ["8%"]}
+    )
+
+    assert results["correctness"][0].passing is False
+    assert results["other"][0].passing is True
 
 
 def test_batch_runner() -> None:
