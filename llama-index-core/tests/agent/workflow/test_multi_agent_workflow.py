@@ -1,7 +1,7 @@
 from typing import List
 
 import pytest
-from llama_index.core.agent.workflow import AgentInput
+from llama_index.core.agent.workflow import AgentInput, ToolCallResult
 from llama_index.core.agent.workflow.function_agent import FunctionAgent
 from llama_index.core.agent.workflow.multi_agent_workflow import AgentWorkflow
 from llama_index.core.agent.workflow.react_agent import ReActAgent
@@ -248,6 +248,36 @@ async def test_workflow_handoff_empty(calculator_agent, empty_retriever_agent):
 
     response = await handler
     assert response.response.content is None
+
+
+@pytest.mark.asyncio
+async def test_handoff_prompt_error_keeps_current_agent(
+    calculator_agent, retriever_agent
+):
+    handoff_request = retriever_agent.llm.response_generator([])
+    retriever_agent.llm.response_generator = _response_generator_from_list(
+        [
+            handoff_request,
+            ChatMessage(role=MessageRole.ASSISTANT, content="Could not transfer."),
+        ]
+    )
+    workflow = AgentWorkflow(
+        agents=[calculator_agent, retriever_agent],
+        root_agent="retriever",
+        handoff_output_prompt="{from_agent} to {to_agent}: {reason}",
+    )
+
+    handler = workflow.run(user_msg="Can you add 5 and 3?")
+    results = [
+        ev async for ev in handler.stream_events() if isinstance(ev, ToolCallResult)
+    ]
+    response = await handler
+
+    assert results[0].tool_name == "handoff"
+    assert results[0].tool_output.is_error
+    assert "from_agent" in results[0].tool_output.content
+    assert response.current_agent_name == "retriever"
+    assert response.response.content == "Could not transfer."
 
 
 @pytest.mark.asyncio

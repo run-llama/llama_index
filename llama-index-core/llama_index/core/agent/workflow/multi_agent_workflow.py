@@ -84,12 +84,13 @@ async def handoff(ctx: Context, to_agent: str, reason: str) -> str:
     ) is not None and to_agent not in can_handoff_to.get(current_agent_name, []):
         return f"Agent {to_agent} cannot hand off to {current_agent_name}. Please select a valid agent to hand off to."
 
-    await ctx.store.set("next_agent", to_agent)
     handoff_output_prompt = await ctx.store.get(
         "handoff_output_prompt", default=DEFAULT_HANDOFF_OUTPUT_PROMPT
     )
+    message = handoff_output_prompt.format(to_agent=to_agent, reason=reason)
 
-    return handoff_output_prompt.format(to_agent=to_agent, reason=reason)
+    await ctx.store.set("next_agent", to_agent)
+    return message
 
 
 class AgentWorkflowMeta(WorkflowMeta, ABCMeta):
