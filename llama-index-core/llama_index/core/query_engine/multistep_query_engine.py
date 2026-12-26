@@ -20,7 +20,10 @@ def default_stop_fn(stop_dict: Dict) -> bool:
     if query_bundle is None:
         raise ValueError("Response must be provided to stop function.")
 
-    return "none" in query_bundle.query_str.lower()
+    # The step prompt asks for "None" as the entire answer.
+    answer = query_bundle.query_str.strip().lower()
+    answer = answer.removeprefix("new question:").strip().removesuffix(".")
+    return answer in {"none", "'none'", '"none"'}
 
 
 class MultiStepQueryEngine(BaseQueryEngine):
