@@ -22,6 +22,9 @@ class PGRetriever(BaseRetriever):
             Whether to use async retrieval. Defaults to True.
         show_progress (bool, optional):
             Whether to show progress bars. Defaults to False.
+        deduplicate_by_source (bool, optional):
+            Preserve identical text from distinct sources. Unattributed results
+            are deduplicated by text and node ID. Defaults to False.
 
     """
 
@@ -31,20 +34,30 @@ class PGRetriever(BaseRetriever):
         num_workers: int = 4,
         use_async: bool = True,
         show_progress: bool = False,
+        deduplicate_by_source: bool = False,
         **kwargs: Any,
     ) -> None:
         self.sub_retrievers = sub_retrievers
         self.use_async = use_async
         self.num_workers = num_workers
         self.show_progress = show_progress
+        self.deduplicate_by_source = deduplicate_by_source
 
     def _deduplicate(self, nodes: List[NodeWithScore]) -> List[NodeWithScore]:
         seen = set()
         deduped = []
         for node in nodes:
-            if node.text not in seen:
+            key: Any = node.text
+            if self.deduplicate_by_source:
+                source = node.node.source_node
+                key = (
+                    (node.text, "source", source.node_id)
+                    if source is not None
+                    else (node.text, "node", node.node_id)
+                )
+            if key not in seen:
                 deduped.append(node)
-                seen.add(node.text)
+                seen.add(key)
 
         return deduped
 
