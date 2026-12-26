@@ -56,7 +56,8 @@ _VERDICT_LABEL_PATTERN = re.compile(
 )
 _VERDICT_PATTERN = re.compile(r"^(?P<verdict>yes|no)\b", re.IGNORECASE)
 _ALTERNATIVE_VERDICT_PATTERN = re.compile(
-    r"^(?:/\s*|(?:or|and|versus|vs\.?)\s+)(?:yes|no)\b",
+    r"^(?:(?:/\s*|(?:or|versus|vs\.?)\s+)(?:yes|no)\b"
+    r"|and\s+(?:yes|no)(?=\s*(?:[.,;:!]|$)))",
     re.IGNORECASE,
 )
 

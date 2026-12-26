@@ -288,3 +288,22 @@ def test_parse_verdict_labelled_last_line(
 ) -> None:
     """Reasoning-first templates can put the verdict on a labelled last line."""
     assert relevancy_module._parse_verdict(judge_response) is expected
+
+
+@pytest.mark.parametrize(
+    ("judge_response", "expected"),
+    [
+        ("Yes, and no unsupported claims.", True),
+        ("No, and no part of the context supports it.", False),
+        ("Yes and no.", None),
+        ("Yes and no, it depends.", None),
+        ("YES or NO", None),
+        ("YES/NO", None),
+        ("YES vs. NO", None),
+    ],
+)
+def test_parse_verdict_and_alternatives(
+    judge_response: str, expected: bool | None
+) -> None:
+    """'and' is an ambiguity marker only when it ends the verdict clause."""
+    assert relevancy_module._parse_verdict(judge_response) is expected
