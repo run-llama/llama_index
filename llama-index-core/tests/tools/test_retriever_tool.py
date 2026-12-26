@@ -88,7 +88,7 @@ def test_retriever_tool() -> None:
         str(response_nodes)
         == "Metadata:\n- key: value\n\nContent:\nmock_hello world\n\n"
     )
-    assert response_nodes.raw_output[0].node.text == "mock_hello world\n\n"
+    assert response_nodes.raw_output[0].node.text == "mock_hello world"
 
     # Test node_postprocessors
     node_postprocessors = [MockPostProcessor()]
@@ -113,7 +113,7 @@ async def test_retriever_tool_async() -> None:
         str(response_nodes)
         == "Metadata:\n- key: value\n\nContent:\nmock_hello world\n\n"
     )
-    assert response_nodes.raw_output[0].node.text == "mock_hello world\n\n"
+    assert response_nodes.raw_output[0].node.text == "mock_hello world"
 
     # Test node_postprocessors async
     node_postprocessors = [MockPostProcessor()]
@@ -125,6 +125,43 @@ async def test_retriever_tool_async() -> None:
         str(pr_response_nodes)
         == "Metadata:\n- key: value\n\nContent:\nprocessed_mock_hello world\n\n"
     )
+
+
+def test_retriever_tool_passes_query_string_unchanged() -> None:
+    """RetrieverTool should retrieve with the query text, not a formatted wrapper."""
+    seen: List[str] = []
+
+    class RecordingRetriever(MockRetriever):
+        def _retrieve(self, query_bundle: QueryBundle) -> List[NodeWithScore]:
+            seen.append(query_bundle.query_str)
+            return super()._retrieve(query_bundle)
+
+    retriever_tool = RetrieverTool.from_defaults(retriever=RecordingRetriever())
+
+    retriever_tool("what is AI")
+    assert seen[-1] == "what is AI"
+
+    retriever_tool(input="what is AI")
+    assert seen[-1] == "what is AI"
+
+
+@pytest.mark.asyncio
+async def test_retriever_tool_acall_passes_query_string_unchanged() -> None:
+    """Async RetrieverTool should retrieve with the query text."""
+    seen: List[str] = []
+
+    class RecordingRetriever(MockRetriever):
+        async def _aretrieve(self, query_bundle: QueryBundle) -> List[NodeWithScore]:
+            seen.append(query_bundle.query_str)
+            return await super()._aretrieve(query_bundle)
+
+    retriever_tool = RetrieverTool.from_defaults(retriever=RecordingRetriever())
+
+    await retriever_tool.acall("what is AI")
+    assert seen[-1] == "what is AI"
+
+    await retriever_tool.acall(input="what is AI")
+    assert seen[-1] == "what is AI"
 
 
 @pytest.mark.asyncio
