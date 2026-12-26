@@ -73,16 +73,19 @@ class RetrieverTool(AsyncBaseTool):
     def metadata(self) -> ToolMetadata:
         return self._metadata
 
+    def _get_query_str(self, *args: Any, **kwargs: Any) -> str:
+        # Match QueryEngineTool: the default tool schema is a single `input` string.
+        # args/kwargs are always present, so emptiness has to be checked by length.
+        if len(args) > 0:
+            return str(args[0])
+        if "input" in kwargs:
+            return str(kwargs["input"])
+        if kwargs:
+            return str(kwargs)
+        raise ValueError("Cannot call query engine without inputs")
+
     def call(self, *args: Any, **kwargs: Any) -> ToolOutput:
-        query_str = ""
-        if args is not None:
-            query_str += ", ".join([str(arg) for arg in args]) + "\n"
-        if kwargs is not None:
-            query_str += (
-                ", ".join([f"{k!s} is {v!s}" for k, v in kwargs.items()]) + "\n"
-            )
-        if query_str == "":
-            raise ValueError("Cannot call query engine without inputs")
+        query_str = self._get_query_str(*args, **kwargs)
 
         docs = self._retriever.retrieve(query_str)
         docs = self._apply_node_postprocessors(docs, QueryBundle(query_str))
@@ -99,15 +102,7 @@ class RetrieverTool(AsyncBaseTool):
         )
 
     async def acall(self, *args: Any, **kwargs: Any) -> ToolOutput:
-        query_str = ""
-        if args is not None:
-            query_str += ", ".join([str(arg) for arg in args]) + "\n"
-        if kwargs is not None:
-            query_str += (
-                ", ".join([f"{k!s} is {v!s}" for k, v in kwargs.items()]) + "\n"
-            )
-        if query_str == "":
-            raise ValueError("Cannot call query engine without inputs")
+        query_str = self._get_query_str(*args, **kwargs)
         docs = await self._retriever.aretrieve(query_str)
         content = ""
         docs = await self._async_apply_node_postprocessors(docs, QueryBundle(query_str))
