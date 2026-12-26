@@ -118,8 +118,8 @@ def parse_filter_value(filter_value: any, is_text_match: bool = False):
             str(filter_value)
             .replace("\\", "\\\\")
             .replace("'", "\\'")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
+            .replace("%", "\\\\%")
+            .replace("_", "\\\\_")
         )
         return f"'{escaped}%'"
 
