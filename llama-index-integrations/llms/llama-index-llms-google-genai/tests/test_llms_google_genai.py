@@ -1,7 +1,8 @@
-from io import BytesIO
+import asyncio
 import os
+from collections.abc import AsyncIterator
 from io import BytesIO
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -962,6 +963,59 @@ async def test_prepare_chat_params_does_not_mutate_messages():
     assert messages[0].role == MessageRole.SYSTEM
 
 
+@pytest.mark.parametrize(
+    "finish_reason", [types.FinishReason.MAX_TOKENS, types.FinishReason.STOP]
+)
+@pytest.mark.parametrize("async_stream", [False, True])
+@pytest.mark.asyncio
+async def test_stream_chat_checks_finish_reason_without_content(
+    mock_google_genai: GoogleGenAI,
+    finish_reason: types.FinishReason,
+    async_stream: bool,
+) -> None:
+    messages = [ChatMessage(role=MessageRole.USER, content="Tell me a story.")]
+    chunks = [
+        types.GenerateContentResponse(
+            candidates=[
+                types.Candidate(
+                    content=types.Content(role="model", parts=[types.Part(text="Once")])
+                )
+            ]
+        ),
+        types.GenerateContentResponse(
+            candidates=[types.Candidate(finish_reason=finish_reason)]
+        ),
+    ]
+
+    async def aiter_chunks() -> AsyncIterator[types.GenerateContentResponse]:
+        for chunk in chunks:
+            yield chunk
+
+    client = cast(MagicMock, mock_google_genai._client)
+    if async_stream:
+        chat = client.aio.chats.create.return_value
+        chat.send_message_stream = AsyncMock(return_value=aiter_chunks())
+        stream = await mock_google_genai.astream_chat(messages)
+        assert (await anext(stream)).delta == "Once"
+        if finish_reason == types.FinishReason.MAX_TOKENS:
+            with pytest.raises(RuntimeError, match="MAX_TOKENS"):
+                await anext(stream)
+        else:
+            with pytest.raises(StopAsyncIteration):
+                await anext(stream)
+    else:
+        chat = client.chats.create.return_value
+        chat.send_message_stream.return_value = iter(chunks)
+        stream = await asyncio.to_thread(mock_google_genai.stream_chat, messages)
+        assert next(stream).delta == "Once"
+        if finish_reason == types.FinishReason.MAX_TOKENS:
+            with pytest.raises(RuntimeError, match="MAX_TOKENS"):
+                next(stream)
+        else:
+            with pytest.raises(StopIteration):
+                next(stream)
+
+
 @pytest.mark.skipif(SKIP_GEMINI, reason="GOOGLE_API_KEY not set")
 def test_cached_content_initialization() -> None:
     """Test GoogleGenAI initialization with cached_content parameter."""
@@ -990,20 +1044,31 @@ def test_temperature_defaults() -> None:
         )
 
         # 1. Non-Gemini 3 models should get DEFAULT_TEMPERATURE (0.1)
-        llm_legacy = GoogleGenAI(
-            model="gemini-2.5-flash",
-            api_key="test-key",
-        )
-        assert llm_legacy.temperature == DEFAULT_TEMPERATURE
-        assert llm_legacy._generation_config["temperature"] == DEFAULT_TEMPERATURE
+        for legacy_model in (
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+        ):
+            llm_legacy = GoogleGenAI(
+                model=legacy_model,
+                api_key="test-key",
+            )
+            assert llm_legacy.temperature == DEFAULT_TEMPERATURE
+            assert llm_legacy._generation_config["temperature"] == DEFAULT_TEMPERATURE
 
-        # 2. Gemini 3 models should leave temperature as None
-        llm_gemini3 = GoogleGenAI(
-            model="gemini-3-flash-preview",
-            api_key="test-key",
-        )
-        assert llm_gemini3.temperature is None
-        assert llm_gemini3._generation_config["temperature"] is None
+        # 2. Gemini 3+ models should leave temperature as None
+        for modern_model in (
+            "gemini-3.1-pro-preview",
+            "gemini-3.5-flash-lite",
+            "gemini-3.6-flash",
+            "gemini-3.8-flash",
+            "gemini-flash-latest",
+        ):
+            llm_gemini3 = GoogleGenAI(
+                model=modern_model,
+                api_key="test-key",
+            )
+            assert llm_gemini3.temperature is None
+            assert llm_gemini3._generation_config["temperature"] is None
 
 
 def test_temperature_explicitly_set() -> None:

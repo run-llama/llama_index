@@ -9,7 +9,7 @@ dev = [
     "moto[dynamodb]>=5.0.14,<6",
     "mypy==0.991",
     "pre-commit==3.2.0",
-    "pylint==2.15.10",
+    "pylint==4.0.9",
     "pytest",
     "pytest-mock==3.11.1",
     "ruff==0.11.11",
@@ -19,7 +19,7 @@ dev = [
     "types-redis==4.5.5.0",
     "types-requests==2.28.11.8",
     "types-setuptools==67.1.0.0",
-    "black[jupyter]>=23.7.0,<=26.5.1",
+    "black[jupyter]>=23.7.0,<=26.10.1",
     "codespell[toml]>=v2.2.6",
     "diff-cover>=9.2.0",
     "pytest-cov>=6.1.1",
@@ -63,3 +63,11 @@ disallow_untyped_defs = true
 exclude = ["_static", "build", "examples", "notebooks", "venv"]
 ignore_missing_imports = true
 python_version = "3.8"
+
+[tool.uv]
+# 3-day supply-chain hold, as in the root pyproject (this table stops uv inheriting it).
+exclude-newer = "3 days"
+# Dev lock only (never published): Python 3.10 is end-of-life and CI tests 3.11+, so the lock
+# skips 3.10 and its Pillow 12 fork (critical CVEs fixed only in Pillow 13, which needs 3.11).
+# requires-python is unchanged: installs on 3.10 still resolve from PyPI as before.
+environments = ["python_version >= '3.11'"]
