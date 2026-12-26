@@ -1,9 +1,10 @@
 import os
-from typing import Dict, List, Generator
+from typing import Any, Dict, List, Generator
 
 import pytest
 from llama_index.core.schema import NodeRelationship, RelatedNodeInfo, TextNode
 from llama_index.vector_stores.chroma import ChromaVectorStore
+from llama_index.vector_stores.chroma.base import MAX_CHUNK_SIZE
 from llama_index.core.vector_stores.types import (
     VectorStoreQuery,
     MetadataFilter,
@@ -284,3 +285,48 @@ def test_clear(
         ]
     )
     assert len(res) == 0
+
+
+def test_add_more_nodes_than_client_max_batch_size(
+    vector_store: ChromaVectorStore,
+) -> None:
+    if not hasattr(vector_store.client, "_client"):
+        pytest.skip("collection does not expose its client")
+    n = vector_store.client._client.get_max_batch_size() + 1
+    nodes = [
+        TextNode(text=f"text {i}", id_=f"node-{i}", embedding=[float(i), 1.0, 0.5])
+        for i in range(n)
+    ]
+    ids = vector_store.add(nodes)
+    assert len(ids) == n
+    assert vector_store.client.count() == n
+
+
+class _FailingClient:
+    def get_max_batch_size(self) -> int:
+        raise RuntimeError("unavailable")
+
+
+class _ZeroClient:
+    def get_max_batch_size(self) -> int:
+        return 0
+
+
+class _StubCollection:
+    def __init__(self, client: Any = None) -> None:
+        if client is not None:
+            self._client = client
+
+
+@pytest.mark.parametrize(
+    "collection",
+    [
+        _StubCollection(),
+        _StubCollection(_FailingClient()),
+        _StubCollection(_ZeroClient()),
+    ],
+    ids=["no client", "client raises", "client returns 0"],
+)
+def test_max_batch_size_falls_back_to_max_chunk_size(collection: Any) -> None:
+    store = ChromaVectorStore(chroma_collection=collection)
+    assert store._get_max_batch_size() == MAX_CHUNK_SIZE
