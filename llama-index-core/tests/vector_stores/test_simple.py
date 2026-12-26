@@ -475,6 +475,20 @@ class SimpleVectorStoreTest(unittest.TestCase):
         self.assertEqual(result.ids, [_NODE_ID_WEIGHT_3_RANK_C])
 
 
+def test_get_and_add_do_not_alias_stored_embeddings() -> None:
+    """Stored embeddings must not change when a caller mutates a returned list or the source node."""
+    store = SimpleVectorStore()
+    node = TextNode(id_="n1", text="hello", embedding=[1.0, 2.0, 3.0])
+    store.add([node])
+
+    returned = store.get("n1")
+    returned[0] = 99.0
+    assert store.get("n1") == [1.0, 2.0, 3.0]
+
+    node.embedding[1] = 42.0
+    assert store.get("n1") == [1.0, 2.0, 3.0]
+
+
 def test_from_persist_dir(persist_dir: str) -> None:
     vector_store = SimpleVectorStore.from_persist_dir(persist_dir=persist_dir)
     assert vector_store is not None

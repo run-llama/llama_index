@@ -161,7 +161,7 @@ class SimpleVectorStore(BasePydanticVectorStore):
 
     def get(self, text_id: str) -> List[float]:
         """Get embedding."""
-        return self.data.embedding_dict[text_id]
+        return list(self.data.embedding_dict[text_id])
 
     def get_nodes(
         self,
@@ -178,7 +178,7 @@ class SimpleVectorStore(BasePydanticVectorStore):
     ) -> List[str]:
         """Add nodes to index."""
         for node in nodes:
-            self.data.embedding_dict[node.node_id] = node.get_embedding()
+            self.data.embedding_dict[node.node_id] = list(node.get_embedding())
             self.data.text_id_to_ref_doc_id[node.node_id] = node.ref_doc_id or "None"
 
             metadata = node_to_metadata_dict(
