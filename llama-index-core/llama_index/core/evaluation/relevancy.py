@@ -56,7 +56,7 @@ _VERDICT_LABEL_PATTERN = re.compile(
 )
 _VERDICT_PATTERN = re.compile(r"^(?P<verdict>yes|no)\b", re.IGNORECASE)
 _ALTERNATIVE_VERDICT_PATTERN = re.compile(
-    r"^(?:/\s*|(?:or|versus|vs\.?)\s+)(?:yes|no)\b",
+    r"^(?:/\s*|(?:or|and|versus|vs\.?)\s+)(?:yes|no)\b",
     re.IGNORECASE,
 )
 
@@ -78,6 +78,16 @@ def _parse_verdict(raw_response_txt: str) -> Optional[bool]:
 
     verdict_match = _VERDICT_PATTERN.match(text)
     if verdict_match is None:
+        # A reasoning-first judge prompt may put the verdict on its last line.
+        # Fall back to a clearly labelled Answer:/Verdict: line there, but do
+        # not search arbitrary prose for a yes/no word.
+        lines = [
+            line.strip(_VERDICT_DECORATION)
+            for line in raw_response_txt.splitlines()
+            if line.strip()
+        ]
+        if len(lines) > 1 and _VERDICT_LABEL_PATTERN.match(lines[-1]):
+            return _parse_verdict(lines[-1])
         return None
 
     remainder = text[verdict_match.end() :].lstrip(_VERDICT_DECORATION)

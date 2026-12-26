@@ -271,3 +271,20 @@ def test_relevancy_verdict_uses_final_refine_answer(
     assert result.passing is False
     assert result.score == 0.0
     assert result.feedback == final_answer
+
+
+@pytest.mark.parametrize(
+    ("judge_response", "expected"),
+    [
+        ("The response matches the context.\nAnswer: YES", True),
+        ("The response contradicts the context.\nVerdict: NO", False),
+        ("The response is unclear.\nAnswer: YES or NO", None),
+        ("Yes and no.", None),
+        ("YES and the context supports it.", True),
+    ],
+)
+def test_parse_verdict_labelled_last_line(
+    judge_response: str, expected: bool | None
+) -> None:
+    """Reasoning-first templates can put the verdict on a labelled last line."""
+    assert relevancy_module._parse_verdict(judge_response) is expected
