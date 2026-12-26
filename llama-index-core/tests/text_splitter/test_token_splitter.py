@@ -89,3 +89,30 @@ def test_split_with_metadata(english_text: str) -> None:
     for chunk in chunks:
         node_content = chunk + metadata_str
         assert len(tokenizer.encode(node_content)) <= 100
+
+
+def test_reuse_split_lengths_with_overlap() -> None:
+    """Each fragment is tokenized once, even when carried to the next chunk."""
+    calls = []
+
+    def tokenize(text: str) -> List[str]:
+        calls.append(text)
+        return text.split()
+
+    splitter = TokenTextSplitter(chunk_size=2, chunk_overlap=1, tokenizer=tokenize)
+    text = "one two three four"
+    assert splitter.split_text(text) == ["one two", "two three", "three four"]
+    assert calls == [text, "one", " two", " three", " four"]
+
+
+def test_reuse_length_when_recursing_into_long_word() -> None:
+    """Do not tokenize an oversized word again on entering the recursive call."""
+    calls = []
+
+    def tokenize(text: str) -> List[str]:
+        calls.append(text)
+        return list(text)
+
+    splitter = TokenTextSplitter(chunk_size=3, chunk_overlap=1, tokenizer=tokenize)
+    assert splitter.split_text("abcd ef") == ["abc", "cd", "ef"]
+    assert calls.count("abcd") == 1
