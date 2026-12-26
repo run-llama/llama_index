@@ -88,10 +88,16 @@ class BeirEvaluator:
                     nodes_with_score = node_postprocessor.postprocess_nodes(
                         nodes_with_score, query_bundle=QueryBundle(query_str=query)
                     )
-                results[key] = {
-                    node.node.metadata["doc_id"]: node.score
-                    for node in nodes_with_score
-                }
+                # BEIR ranks documents, so keep the strongest chunk for each one.
+                doc_scores: Dict[str, Optional[float]] = {}
+                for node in nodes_with_score:
+                    doc_id = node.node.metadata["doc_id"]
+                    best_score = doc_scores.get(doc_id)
+                    if best_score is None or (
+                        node.score is not None and node.score > best_score
+                    ):
+                        doc_scores[doc_id] = node.score
+                results[key] = doc_scores
 
             ndcg, map_, recall, precision = EvaluateRetrieval.evaluate(
                 qrels, results, metrics_k_values
