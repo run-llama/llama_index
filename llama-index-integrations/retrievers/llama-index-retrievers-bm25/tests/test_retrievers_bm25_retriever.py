@@ -74,6 +74,20 @@ def test_cjk_bigram_options_are_persisted(tmp_path):
     assert loaded.retrieve("故乡")[0].node.get_content() == documents[0].text
 
 
+def test_cjk_bigram_preserves_mixed_script_boundaries():
+    documents = [
+        Document(text="Python数据分析入门"),
+        Document(text="JavaScript网页开发"),
+    ]
+    retriever = BM25Retriever.from_defaults(
+        nodes=documents, similarity_top_k=2, cjk_bigram=True
+    )
+    for query in ("Python", "数据", "Python数据"):
+        result = retriever.retrieve(query)[0]
+        assert result.node.get_content() == documents[0].text
+        assert result.score is not None and result.score > 0
+
+
 def test_large_value_of_top_k():
     documents = [Document.example()]
 

@@ -45,13 +45,14 @@ _CJK_RUN_PATTERN = re.compile(
 
 
 def _add_cjk_bigrams(text: str) -> str:
-    """Separate CJK runs into overlapping bigrams for bm25s tokenization."""
+    """Separate CJK runs into bigrams without merging adjacent Latin text."""
 
     def bigrams(match: re.Match[str]) -> str:
         run = match.group(0)
         if len(run) < 2:
-            return run
-        return " ".join(run[index : index + 2] for index in range(len(run) - 1))
+            return f" {run} "
+        pairs = " ".join(run[index : index + 2] for index in range(len(run) - 1))
+        return f" {pairs} "
 
     return _CJK_RUN_PATTERN.sub(bigrams, text)
 
@@ -81,6 +82,8 @@ class BM25Retriever(BaseRetriever):
             The token pattern to use. Defaults to (?u)\\b\\w\\w+\\b.
         cjk_bigram (bool, optional):
             Whether to split CJK character runs into overlapping bigrams.
+              Single-character matches require a token pattern that accepts
+              single characters, and only match isolated CJK characters.
             Defaults to False.
         skip_stemming (bool, optional):
             Whether to skip stemming. Defaults to False.
