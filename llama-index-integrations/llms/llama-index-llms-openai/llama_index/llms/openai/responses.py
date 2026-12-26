@@ -725,11 +725,10 @@ class OpenAIResponses(FunctionCallingLLM):
                     previous_response_id=local_previous_response_id,
                 )
 
-                if (
-                    self.track_previous_responses
-                    and local_previous_response_id != self._previous_response_id
+                if self.track_previous_responses and isinstance(
+                    event, ResponseCompletedEvent
                 ):
-                    self._previous_response_id = local_previous_response_id
+                    self._previous_response_id = event.response.id
 
                 if built_in_tool_calls:
                     additional_kwargs["built_in_tool_calls"] = built_in_tool_calls
@@ -845,11 +844,10 @@ class OpenAIResponses(FunctionCallingLLM):
                     previous_response_id=local_previous_response_id,
                 )
 
-                if (
-                    self.track_previous_responses
-                    and local_previous_response_id != self._previous_response_id
+                if self.track_previous_responses and isinstance(
+                    event, ResponseCompletedEvent
                 ):
-                    self._previous_response_id = local_previous_response_id
+                    self._previous_response_id = event.response.id
 
                 if built_in_tool_calls:
                     additional_kwargs["built_in_tool_calls"] = built_in_tool_calls
