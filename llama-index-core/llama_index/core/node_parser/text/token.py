@@ -1,6 +1,8 @@
 """Token splitter."""
 
 import logging
+from collections import deque
+from collections.abc import Iterator
 from typing import Callable, List, Optional
 
 from llama_index.core.bridge.pydantic import Field, PrivateAttr
@@ -156,9 +158,11 @@ class TokenTextSplitter(MetadataAwareTextSplitter):
 
         return chunks
 
-    def _split(self, text: str, chunk_size: int) -> List[str]:
+    def _split(
+        self, text: str, chunk_size: int, text_len: Optional[int] = None
+    ) -> Iterator[tuple[str, int]]:
         """
-        Break text into splits that are smaller than chunk size.
+        Yield splits with their token lengths so merging needs no tokenization.
 
         The order of splitting is:
         1. split by separator
@@ -167,19 +171,21 @@ class TokenTextSplitter(MetadataAwareTextSplitter):
 
         NOTE: the splits contain the separators.
         """
-        if len(self._tokenizer(text)) <= chunk_size:
-            return [text]
+        if text_len is None:
+            text_len = len(self._tokenizer(text))
+        if text_len <= chunk_size:
+            yield text, text_len
+            return
 
         for split_fn in self._split_fns:
             splits = split_fn(text)
             if len(splits) > 1:
                 break
 
-        new_splits = []
         for split in splits:
             split_len = len(self._tokenizer(split))
             if split_len <= chunk_size:
-                new_splits.append(split)
+                yield split, split_len
             elif len(splits) == 1:
                 # The text could not be broken down any further (e.g. a single
                 # character whose token count already exceeds chunk_size, which
@@ -187,13 +193,12 @@ class TokenTextSplitter(MetadataAwareTextSplitter):
                 # chunk_size). Recursing on the same text would loop forever and
                 # raise RecursionError, so keep it as an oversized split here --
                 # _merge() already tolerates splits larger than chunk_size.
-                new_splits.append(split)
+                yield split, split_len
             else:
                 # recursively split
-                new_splits.extend(self._split(split, chunk_size=chunk_size))
-        return new_splits
+                yield from self._split(split, chunk_size, split_len)
 
-    def _merge(self, splits: List[str], chunk_size: int) -> List[str]:
+    def _merge(self, splits: Iterator[tuple[str, int]], chunk_size: int) -> List[str]:
         """
         Merge splits into chunks.
 
@@ -205,10 +210,17 @@ class TokenTextSplitter(MetadataAwareTextSplitter):
         """
         chunks: List[str] = []
 
-        cur_chunk: List[str] = []
+        cur_chunk: deque[tuple[str, int]] = deque()
+
+        def append_chunk() -> None:
+            chunk = "".join(text for text, _ in cur_chunk)
+            if not self.keep_whitespaces:
+                chunk = chunk.strip()
+            if chunk:
+                chunks.append(chunk)
+
         cur_len = 0
-        for split in splits:
-            split_len = len(self._tokenizer(split))
+        for split, split_len in splits:
             if split_len > chunk_size:
                 _logger.warning(
                     f"Got a split of size {split_len}, ",
@@ -218,14 +230,7 @@ class TokenTextSplitter(MetadataAwareTextSplitter):
             # if we exceed the chunk size after adding the new split, then
             # we need to end the current chunk and start a new one
             if cur_len + split_len > chunk_size:
-                # end the previous chunk
-                chunk = (
-                    "".join(cur_chunk)
-                    if self.keep_whitespaces
-                    else "".join(cur_chunk).strip()
-                )
-                if chunk:
-                    chunks.append(chunk)
+                append_chunk()
 
                 # start a new chunk with overlap
                 # keep popping off the first element of the previous chunk until:
@@ -235,17 +240,11 @@ class TokenTextSplitter(MetadataAwareTextSplitter):
                     cur_len > self.chunk_overlap or cur_len + split_len > chunk_size
                 ):
                     # pop off the first element
-                    first_chunk = cur_chunk.pop(0)
-                    cur_len -= len(self._tokenizer(first_chunk))
+                    _, first_len = cur_chunk.popleft()
+                    cur_len -= first_len
 
-            cur_chunk.append(split)
+            cur_chunk.append((split, split_len))
             cur_len += split_len
 
-        # handle the last chunk
-        chunk = (
-            "".join(cur_chunk) if self.keep_whitespaces else "".join(cur_chunk).strip()
-        )
-        if chunk:
-            chunks.append(chunk)
-
+        append_chunk()
         return chunks
