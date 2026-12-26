@@ -21,6 +21,10 @@ from llama_index.core.tools import FunctionTool
 from llama_index.core.prompts import PromptTemplate
 from openai.types.responses.response_reasoning_item import Content, Summary
 from openai.types.responses import (
+    Response,
+    ResponseCompletedEvent,
+    ResponseCreatedEvent,
+    ResponseInProgressEvent,
     ResponseOutputMessage,
     ResponseTextDeltaEvent,
     ResponseFunctionCallArgumentsDeltaEvent,
@@ -292,6 +296,49 @@ def test_process_response_event():
     assert completed_tool_calls[0].tool_call_id == "123"
     assert completed_tool_calls[0].tool_name == "test_function"
     assert final_current_call is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
+async def test_stream_tracks_only_completed_responses(default_responses_llm, use_async):
+    from unittest.mock import AsyncMock
+
+    llm = default_responses_llm
+    llm.track_previous_responses = True
+    messages = [ChatMessage(role="user", content="Continue")]
+    first = Response.model_construct(id="resp_first", output=[])
+    second = Response.model_construct(id="resp_second", output=[])
+    streams = [
+        [
+            ResponseCreatedEvent.model_construct(response=first),
+            ResponseCompletedEvent.model_construct(response=first),
+        ],
+        [
+            ResponseCreatedEvent.model_construct(response=second),
+            ResponseInProgressEvent.model_construct(response=second),
+        ],
+        [],
+    ]
+
+    if use_async:
+
+        async def events(stream):
+            for event in stream:
+                yield event
+
+        create = AsyncMock(side_effect=[events(stream) for stream in streams])
+        llm._aclient.responses.create = create
+        for _ in streams:
+            async for _ in await llm.astream_chat(messages):
+                pass
+    else:
+        create = llm._client.responses.create
+        create.side_effect = streams
+        for _ in streams:
+            list(llm.stream_chat(messages))
+
+    parents = [call.kwargs["previous_response_id"] for call in create.call_args_list]
+    assert parents == [None, "resp_first", "resp_first"]
 
 
 def test_process_response_event_with_text_annotation():
