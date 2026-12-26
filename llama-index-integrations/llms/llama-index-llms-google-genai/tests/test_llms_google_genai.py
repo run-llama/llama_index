@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from google.genai import types
+from google.genai import errors, types
 from llama_index.core.base.llms.types import (
     ChatMessage,
     ImageBlock,
@@ -27,6 +27,7 @@ from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.llms.google_genai.utils import (
     convert_schema_to_function_declaration,
     create_file_part,
+    create_retry_decorator,
     prepare_chat_params,
     chat_from_gemini_response,
 )
@@ -961,6 +962,30 @@ async def test_prepare_chat_params_does_not_mutate_messages():
     # And the caller's list must still be intact
     assert len(messages) == original_length
     assert messages[0].role == MessageRole.SYSTEM
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "expected_calls"),
+    [
+        (429, "RESOURCE_EXHAUSTED", 2),
+        (408, "DEADLINE_EXCEEDED", 2),
+        (400, "INVALID_ARGUMENT", 1),
+    ],
+)
+def test_retry_on_client_error(code: int, status: str, expected_calls: int) -> None:
+    """Rate limits and timeouts are retried, other client errors are not."""
+    calls = 0
+
+    @create_retry_decorator(max_retries=2, min_seconds=0, max_seconds=0)
+    def always_fails() -> None:
+        nonlocal calls
+        calls += 1
+        raise errors.ClientError(code, {"error": {"code": code, "status": status}})
+
+    with pytest.raises(errors.ClientError):
+        always_fails()
+
+    assert calls == expected_calls
 
 
 @pytest.mark.parametrize(

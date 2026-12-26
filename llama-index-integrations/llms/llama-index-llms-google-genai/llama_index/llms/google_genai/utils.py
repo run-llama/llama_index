@@ -675,7 +675,7 @@ def handle_streaming_flexible_model(
 
 def _should_retry(exception: BaseException):
     if isinstance(exception, errors.ClientError):
-        if exception.status in (429, 408):
+        if exception.code in (429, 408):
             return True
     return False
 
