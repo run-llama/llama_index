@@ -386,6 +386,9 @@ class KVDocumentStore(BaseDocumentStore):
         return json_to_doc(json)
 
     def _remove_legacy_info(self, ref_doc_info_dict: dict) -> RefDocInfo:
+        # Copy first: MutableMappingKVStore.get_all returns the stored dicts,
+        # so rewriting legacy keys in place would mutate the store on read.
+        ref_doc_info_dict = dict(ref_doc_info_dict)
         if "doc_ids" in ref_doc_info_dict:
             ref_doc_info_dict["node_ids"] = ref_doc_info_dict.get("doc_ids", [])
             ref_doc_info_dict.pop("doc_ids")

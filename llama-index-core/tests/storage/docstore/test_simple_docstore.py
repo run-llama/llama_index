@@ -152,3 +152,38 @@ def test_docstore_delete_all_ref_doc_nodes() -> None:
     assert docstore._kvstore.get("d1", docstore._node_collection) is None
     assert docstore._kvstore.get("d1", docstore._metadata_collection) is None
     assert docstore._kvstore.get("d1", docstore._ref_doc_collection) is None
+
+
+def test_get_all_ref_doc_info_does_not_mutate_legacy_records() -> None:
+    """Reading legacy ref-doc records must not rewrite the stored dicts."""
+    docstore = SimpleDocumentStore()
+    legacy = {"doc_ids": ["n1", "n2"], "extra_info": {"source": "legacy"}}
+    docstore._kvstore.put("ref-legacy", legacy, collection=docstore._ref_doc_collection)
+
+    all_info = docstore.get_all_ref_doc_info()
+    assert all_info is not None
+    assert all_info["ref-legacy"].node_ids == ["n1", "n2"]
+    assert all_info["ref-legacy"].metadata == {"source": "legacy"}
+
+    stored = docstore._kvstore.get_all(collection=docstore._ref_doc_collection)[
+        "ref-legacy"
+    ]
+    assert stored == {"doc_ids": ["n1", "n2"], "extra_info": {"source": "legacy"}}
+
+
+@pytest.mark.asyncio
+async def test_aget_all_ref_doc_info_does_not_mutate_legacy_records() -> None:
+    """Async read of legacy ref-doc records must not rewrite the stored dicts."""
+    docstore = SimpleDocumentStore()
+    legacy = {"doc_ids": ["n1"], "extra_info": {"source": "legacy"}}
+    docstore._kvstore.put("ref-legacy", legacy, collection=docstore._ref_doc_collection)
+
+    all_info = await docstore.aget_all_ref_doc_info()
+    assert all_info is not None
+    assert all_info["ref-legacy"].node_ids == ["n1"]
+    assert all_info["ref-legacy"].metadata == {"source": "legacy"}
+
+    stored = docstore._kvstore.get_all(collection=docstore._ref_doc_collection)[
+        "ref-legacy"
+    ]
+    assert stored == {"doc_ids": ["n1"], "extra_info": {"source": "legacy"}}
