@@ -6,6 +6,7 @@ This module contains retrievers for document summary indices.
 """
 
 import logging
+import math
 from typing import Any, Callable, List, Optional
 
 from llama_index.core.base.base_retriever import BaseRetriever
@@ -191,6 +192,8 @@ class DocumentSummaryIndexEmbeddingRetriever(BaseRetriever):
         results = []
         for idx, summary_id in enumerate(top_k_summary_ids):
             score = similarities[idx] if idx < len(similarities) else None
+            if score is not None and math.isnan(score):
+                score = None
             node_ids = self._index_struct.summary_id_to_node_ids[summary_id]
             nodes = self._docstore.get_nodes(node_ids)
             results.extend([NodeWithScore(node=n, score=score) for n in nodes])

@@ -14,8 +14,10 @@ from llama_index.core.indices.document_summary.retrievers import (
     DocumentSummaryIndexEmbeddingRetriever,
     DocumentSummaryIndexLLMRetriever,
 )
+from llama_index.core.postprocessor.node import SimilarityPostprocessor
 from llama_index.core.response_synthesizers import get_response_synthesizer
 from llama_index.core.schema import Document
+from llama_index.core.vector_stores.types import VectorStoreQueryResult
 from tests.mock_utils.mock_prompts import MOCK_REFINE_PROMPT, MOCK_TEXT_QA_PROMPT
 
 
@@ -98,6 +100,21 @@ def test_embedding_retriever_accepts_array_similarities(
     results = index.as_retriever(similarity_top_k=2).retrieve("Test query")
 
     assert [r.score for r in results] == pytest.approx([1.0, 0.6])
+
+
+def test_embedding_retriever_treats_nan_as_missing(
+    patch_llm_predictor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    index = _keyword_index()
+    result = VectorStoreQueryResult(
+        ids=index.index_struct.summary_ids, similarities=[1.0, float("nan")]
+    )
+    monkeypatch.setattr(type(index.vector_store), "query", lambda *_: result)
+    results = index.as_retriever(similarity_top_k=2).retrieve("Test query")
+
+    assert [r.score for r in results] == [1.0, None]
+    cutoff = SimilarityPostprocessor(similarity_cutoff=0.99)
+    assert cutoff.postprocess_nodes(results) == results[:1]
 
 
 def test_llm_retriever(
