@@ -107,7 +107,10 @@ class SentenceEmbeddingOptimizer(BaseNodePostprocessor):
         for node_idx in range(len(nodes)):
             # Split only the node's own text: the result replaces that text via
             # set_content, and the metadata is added back when the node is rendered.
-            text = nodes[node_idx].node.get_content(metadata_mode=MetadataMode.NONE)
+            node = nodes[node_idx].node
+            text = node.get_content(metadata_mode=MetadataMode.NONE)
+            if not text.strip() and node.get_content(MetadataMode.LLM).strip():
+                continue
 
             split_text = self._tokenizer_fn(text)
 

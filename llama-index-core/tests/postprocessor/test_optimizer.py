@@ -184,3 +184,22 @@ def test_optimizer_does_not_copy_metadata_into_text() -> None:
         optimized_node.node.get_content(metadata_mode=MetadataMode.LLM)
         == "file_name: atlas.txt\n\nParis is in France."
     )
+
+
+def test_optimizer_keeps_metadata_only_nodes() -> None:
+    optimizer = SentenceEmbeddingOptimizer(
+        embed_model=CapitalEmbedding(embed_dim=2),
+        tokenizer_fn=str.splitlines,
+        threshold_cutoff=0.5,
+        context_before=0,
+        context_after=0,
+    )
+    nodes = [
+        NodeWithScore(node=TextNode(metadata={"country": "France"})),
+        NodeWithScore(node=TextNode(text="France\nJapan")),
+    ]
+    query = QueryBundle(query_str="France", embedding=[1.0, 0.0])
+    results = optimizer.postprocess_nodes(nodes, query)
+
+    assert [r.text for r in results] == ["", "France"]
+    assert results[0].get_content(MetadataMode.LLM) == "country: France"
