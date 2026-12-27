@@ -308,6 +308,11 @@ class AgentWorkflow(Workflow, PromptMixin, metaclass=AgentWorkflowMeta):
         # Reset the number of iterations
         await ctx.store.set("num_iterations", 0)
 
+        # Drop in-progress messages left behind by an earlier run that failed
+        # before it could finalize, so they don't leak into this run
+        for agent in self.agents.values():
+            await agent.reset_scratchpad(ctx)
+
         # always set to false initially
         await ctx.store.set("formatted_input_with_state", False)
 

@@ -726,3 +726,60 @@ async def test_run_id_default(
     assert handler.run_id is not None
     assert isinstance(handler.run_id, str)
     handler.cancel()
+
+
+@pytest.mark.asyncio
+async def test_failed_run_does_not_leak_into_next_run_multi_agent():
+    """A run that fails mid-loop must not leave its messages for the next run."""
+    llm_inputs: List[List[ChatMessage]] = []
+    final = False
+
+    def search() -> str:
+        """Search for something."""
+        return "search result"
+
+    def generator(messages: List[ChatMessage], **kwargs) -> ChatMessage:
+        llm_inputs.append(list(messages))
+        if final:
+            return ChatMessage(role=MessageRole.ASSISTANT, content="final")
+        return ChatMessage(
+            role=MessageRole.ASSISTANT,
+            content="calling search",
+            additional_kwargs={
+                "tool_calls": [
+                    ToolSelection(tool_id="call", tool_name="search", tool_kwargs={})
+                ]
+            },
+        )
+
+    researcher = FunctionAgent(
+        name="researcher",
+        description="Searches for things",
+        tools=[search],
+        llm=MockFunctionCallingLLM(response_generator=generator),
+        streaming=False,
+    )
+    writer = FunctionAgent(
+        name="writer",
+        description="Writes things",
+        llm=MockFunctionCallingLLM(response_generator=generator),
+        streaming=False,
+    )
+    workflow = AgentWorkflow(agents=[researcher, writer], root_agent="researcher")
+    ctx = Context(workflow)
+
+    with pytest.raises(WorkflowRuntimeError, match="Max iterations of 3 reached"):
+        await workflow.run(user_msg="first question", ctx=ctx, max_iterations=3)
+
+    final = True
+    response = await workflow.run(user_msg="second question", ctx=ctx)
+    assert response.response.content == "final"
+
+    last_input = llm_inputs[-1]
+    assert last_input[-1].role == MessageRole.USER
+    assert "second question" in last_input[-1].content
+    assert not any("search result" in (m.content or "") for m in last_input)
+
+    memory = await ctx.store.get("memory")
+    contents = [m.content for m in await memory.aget()]
+    assert contents == ["first question", "second question", "final"]
