@@ -39,8 +39,8 @@ def merge_neighboring_same_role_messages(
 
     while i < len(messages):
         current_message = messages[i]
-        # Initialize merged content with current message content
-        merged_content = current_message.blocks
+        # Initialize merged content with a copy of current message blocks
+        merged_content = list(current_message.blocks)
 
         # Check if the next message exists and has the same role
         while (
