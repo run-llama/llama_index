@@ -2003,20 +2003,20 @@ wheels = [
 
 [[package]]
 name = "llama-index-program-guidance"
-version = "0.4.1"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "guidance" },
     { name = "llama-index-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/58/e1/4b2eb8686183a3c7e08bf25cb98d6633899b33cf508b19470265c422a517/llama_index_program_guidance-0.4.1.tar.gz", hash = "sha256:3a787366ed010d71f8b21d81dde5feb8ca6dada4ec0d6777b3d644718951d11b", size = 5454, upload-time = "2025-09-08T20:43:38.661Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/12/55/0ac380a0db5ee9fe632a4e305a3570fc39189ea5af7cfa91045ca796827d/llama_index_program_guidance-0.7.0.tar.gz", hash = "sha256:d4f346fb1e21f6e66003761646a793ded571be3f1b6a89d6eaa9d2450d59bd29", size = 5445, upload-time = "2026-11-14T02:22:40.148Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/43/45/37b824397130cd61588e6a3c75bf471b3eeceafc6ee0468fba1aac95c532/llama_index_program_guidance-0.4.1-py3-none-any.whl", hash = "sha256:eedae6d1826774efc1aac7bda92f59c84a0d37ed154cdd9bfd927dae39098efa", size = 5401, upload-time = "2025-09-08T20:43:37.657Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/d3/c9cbdce4bfa3b108f9a3ce438f1e7285eab43ed8514046eddfaeab05e990/llama_index_program_guidance-0.7.0-py3-none-any.whl", hash = "sha256:0adbde63d9069f1d9305491ff56b720322d49ee4e4578bb2c31bfac4b0e28e30", size = 5398, upload-time = "2026-11-14T02:22:39.339Z" },
 ]
 
 [[package]]
 name = "llama-index-question-gen-guidance"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 dependencies = [
     { name = "guidance" },
@@ -2050,7 +2050,7 @@ dev = [
 requires-dist = [
     { name = "guidance", specifier = ">=0.1.16,<0.2" },
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
-    { name = "llama-index-program-guidance", specifier = ">=0.4.0,<0.5" },
+    { name = "llama-index-program-guidance", specifier = ">=0.4.0,<0.8" },
 ]
 
 [package.metadata.requires-dev]
