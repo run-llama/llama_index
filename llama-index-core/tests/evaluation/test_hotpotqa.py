@@ -1,16 +1,36 @@
 import builtins
 import json
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pytest
+import requests
 
 from llama_index.core.evaluation.benchmarks import hotpotqa
 
 
-class _Response:
-    def iter_content(self, chunk_size: int) -> list[bytes]:
-        return [b'{"answer": ', b'"ok"}']
+def _response(status: int, body: bytes) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status
+    response.raw = BytesIO(body)
+    return response
+
+
+def test_download_datasets_retries_after_http_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    responses = iter([_response(503, b"Service unavailable"), _response(200, b"[]")])
+    monkeypatch.setattr(hotpotqa, "get_cache_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(hotpotqa.requests, "get", lambda *_, **__: next(responses))
+    evaluator = hotpotqa.HotpotQAEvaluator()
+
+    with pytest.raises(ValueError, match="could not download") as exc:
+        evaluator._download_datasets()
+    assert isinstance(exc.value.__cause__, requests.HTTPError)
+
+    paths = evaluator._download_datasets()
+    assert Path(paths["hotpot_dev_distractor"]).read_bytes() == b"[]"
 
 
 def test_download_datasets_closes_download_file(
@@ -25,7 +45,9 @@ def test_download_datasets_closes_download_file(
         return file_obj
 
     monkeypatch.setattr(hotpotqa, "get_cache_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(hotpotqa.requests, "get", lambda *_, **__: _Response())
+    monkeypatch.setattr(
+        hotpotqa.requests, "get", lambda *_, **__: _response(200, b'{"answer": "ok"}')
+    )
     monkeypatch.setattr(builtins, "open", tracking_open)
 
     paths = hotpotqa.HotpotQAEvaluator()._download_datasets()
