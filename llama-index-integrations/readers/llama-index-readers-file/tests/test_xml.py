@@ -62,3 +62,18 @@ def test_load_data_xml(xml_file):
     assert len(documents) == 1
     assert "Apple" in documents[0].text
     assert "Garden City" in documents[0].text
+
+
+def test_split_excludes_parent_text_after_element(tmp_path):
+    path = tmp_path / "mixed.xml"
+    path.write_text(
+        "<article><title>RAG <em>guide</em> v2</title> by <author>Ada</author></article>",
+        encoding="utf-8",
+    )
+
+    docs = XMLReader(tree_level_split=1).load_data(path)
+
+    assert [doc.text for doc in docs] == [
+        "<title>RAG <em>guide</em> v2</title>",
+        "<author>Ada</author>",
+    ]
