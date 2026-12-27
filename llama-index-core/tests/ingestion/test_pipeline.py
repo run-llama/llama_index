@@ -295,6 +295,130 @@ def _nodes_sharing_ref_doc(ref_doc_id: str, count: int) -> list[BaseNode]:
     return nodes
 
 
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.parametrize(
+    "strategy", [DocstoreStrategy.UPSERTS, DocstoreStrategy.UPSERTS_AND_DELETE]
+)
+@pytest.mark.asyncio
+async def test_retry_document_upsert_after_vector_write(
+    use_async: bool,
+    partial: bool,
+    strategy: DocstoreStrategy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docstore = SimpleDocumentStore()
+    vectors = SimpleVectorStore()
+    splitter = SentenceSplitter(chunk_size=8, chunk_overlap=0)
+    original_id_func = splitter.id_func
+
+    async def ingest() -> Sequence[BaseNode]:
+        pipeline = IngestionPipeline(
+            transformations=[splitter, MockEmbedding(embed_dim=4)],
+            docstore=docstore,
+            vector_store=vectors,
+            docstore_strategy=strategy,
+        )
+        documents = [
+            Document(id_=doc_id, text="Same short sentence. " * 6)
+            for doc_id in ("a", "b")
+        ]
+        if use_async:
+            return await pipeline.arun(documents=documents)
+        return pipeline.run(documents=documents)
+
+    def fail(hashes: dict[str, str]) -> None:
+        if partial:
+            docstore.set_document_hash("a", hashes["a"])
+        raise ConnectionError("hash write failed")
+
+    with monkeypatch.context() as patch:
+        method = "aset_document_hashes" if use_async else "set_document_hashes"
+        patch.setattr(docstore, method, fail)
+        with pytest.raises(ConnectionError, match="hash write failed"):
+            await ingest()
+
+    initial = vectors.data.text_id_to_ref_doc_id.copy()
+    assert set(initial.values()) == {"a", "b"}
+    assert len(initial) > 2
+    retried = await ingest()
+    assert {node.ref_doc_id for node in retried} == ({"b"} if partial else {"a", "b"})
+    assert vectors.data.text_id_to_ref_doc_id == initial
+    assert set(vectors.data.embedding_dict) == set(initial)
+    assert await ingest() == []
+    assert splitter.id_func is original_id_func
+
+
+def test_upsert_cache_keeps_equal_text_from_different_documents_separate() -> None:
+    pipeline = IngestionPipeline(
+        transformations=[SentenceSplitter(), MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+    )
+    (first,) = pipeline.run(documents=[Document(id_="a", text="Same text.")])
+    (second,) = pipeline.run(documents=[Document(id_="b", text="Same text.")])
+    assert (first.ref_doc_id, second.ref_doc_id) == ("a", "b")
+    assert first.node_id != second.node_id
+
+
+def test_upsert_keeps_different_splits_separate() -> None:
+    vectors = SimpleVectorStore()
+
+    def ingest(splitter: SentenceSplitter) -> set[str]:
+        pipeline = IngestionPipeline(
+            transformations=[splitter, MockEmbedding(embed_dim=4)],
+            docstore=SimpleDocumentStore(),
+            vector_store=vectors,
+        )
+        doc = Document(id_="guide", text="This is a short example. " * 70)
+        return {node.node_id for node in pipeline.run(documents=[doc])}
+
+    small = ingest(SentenceSplitter(chunk_size=64, chunk_overlap=0))
+    large = ingest(SentenceSplitter(chunk_size=128, chunk_overlap=0))
+    # Custom tokenizers are absent from the serialized splitter settings.
+    chars = ingest(SentenceSplitter(chunk_size=64, chunk_overlap=0, tokenizer=list))
+    assert len(chars) > len(small) > len(large) > 0
+    assert len(vectors.data.embedding_dict) == len(small) + len(large) + len(chars)
+    assert ingest(SentenceSplitter(chunk_size=64, chunk_overlap=0)) == small
+
+
+def test_upsert_keeps_distinct_revisions_in_one_batch() -> None:
+    vectors = SimpleVectorStore()
+    pipeline = IngestionPipeline(
+        transformations=[SentenceSplitter(), MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=vectors,
+    )
+    first, second = pipeline.run(
+        documents=[Document(id_="a", text="cat"), Document(id_="a", text="dog")]
+    )
+    assert first.node_id != second.node_id
+    assert set(vectors.data.embedding_dict) == {first.node_id, second.node_id}
+
+
+def test_upsert_cache_preserves_document_boundaries() -> None:
+    pipeline = IngestionPipeline(
+        transformations=[SentenceSplitter(), MockEmbedding(embed_dim=4)],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+    )
+    for left, right in [("sun", "flowerpot"), ("sunflower", "pot")]:
+        nodes = pipeline.run(
+            documents=[Document(id_="a", text=left), Document(id_="b", text=right)]
+        )
+        assert [node.get_content() for node in nodes] == [left, right]
+
+
+def test_document_upsert_respects_custom_ids() -> None:
+    pipeline = IngestionPipeline(
+        transformations=[SentenceSplitter(id_func=lambda i, doc: f"{doc.id_}-{i}")],
+        docstore=SimpleDocumentStore(),
+        vector_store=SimpleVectorStore(),
+    )
+    (node,) = pipeline.run(documents=[Document(id_="a", text="One chunk.")])
+    assert node.node_id == "a-0"
+
+
 def test_pipeline_upserts_keep_all_nodes_per_doc() -> None:
     """
     Regression test: with the UPSERTS strategy, every node belonging to the

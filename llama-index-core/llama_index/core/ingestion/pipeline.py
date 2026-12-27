@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import multiprocessing
 import os
@@ -21,7 +22,8 @@ from llama_index.core.constants import (
 from llama_index.core.bridge.pydantic import BaseModel, Field, ConfigDict
 from llama_index.core.ingestion.cache import DEFAULT_CACHE_NAME, IngestionCache
 from llama_index.core.instrumentation import get_dispatcher
-from llama_index.core.node_parser import SentenceSplitter
+from llama_index.core.node_parser import SentenceSplitter, TextSplitter
+from llama_index.core.node_parser.node_utils import _StableId, default_id_func
 from llama_index.core.readers.base import ReaderConfig
 from llama_index.core.schema import (
     BaseNode,
@@ -69,6 +71,22 @@ def get_transformation_hash(
     return sha256((nodes_str + transform_string).encode("utf-8")).hexdigest()
 
 
+def _transformation_key(
+    nodes: Sequence[BaseNode],
+    transform: TransformComponent,
+    transformations: Sequence[TransformComponent],
+) -> str:
+    key = get_transformation_hash(nodes, transform)
+    # Cached results carry node IDs, even for steps after the splitter.
+    if any(
+        isinstance(t, TextSplitter) and isinstance(t.id_func, _StableId)
+        for t in transformations
+    ):
+        identities = json.dumps([(node.node_id, node.hash) for node in nodes])
+        return sha256((key + identities).encode()).hexdigest()
+    return key
+
+
 def run_transformations(
     nodes: Sequence[BaseNode],
     transformations: Sequence[TransformComponent],
@@ -99,7 +117,7 @@ def run_transformations(
 
     for transform in transformations_with_progress:
         if cache is not None:
-            hash = get_transformation_hash(nodes, transform)
+            hash = _transformation_key(nodes, transform, transformations)
             cached_nodes = cache.get(hash, collection=cache_collection)
             if cached_nodes is not None:
                 nodes = cached_nodes
@@ -142,7 +160,7 @@ async def arun_transformations(
 
     for transform in transformations_with_progress:
         if cache is not None:
-            hash = get_transformation_hash(nodes, transform)
+            hash = _transformation_key(nodes, transform, transformations)
 
             cached_nodes = cache.get(hash, collection=cache_collection)
             if cached_nodes is not None:
@@ -426,6 +444,26 @@ class IngestionPipeline(BaseModel):
             Settings.embed_model,
         ]
 
+    def _transformations_for_run(
+        self, nodes: Optional[Sequence[BaseNode]]
+    ) -> List[TransformComponent]:
+        if (
+            nodes
+            or self.docstore is None
+            or self.vector_store is None
+            or self.docstore_strategy
+            not in (DocstoreStrategy.UPSERTS, DocstoreStrategy.UPSERTS_AND_DELETE)
+        ):
+            return self.transformations
+
+        # Copy only default splitters. Callers can share a splitter across pipelines.
+        return [
+            t.model_copy(update={"id_func": _StableId(get_transformation_hash([], t))})
+            if isinstance(t, TextSplitter) and t.id_func is default_id_func
+            else t
+            for t in self.transformations
+        ]
+
     def _prepare_inputs(
         self,
         documents: Optional[Sequence[Document]],
@@ -603,6 +641,7 @@ class IngestionPipeline(BaseModel):
         else:
             nodes_to_run = input_nodes
 
+        transformations = self._transformations_for_run(nodes)
         if num_workers and num_workers > 1:
             num_cpus = multiprocessing.cpu_count()
             if num_workers > num_cpus:
@@ -621,7 +660,7 @@ class IngestionPipeline(BaseModel):
                     _run_transformations_worker,
                     zip(
                         node_batches,
-                        repeat(self.transformations),
+                        repeat(transformations),
                         repeat(in_place),
                         repeat(self.cache if not self.disable_cache else None),
                         repeat(cache_collection),
@@ -637,7 +676,7 @@ class IngestionPipeline(BaseModel):
         else:
             nodes = run_transformations(
                 nodes_to_run,
-                self.transformations,
+                transformations,
                 show_progress=show_progress,
                 cache=self.cache if not self.disable_cache else None,
                 cache_collection=cache_collection,
@@ -816,6 +855,7 @@ class IngestionPipeline(BaseModel):
         else:
             nodes_to_run = input_nodes
 
+        transformations = self._transformations_for_run(nodes)
         if num_workers and num_workers > 1:
             num_cpus = multiprocessing.cpu_count()
             if num_workers > num_cpus:
@@ -836,7 +876,7 @@ class IngestionPipeline(BaseModel):
                         p,
                         partial(
                             _arun_transformations_worker,
-                            transformations=self.transformations,
+                            transformations=transformations,
                             in_place=in_place,
                             cache=self.cache if not self.disable_cache else None,
                             cache_collection=cache_collection,
@@ -856,7 +896,7 @@ class IngestionPipeline(BaseModel):
         else:
             nodes = await arun_transformations(  # type: ignore
                 nodes_to_run,
-                self.transformations,
+                transformations,
                 show_progress=show_progress,
                 cache=self.cache if not self.disable_cache else None,
                 cache_collection=cache_collection,
