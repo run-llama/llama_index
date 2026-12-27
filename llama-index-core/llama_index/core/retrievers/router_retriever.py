@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from dataclasses import replace
 from typing import List, Optional, Sequence
 
 from llama_index.core.base.base_retriever import BaseRetriever
@@ -89,7 +90,11 @@ class RouterRetriever(BaseRetriever):
                         f"Selecting retriever {engine_ind}: {result.reasons[i]}."
                     )
                     selected_retriever = self._retrievers[engine_ind]
-                    cur_results = selected_retriever.retrieve(query_bundle)
+                    # Each retriever embeds the query with its own model, so give it its own
+                    # bundle: a shared one carries the first retriever's embedding into the
+                    # next, which fails when the embedding dimensions differ, and it also
+                    # writes that embedding back to the caller's bundle.
+                    cur_results = selected_retriever.retrieve(replace(query_bundle))
                     retrieved_results.update({n.node.node_id: n for n in cur_results})
             else:
                 try:
@@ -120,7 +125,7 @@ class RouterRetriever(BaseRetriever):
                         f"Selecting retriever {engine_ind}: {result.reasons[i]}."
                     )
                     selected_retriever = self._retrievers[engine_ind]
-                    tasks.append(selected_retriever.aretrieve(query_bundle))
+                    tasks.append(selected_retriever.aretrieve(replace(query_bundle)))
 
                 results_of_results = await asyncio.gather(*tasks)
                 cur_results = [
