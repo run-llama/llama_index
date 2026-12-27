@@ -2,7 +2,13 @@ from typing import List
 
 import pytest
 
-from llama_index.core.agent.workflow import FunctionAgent, ReActAgent, AgentInput
+from llama_index.core.agent.workflow import (
+    AgentInput,
+    AgentWorkflow,
+    CodeActAgent,
+    FunctionAgent,
+    ReActAgent,
+)
 from llama_index.core.base.llms.types import (
     ChatMessage,
     MessageRole,
@@ -176,6 +182,72 @@ async def test_single_function_agent(function_agent):
 
     response = await handler
     assert "Success with the FunctionAgent" in str(response.response)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("agent_cls", "agent_kwargs", "empty_content"),
+    [
+        (FunctionAgent, {}, None),
+        (CodeActAgent, {"code_execute_fn": lambda code: ""}, ""),
+    ],
+)
+async def test_empty_stream_does_not_add_a_reply_to_memory(
+    agent_cls, agent_kwargs, empty_content
+):
+    async def stream(messages, **kwargs):
+        if messages[-1].content == "retry":
+            yield ChatMessage(role="assistant", content="ok")
+
+    agent = agent_cls(
+        llm=MockFunctionCallingLLM(response_generator=stream),
+        streaming=True,
+        **agent_kwargs,
+    )
+    memory = ChatMemoryBuffer.from_defaults()
+
+    result = await agent.run(user_msg="first", memory=memory)
+    assert memory.get_all() == [ChatMessage(role="user", content="first")]
+    assert result.response.role == MessageRole.ASSISTANT
+    assert result.response.content == empty_content
+
+    result = await agent.run(user_msg="retry", memory=memory)
+    assert result.response.content == "ok"
+
+
+@pytest.mark.asyncio
+async def test_empty_stream_after_tool_preserves_tool_history() -> None:
+    def lookup() -> str:
+        return "found"
+
+    async def stream(messages, **kwargs):
+        if messages[-1].role == MessageRole.USER:
+            yield ChatMessage(
+                role="assistant",
+                additional_kwargs={
+                    "tool_calls": [
+                        ToolSelection(
+                            tool_id="call", tool_name="lookup", tool_kwargs={}
+                        )
+                    ]
+                },
+            )
+
+    agent = FunctionAgent(
+        tools=[lookup], llm=MockFunctionCallingLLM(response_generator=stream)
+    )
+    memory = ChatMemoryBuffer.from_defaults()
+    result = await AgentWorkflow(agents=[agent]).run(user_msg="find", memory=memory)
+
+    assert result.response.content is None
+    history = memory.get_all()
+    assert [m.role for m in history] == [
+        MessageRole.USER,
+        MessageRole.ASSISTANT,
+        MessageRole.TOOL,
+    ]
+    assert history[-1].content == "found"
+    assert history[-1].additional_kwargs["tool_call_id"] == "call"
 
 
 @pytest.mark.asyncio
