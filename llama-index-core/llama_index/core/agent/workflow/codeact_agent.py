@@ -215,7 +215,7 @@ class CodeActAgent(BaseWorkflowAgent):
         ctx: AgentContext,
         current_llm_input: List[ChatMessage],
         tools: Sequence[BaseTool],
-    ) -> Tuple[ChatResponse, str]:
+    ) -> Tuple[Optional[ChatResponse], str]:
         if any(tool.metadata.name == "handoff" for tool in tools):
             if not isinstance(self.llm, FunctionCallingLLM):
                 raise ValueError("llm must be a function calling LLM to use handoff")
@@ -227,7 +227,7 @@ class CodeActAgent(BaseWorkflowAgent):
         else:
             response = await self.llm.astream_chat(current_llm_input)
 
-        last_chat_response = ChatResponse(message=ChatMessage())
+        last_chat_response = None
         full_response_text = ""
 
         # Process streaming response
@@ -304,6 +304,11 @@ class CodeActAgent(BaseWorkflowAgent):
             chat_response, full_response_text = await self._get_streaming_response(
                 ctx, current_llm_input, tools
             )
+            if chat_response is None:
+                return AgentOutput(
+                    response=ChatMessage(role="assistant", content=full_response_text),
+                    current_agent_name=self.name,
+                )
         else:
             chat_response = await self._get_response(current_llm_input, tools)
             full_response_text = chat_response.message.content or ""

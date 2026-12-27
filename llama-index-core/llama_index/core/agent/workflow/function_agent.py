@@ -54,7 +54,7 @@ class FunctionAgent(BaseWorkflowAgent):
         ctx: AgentContext,
         current_llm_input: List[ChatMessage],
         tools: Sequence[AsyncBaseTool],
-    ) -> ChatResponse:
+    ) -> Optional[ChatResponse]:
         chat_kwargs = {
             "chat_history": current_llm_input,
             "tools": tools,
@@ -71,9 +71,7 @@ class FunctionAgent(BaseWorkflowAgent):
         response = await self.llm.astream_chat_with_tools(  # type: ignore
             **chat_kwargs
         )
-        # last_chat_response will be used later, after the loop.
-        # We initialize it so it's valid even when 'response' is empty
-        last_chat_response = ChatResponse(message=ChatMessage())
+        last_chat_response = None
         async for last_chat_response in response:
             tool_calls = self.llm.get_tool_calls_from_response(  # type: ignore
                 last_chat_response, error_on_no_tool_call=False
@@ -122,6 +120,12 @@ class FunctionAgent(BaseWorkflowAgent):
             last_chat_response = await self._get_streaming_response(
                 ctx, current_llm_input, tools
             )
+            if last_chat_response is None:
+                # Keep the empty result out of the conversation history.
+                return AgentOutput(
+                    response=ChatMessage(role="assistant"),
+                    current_agent_name=self.name,
+                )
         else:
             last_chat_response = await self._get_response(current_llm_input, tools)
 
