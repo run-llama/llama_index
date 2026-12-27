@@ -19,7 +19,7 @@ def extract_tool_use(input_text: str) -> Tuple[str, str, str]:
     if not match:
         raise ValueError(f"Could not extract tool use from input text: {input_text}")
 
-    thought = (match.group(1) or match.group(2)).strip()
+    thought = (match.group(1) or match.group(2) or "").strip()
     action = match.group(3).strip()
     action_input = match.group(4).strip()
     return thought, action, action_input

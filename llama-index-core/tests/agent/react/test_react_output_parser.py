@@ -206,3 +206,12 @@ Answer: Answer contains Legislative Action: here is the legislative action conte
         answer
         == "Answer contains Legislative Action: here is the legislative action content."
     )
+
+
+def test_empty_thought_with_tool_call() -> None:
+    step = parse_action_reasoning_step(
+        'Thought: \nAction: search\nAction Input: {"query": "RAG"}'
+    )
+    assert step.thought == ""
+    assert step.action == "search"
+    assert step.action_input == {"query": "RAG"}
