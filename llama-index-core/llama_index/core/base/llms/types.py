@@ -394,7 +394,9 @@ class ImageBlock(BaseContentBlock):
     def inline_url(self) -> str:
         b64 = self.resolve_image(as_base64=True)
         b64_str = b64.read().decode("utf-8")
-        return f"data:{self.image_mimetype};base64,{b64_str}"
+        if self.image_mimetype:
+            return f"data:{self.image_mimetype};base64,{b64_str}"
+        return f"data:image;base64,{b64_str}"
 
     async def aestimate_tokens(self, *args: Any, **kwargs: Any) -> int:
         """
@@ -509,9 +511,21 @@ class AudioBlock(BaseContentBlock):
         b64 = self.resolve_audio(as_base64=True)
         b64_str = b64.read().decode("utf-8")
         if self.format:
-            mimetype = filetype.get_type(ext=self.format).mime
-            if mimetype:
-                return f"data:{mimetype};base64,{b64_str}"
+            fmt = self.format.strip().lower()
+            type_part, sep, subtype_part = fmt.partition("/")
+            if (
+                sep
+                and type_part
+                and subtype_part
+                and "/" not in subtype_part
+                and "," not in fmt
+                and ";" not in fmt
+                and not any(ch.isspace() for ch in fmt)
+            ):
+                return f"data:{fmt};base64,{b64_str}"
+            file_type = filetype.get_type(ext=fmt.lstrip("."))
+            if file_type and file_type.mime:
+                return f"data:{file_type.mime};base64,{b64_str}"
         return f"data:audio;base64,{b64_str}"
 
     async def aestimate_tokens(self, *args: Any, **kwargs: Any) -> int:
