@@ -151,7 +151,7 @@ class ObsidianReader(BaseReader):
           - [[Note Name]]
           - [[Note Name|Alias]]
 
-        Returns a list of unique wikilink targets (aliases are ignored).
+        Returns unique wikilink targets in first-seen order (aliases are ignored).
         """
         pattern = r"\[\[([^\]]+)\]\]"
         matches = re.findall(pattern, text)
@@ -160,7 +160,7 @@ class ObsidianReader(BaseReader):
             # If a pipe is present (e.g. [[Note|Alias]]), take only the part before it.
             target = match.split("|")[0].strip()
             links.append(target)
-        return list(set(links))
+        return list(dict.fromkeys(links))
 
     def _extract_tasks(self, text: str) -> Tuple[List[str], str]:
         """
