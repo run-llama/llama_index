@@ -136,6 +136,7 @@ class BaseRetrievalEvaluator(BaseModel):
         expected_ids: List[str],
         expected_texts: Optional[List[str]] = None,
         mode: RetrievalEvalMode = RetrievalEvalMode.TEXT,
+        allow_empty_retrieval: bool = False,
         **kwargs: Any,
     ) -> RetrievalEvalResult:
         """
@@ -149,11 +150,12 @@ class BaseRetrievalEvaluator(BaseModel):
             query, mode
         )
         metric_dict = {}
-        for metric in self.metrics:
-            eval_result = metric.compute(
-                query, expected_ids, retrieved_ids, expected_texts, retrieved_texts
-            )
-            metric_dict[metric.metric_name] = eval_result
+        if retrieved_ids or not allow_empty_retrieval:
+            for metric in self.metrics:
+                eval_result = metric.compute(
+                    query, expected_ids, retrieved_ids, expected_texts, retrieved_texts
+                )
+                metric_dict[metric.metric_name] = eval_result
 
         return RetrievalEvalResult(
             query=query,

@@ -27,6 +27,12 @@ from llama_index.core.evaluation.retrieval.base import (
     BaseRetrievalEvaluator,
     RetrievalEvalResult,
 )
+from llama_index.core.evaluation.retrieval.batch import (
+    RetrievalEvalCase,
+    RetrievalEvalOutcome,
+    RetrievalEvalReport,
+    RetrievalEvalRunner,
+)
 from llama_index.core.evaluation.retrieval.evaluator import (
     MultiModalRetrieverEvaluator,
     RetrieverEvaluator,
@@ -62,6 +68,10 @@ __all__ = [
     # retrieval
     "BaseRetrievalEvaluator",
     "RetrievalEvalResult",
+    "RetrievalEvalCase",
+    "RetrievalEvalOutcome",
+    "RetrievalEvalReport",
+    "RetrievalEvalRunner",
     "RetrieverEvaluator",
     "MultiModalRetrieverEvaluator",
     "RetrievalMetricResult",

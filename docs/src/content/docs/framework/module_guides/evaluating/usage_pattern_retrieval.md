@@ -2,48 +2,43 @@
 title: Usage Pattern (Retrieval)
 ---
 
-## Using `RetrieverEvaluator`
+## Evaluate a dataset
 
-This runs evaluation over a single query + ground-truth document set given a retriever.
-
-The standard practice is to specify a set of valid metrics with `from_metrics`.
+Use `RetrievalEvalRunner` to run a retriever against questions and expected document IDs. This example uses an offline stub and requires no model or API key.
 
 ```python
-from llama_index.core.evaluation import RetrieverEvaluator
+import asyncio
 
-# define retriever somewhere (e.g. from index)
-# retriever = index.as_retriever(similarity_top_k=2)
-retriever = ...
-
-retriever_evaluator = RetrieverEvaluator.from_metric_names(
-    ["mrr", "hit_rate"], retriever=retriever
+from llama_index.core.evaluation import (
+    BaseRetrievalEvaluator,
+    RetrievalEvalCase,
+    RetrievalEvalRunner,
+    get_retrieval_results_df,
 )
 
-retriever_evaluator.evaluate(
-    query="query", expected_ids=["node_id1", "node_id2"]
-)
+
+class ExampleEvaluator(BaseRetrievalEvaluator):
+    async def _aget_retrieved_ids_and_texts(self, query, mode="text"):
+        ids = {"first question": ["doc-1"], "second question": []}[query]
+        return ids, ["example text"] * len(ids)
+
+
+async def main():
+    evaluator = ExampleEvaluator.from_metric_names(["hit_rate", "mrr"])
+    cases = [
+        RetrievalEvalCase("first question", ["doc-1"]),
+        RetrievalEvalCase("second question", ["doc-2"]),
+    ]
+    report = await RetrievalEvalRunner(evaluator, workers=2).aevaluate(cases)
+    print(report.aggregate())
+    print([(outcome.case.query, outcome.label) for outcome in report.outcomes])
+
+    # Optional: install pandas to view per-query and aggregate tables.
+    print(report.to_dataframe())
+    print(get_retrieval_results_df(["example"], [report.scored_results]))
+
+
+asyncio.run(main())
 ```
 
-## Building an Evaluation Dataset
-
-You can manually curate a retrieval evaluation dataset of questions + node id's. We also offer synthetic dataset generation over an existing text corpus with our `generate_question_context_pairs` function:
-
-```python
-from llama_index.core.evaluation import generate_question_context_pairs
-
-qa_dataset = generate_question_context_pairs(
-    nodes, llm=llm, num_questions_per_chunk=2
-)
-```
-
-The returned result is a `EmbeddingQAFinetuneDataset` object (containing `queries`, `relevant_docs`, and `corpus`).
-
-### Plugging it into `RetrieverEvaluator`
-
-We offer a convenience function to run a `RetrieverEvaluator` over a dataset in batch mode.
-
-```python
-eval_results = await retriever_evaluator.aevaluate_dataset(qa_dataset)
-```
-
-This should run much faster than you trying to call `.evaluate` on each query separately.
+For a real application, construct `RetrieverEvaluator.from_metric_names(["hit_rate", "mrr"], retriever=retriever)` and pass that evaluator to the runner. Outcomes preserve input order. Errors are recorded per query; empty retrievals have no metric scores and do not contribute to aggregate statistics. Inspect each outcome's `error` or `label` to diagnose unscored rows.
