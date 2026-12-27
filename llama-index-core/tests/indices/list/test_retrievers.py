@@ -1,11 +1,13 @@
 from typing import Any, Dict, List, Tuple
 from unittest.mock import patch
 
+from llama_index.core.base.embeddings.base import SimilarityMode
+from llama_index.core.embeddings.mock_embed_model import MockEmbedding
 from llama_index.core.indices.list.base import SummaryIndex
 from llama_index.core.indices.list.retrievers import SummaryIndexEmbeddingRetriever
 from llama_index.core.llms.mock import MockLLM
 from llama_index.core.prompts import BasePromptTemplate
-from llama_index.core.schema import BaseNode, Document
+from llama_index.core.schema import BaseNode, Document, QueryBundle, TextNode
 
 
 def _get_embeddings(
@@ -55,6 +57,34 @@ def test_embedding_query(
     assert len(nodes) == 1
 
     assert nodes[0].node.get_content() == "Hello world."
+
+
+def test_embedding_query_uses_model_similarity() -> None:
+    class EuclideanEmbedding(MockEmbedding):
+        def similarity(
+            self,
+            embedding1: List[float],
+            embedding2: List[float],
+            mode: SimilarityMode = SimilarityMode.EUCLIDEAN,
+        ) -> float:
+            return super().similarity(embedding1, embedding2, mode)
+
+    index = SummaryIndex(
+        nodes=[
+            TextNode(text="parallel", embedding=[0.0, 4.0]),
+            TextNode(text="nearest", embedding=[1.0, 1.0]),
+        ]
+    )
+    retriever = index.as_retriever(
+        retriever_mode="embedding",
+        embed_model=EuclideanEmbedding(embed_dim=2),
+        similarity_top_k=1,
+    )
+    result = retriever.retrieve(QueryBundle(query_str="query", embedding=[0.0, 1.0]))
+
+    assert len(result) == 1
+    assert result[0].node.get_content() == "nearest"
+    assert result[0].score == -1.0
 
 
 def mock_llmpredictor_predict(

@@ -106,6 +106,7 @@ class SummaryIndexEmbeddingRetriever(BaseRetriever):
         top_similarities, top_idxs = get_top_k_embeddings(
             query_embedding,
             node_embeddings,
+            similarity_fn=self._embed_model.similarity,
             similarity_top_k=self._similarity_top_k,
             embedding_ids=list(range(len(nodes))),
         )
