@@ -27,7 +27,7 @@ dev = [
 
 [project]
 name = "llama-index-tools-signnow"
-version = "0.3.0"
+version = "0.4.0"
 description = "SignNow MCP tools for LlamaIndex agents (expose SignNow MCP server tools as FunctionTool)."
 authors = [{name = "mihasicehcek", email = "lebedev.mikhail@pdffiller.team"}]
 requires-python = ">=3.11,<4.0"
@@ -42,7 +42,8 @@ keywords = [
 dependencies = [
     "llama-index-tools-mcp>=0.4.1,<0.5",
     "llama-index-core>=0.13.0,<0.15",
-    "signnow-mcp-server>0.1,<1",
+    "signnow-mcp-server>=3.1.0,<4",
+    "fastmcp>=3.2.0,<4",
     "python-dotenv>=1.0.0,<2",
     "mcp>=1.16.0",
 ]

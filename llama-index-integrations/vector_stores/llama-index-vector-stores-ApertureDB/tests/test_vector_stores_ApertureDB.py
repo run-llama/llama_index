@@ -76,8 +76,11 @@ def test_vector_store_initialize_noop_when_DS_does_not_exist(monkeypatch):
         "CreateIndex",
         "CreateIndex",
     ]
+    # Newer aperturedb SDKs look up existing indexes (GetIndexes) before
+    # each CreateIndex; those lookups are not part of this store's logic.
+    queries = [q for q in store.client.queries if "GetIndexes" not in q[0]]
     for i, query in enumerate(expected_queries):
-        assert query in store.client.queries[i][0]
+        assert query in queries[i][0]
 
 
 def test_vector_store_delete_confines_queries_to_ref_doc_id(monkeypatch):
