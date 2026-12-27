@@ -1042,6 +1042,20 @@ def test_image_block_format(png_1px: bytes, png_1px_b64: bytes):
     assert formatted_ibb64.image == png_1px_b64
 
 
+def test_image_block_inline_url(png_1px: bytes, png_1px_b64: bytes):
+    ib_png = ImageBlock(image=png_1px)
+    assert ib_png.inline_url() == f"data:image/png;base64,{png_1px_b64.decode('utf-8')}"
+
+    raw_svg = b"<svg></svg>"
+    b64_svg = base64.b64encode(raw_svg).decode("utf-8")
+    ib_unknown = ImageBlock(image=raw_svg)
+    assert ib_unknown.image_mimetype is None
+    assert ib_unknown.inline_url() == f"data:image;base64,{b64_svg}"
+
+    ib_svg = ImageBlock(image=raw_svg, image_mimetype="image/svg+xml")
+    assert ib_svg.inline_url() == f"data:image/svg+xml;base64,{b64_svg}"
+
+
 @pytest.mark.asyncio
 async def test_audio_block_aestimate_tokens(mp3_bytes: bytes):
     ab = AudioBlock(audio=mp3_bytes)
@@ -1096,6 +1110,43 @@ def test_audio_block_format(mp3_bytes: bytes, mp3_base64: bytes):
     ab = AudioBlock(audio=b"{audio_bytes}")
     formatted_ib_bytes = ab.format_vars(audio_bytes=mp3_bytes)
     assert formatted_ib_bytes.audio == mp3_base64
+
+
+@pytest.mark.parametrize(
+    ("audio_format", "expected_mime"),
+    [
+        ("mp3", "audio/mpeg"),
+        ("MP3", "audio/mpeg"),
+        (".mp3", "audio/mpeg"),
+        ("wav", "audio/x-wav"),
+        ("audio/mpeg", "audio/mpeg"),
+        ("audio/wav", "audio/wav"),
+        ("AUDIO/OPUS", "audio/opus"),
+        ("opus", "audio"),
+        ("pcm", "audio"),
+        ("unknown", "audio"),
+        ("audio / wav", "audio"),
+        ("audio/\nwav", "audio"),
+        ("audio/wav,extra", "audio"),
+        ("audio/wav;extra", "audio"),
+        ("/", "audio"),
+        ("   ", "audio"),
+        (None, "audio"),
+    ],
+)
+def test_audio_block_inline_url(audio_format: str | None, expected_mime: str) -> None:
+    raw_audio = b"fake-audio-payload"
+    b64_audio = base64.b64encode(raw_audio).decode("utf-8")
+    ab = AudioBlock(audio=raw_audio, format=audio_format)
+    assert ab.inline_url() == f"data:{expected_mime};base64,{b64_audio}"
+
+
+def test_audio_block_inline_url_detected_mp3(
+    mp3_bytes: bytes, mp3_base64: bytes
+) -> None:
+    ab = AudioBlock(audio=mp3_bytes)
+    assert ab.format == "mp3"
+    assert ab.inline_url() == f"data:audio/mpeg;base64,{mp3_base64.decode('utf-8')}"
 
 
 def test_video_block_resolve_video_bytes(mp4_bytes: bytes, mp4_base64: bytes):
