@@ -1,6 +1,7 @@
 """JSON Reader."""
 
 import re
+from copy import copy
 import defusedxml.ElementTree as ET  # safe XML parsing
 import xml.etree.ElementTree as _XmlET  # for type annotations only
 from pathlib import Path
@@ -73,6 +74,10 @@ class XMLReader(BaseReader):
         nodes = _get_leaf_nodes_up_to_level(root, self.tree_level_split)
         documents = []
         for node in nodes:
+            # Tail text belongs to the parent, outside this document.
+            if node.tail:
+                node = copy(node)
+                node.tail = None
             content = ET.tostring(node, encoding="utf8").decode("utf-8")
             content = re.sub(r"^<\?xml.*", "", content)
             content = content.strip()
