@@ -1,7 +1,7 @@
 import os
 import httpx
-from unittest.mock import MagicMock
-from typing import List
+from unittest.mock import AsyncMock, MagicMock
+from typing import Any, Dict, List, Optional
 
 import pytest
 from pathlib import Path
@@ -1074,3 +1074,33 @@ def test_structured_output_failure_mock() -> None:
         match="It was not possible to produce a structured response because of max_tokens",
     ):
         sllm.chat(STRUCT_MESSAGES)
+
+
+@pytest.mark.parametrize(
+    ("llm_kwargs", "expected_max_tokens"),
+    [(None, 8192), ({"max_tokens": 16000}, 16000)],
+)
+@pytest.mark.asyncio
+async def test_structured_predict_max_tokens(
+    llm_kwargs: Optional[Dict[str, Any]], expected_max_tokens: int
+) -> None:
+    note = Note(content="x")
+    response = MagicMock(parsed_output=note, stop_reason="end_turn")
+    llm = Anthropic(model="claude-sonnet-4-5", api_key="fake")
+    llm._client = MagicMock()
+    llm._client.beta.messages.parse = MagicMock(return_value=response)
+    llm._aclient = MagicMock()
+    llm._aclient.beta.messages.parse = AsyncMock(return_value=response)
+    prompt = PromptTemplate("Create a note")
+
+    assert llm.structured_predict(Note, prompt, llm_kwargs) == note
+    assert list(llm.stream_structured_predict(Note, prompt, llm_kwargs)) == [note]
+    assert await llm.astructured_predict(Note, prompt, llm_kwargs) == note
+    astream = await llm.astream_structured_predict(Note, prompt, llm_kwargs)
+    assert [chunk async for chunk in astream] == [note]
+
+    calls = [
+        *llm._client.beta.messages.parse.call_args_list,
+        *llm._aclient.beta.messages.parse.call_args_list,
+    ]
+    assert [c.kwargs["max_tokens"] for c in calls] == [expected_max_tokens] * 4

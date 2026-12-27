@@ -1094,11 +1094,10 @@ class Anthropic(FunctionCallingLLM):
         response = self._client.beta.messages.parse(
             messages=ant_messages,
             model=self.model,
-            max_tokens=(llm_kwargs or {}).get("max_tokens", 8192),
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **(llm_kwargs or {}),
+            **{"max_tokens": 8192, **(llm_kwargs or {})},
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1128,11 +1127,10 @@ class Anthropic(FunctionCallingLLM):
         response = await self._aclient.beta.messages.parse(
             messages=ant_messages,
             model=self.model,
-            max_tokens=(llm_kwargs or {}).get("max_tokens", 8192),
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **(llm_kwargs or {}),
+            **{"max_tokens": 8192, **(llm_kwargs or {})},
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1164,11 +1162,10 @@ class Anthropic(FunctionCallingLLM):
         response = self._client.beta.messages.parse(
             messages=ant_messages,
             model=self.model,
-            max_tokens=(llm_kwargs or {}).get("max_tokens", 8192),
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **(llm_kwargs or {}),
+            **{"max_tokens": 8192, **(llm_kwargs or {})},
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
@@ -1205,11 +1202,10 @@ class Anthropic(FunctionCallingLLM):
         response = await self._aclient.beta.messages.parse(
             messages=ant_messages,
             model=self.model,
-            max_tokens=(llm_kwargs or {}).get("max_tokens", 8192),
             output_format=output_cls,
             system=system,
             betas=["structured-outputs-2025-11-13"],
-            **(llm_kwargs or {}),
+            **{"max_tokens": 8192, **(llm_kwargs or {})},
         )
         parsed = response.parsed_output
         stop_reason = response.stop_reason
