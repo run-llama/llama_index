@@ -21,3 +21,22 @@ llm = OpenAILike(
     is_function_calling_model=False,
 )
 ```
+
+## Stream a chat response from a hosted endpoint
+
+The [GreenPT quickstart](https://docs.greenpt.ai/get-started) uses the EU base URL below. Set `GREENPT_API_KEY` in your environment. Use the base URL ending in `/v1` because the client appends `/chat/completions`.
+
+```python
+import os
+
+from llama_index.llms.openai_like import OpenAILike
+
+llm = OpenAILike(
+    model="glm-5.3",
+    api_base="https://api.greenpt.ai/v1",
+    api_key=os.environ["GREENPT_API_KEY"],
+    is_chat_model=True,
+)
+for chunk in llm.stream_complete("Name the capital of France."):
+    print(chunk.delta or "", end="", flush=True)
+```
