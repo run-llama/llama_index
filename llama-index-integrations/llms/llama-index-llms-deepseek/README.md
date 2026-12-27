@@ -13,5 +13,5 @@ pip install llama-index-llms-deepseek
 ```python
 from llama_index.llms.deepseek import DeepSeek
 
-llm = DeepSeek(model="deepseek-chat", api_key="your-api-key")
+llm = DeepSeek(model="deepseek-flash", api_key="your-api-key")
 ```
