@@ -35,20 +35,14 @@ class HotpotQAEvaluator:
             url = DEV_DISTRACTOR_URL
             try:
                 os.makedirs(dataset_full_path, exist_ok=True)
-                response = requests.get(url, stream=True)
-
-                # Define the size of each chunk
-                chunk_size = 1024
-
-                # Loop over the chunks and parse the JSON data
-                with open(
-                    os.path.join(dataset_full_path, "dev_distractor.json"), "wb"
-                ) as save_file:
-                    for chunk in tqdm.tqdm(
-                        response.iter_content(chunk_size=chunk_size)
-                    ):
-                        if chunk:
-                            save_file.write(chunk)
+                with requests.get(url, stream=True) as response:
+                    response.raise_for_status()
+                    with open(
+                        os.path.join(dataset_full_path, "dev_distractor.json"), "wb"
+                    ) as save_file:
+                        for chunk in tqdm.tqdm(response.iter_content(chunk_size=1024)):
+                            if chunk:
+                                save_file.write(chunk)
             except Exception as e:
                 if os.path.exists(dataset_full_path):
                     print(
