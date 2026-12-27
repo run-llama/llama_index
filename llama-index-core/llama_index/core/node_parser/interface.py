@@ -89,7 +89,7 @@ class NodeParser(TransformComponent, ABC):
         # We track the START position (not end) to allow for overlapping chunks
         doc_search_positions: Dict[str, int] = {}
 
-        for i, node in enumerate(nodes):
+        for node in nodes:
             parent_doc = parent_doc_map.get(node.ref_doc_id or "", None)
             parent_node = node.source_node
 
@@ -131,7 +131,9 @@ class NodeParser(TransformComponent, ABC):
                     # Merge parent_node.metadata into nodes.metadata, giving preference to node's values
                     node.metadata.update(combined_metadata)
 
-            if self.include_prev_next_rel:
+        # Related node info snapshots metadata and hash after inheritance.
+        if self.include_prev_next_rel:
+            for i, node in enumerate(nodes):
                 # establish prev/next relationships if nodes share the same source_node
                 if (
                     i > 0

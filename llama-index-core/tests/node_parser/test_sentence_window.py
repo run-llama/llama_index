@@ -21,3 +21,19 @@ def test_split_and_window() -> None:
         == "This is a test 1.  This is a test 2.  This is a test 3."
     )
     assert nodes[0].metadata["original_text"] == "This is a test 1. "
+
+
+def test_next_node_uses_final_metadata_and_hash() -> None:
+    document = Document(
+        text="First sentence. Second sentence.", metadata={"source_file": "manual.txt"}
+    )
+    parser = SentenceWindowNodeParser.from_defaults(
+        window_size=1,
+        sentence_splitter=lambda text: ["First sentence. ", "Second sentence."],
+    )
+
+    first, second = parser.get_nodes_from_documents([document])
+
+    assert first.next_node is not None
+    assert first.next_node.metadata == second.metadata
+    assert first.next_node.hash == second.hash
