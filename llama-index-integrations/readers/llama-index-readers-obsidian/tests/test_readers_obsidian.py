@@ -66,7 +66,9 @@ def test_wikilink_extraction(tmp_path: Path):
     """
     Test that wikilinks (including alias links) are extracted and stored in metadata.
     """
-    content = "Refer to [[NoteOne]] and [[NoteTwo|Alias]] for more details."
+    content = (
+        "See [[Furnace]], [[Rolling|line]], [[Cooling]], [[Schedule]], then [[Rolling]]."
+    )
     create_markdown_file(tmp_path, "wikilinks.md", content)
 
     reader = ObsidianReader(input_dir=str(tmp_path))
@@ -74,8 +76,7 @@ def test_wikilink_extraction(tmp_path: Path):
     assert len(docs) == 1
     doc = docs[0]
     wikilinks: List[str] = doc.metadata.get("wikilinks", [])
-    # Order does not matter; both targets should be present.
-    assert set(wikilinks) == {"NoteOne", "NoteTwo"}
+    assert wikilinks == ["Furnace", "Rolling", "Cooling", "Schedule"]
 
 
 def test_wikilink_extraction_duplicates(tmp_path: Path):
