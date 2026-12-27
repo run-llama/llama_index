@@ -113,7 +113,14 @@ def parse_filter_value(filter_value: any, is_text_match: bool = False):
 
     if is_text_match:
         # Per Milvus, "only prefix pattern match like ab% and equal match like ab(no wildcards) are supported"
-        return f"'{filter_value!s}%'"
+        escaped = (
+            str(filter_value)
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        return f"'{escaped}%'"
 
     if isinstance(filter_value, str):
         # Escape single quotes in strings
