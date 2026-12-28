@@ -1,7 +1,9 @@
+import asyncio
 import os
 from typing import Literal, get_args
 
 import pytest
+from mcp import types
 
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 from llama_index.tools.mcp import (
@@ -601,6 +603,71 @@ def test_by_tool_all_global_params_removed_with_none(client: BasicMCPClient):
 
 # --- Tests for get_tools_from_mcp_url and aget_tools_from_mcp_url utility functions ---
 # These tests verify that allowed_tools and partial params propagate correctly through the utility functions
+
+
+@pytest.fixture
+def discovery_http_client(mocker):
+    http_client = mocker.AsyncMock()
+    mocker.patch(
+        "llama_index.tools.mcp.client.create_mcp_http_client", return_value=http_client
+    )
+    return http_client
+
+
+def test_discovery_closes_unused_client_before_loop_exits(
+    mocker, discovery_http_client
+):
+    async def list_tools():
+        loops.append(asyncio.get_running_loop())
+        return types.ListToolsResult(tools=[])
+
+    async def close():
+        loops.append(asyncio.get_running_loop())
+
+    loops = []
+    mocker.patch.object(BasicMCPClient, "list_tools", side_effect=list_tools)
+    discovery_http_client.aclose.side_effect = close
+    assert get_tools_from_mcp_url("https://example.com/mcp") == []
+    assert len(loops) == 2 and loops[0] is loops[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [RuntimeError("discovery"), asyncio.CancelledError()])
+async def test_discovery_preserves_failure_during_cleanup(
+    mocker, discovery_http_client, error
+):
+    mocker.patch.object(BasicMCPClient, "list_tools", side_effect=error)
+    discovery_http_client.aclose.side_effect = OSError("cleanup")
+    with pytest.raises(type(error)) as caught:
+        await aget_tools_from_mcp_url("https://example.com/mcp")
+    assert caught.value is error
+    discovery_http_client.aclose.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_discovery_keeps_client_for_returned_tools(mocker, discovery_http_client):
+    tool = types.Tool(name="echo", input_schema={"type": "object", "properties": {}})
+    mocker.patch.object(
+        BasicMCPClient, "list_tools", return_value=types.ListToolsResult(tools=[tool])
+    )
+    call = mocker.patch.object(
+        BasicMCPClient, "call_tool", return_value=types.CallToolResult(content=[])
+    )
+    tools = await aget_tools_from_mcp_url("https://example.com/mcp")
+    await tools[0].acall()
+    call.assert_awaited_once_with("echo", {})
+    discovery_http_client.aclose.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_discovery_leaves_provided_client_open(mocker):
+    http_client = mocker.AsyncMock()
+    client = BasicMCPClient("https://example.com/mcp", http_client=http_client)
+    mocker.patch.object(
+        client, "list_tools", return_value=types.ListToolsResult(tools=[])
+    )
+    assert await aget_tools_from_mcp_url("unused", client=client) == []
+    http_client.aclose.assert_not_awaited()
 
 
 def test_get_tools_from_mcp_url_propagates_allowed_tools(client: BasicMCPClient):
