@@ -28,7 +28,10 @@ from llama_index.core.readers.base import ReaderConfig
 from llama_index.core.schema import (
     BaseNode,
     Document,
+    ImageNode,
     MetadataMode,
+    Node,
+    TextNode,
     TransformComponent,
 )
 from llama_index.core.settings import Settings
@@ -516,6 +519,24 @@ class IngestionPipeline(BaseModel):
                 return True
         return False
 
+    @staticmethod
+    def _chunk_content_identity(node: BaseNode) -> str:
+        """Return chunk content identity without volatile metadata."""
+        if isinstance(node, Node):
+            parts = []
+            for resource in (
+                node.audio_resource,
+                node.image_resource,
+                node.text_resource,
+                node.video_resource,
+            ):
+                if resource is not None:
+                    parts.append(resource.hash)
+            return "-".join(parts)
+        if isinstance(node, TextNode) and not isinstance(node, ImageNode):
+            return node.get_content(metadata_mode=MetadataMode.NONE)
+        return node.hash
+
     def _stabilize_chunk_ids(
         self,
         nodes: Sequence[BaseNode],
@@ -529,8 +550,9 @@ class IngestionPipeline(BaseModel):
         The default node parser id function returns a random uuid, so retrying a
         run that stored vectors but failed before the docstore recorded the
         document hash inserts the same chunks again under new ids. Deriving the
-        id from the source document id, the chunk position and the chunk hash
-        makes the retry overwrite the vectors left by the failed run instead.
+        id from the source document id, the chunk position and the chunk content
+        (excluding volatile metadata) makes the retry overwrite the vectors
+        left by the failed run instead.
 
         Pre-chunked ``nodes=`` input and custom ``id_func`` values are left
         unchanged.
@@ -553,13 +575,27 @@ class IngestionPipeline(BaseModel):
                 continue
             index = positions.get(ref_doc_id, 0)
             positions[ref_doc_id] = index + 1
-            digest = sha256(f"{ref_doc_id}:{index}:{node.hash}".encode()).hexdigest()
+            identity = self._chunk_content_identity(node)
+            digest = sha256(f"{ref_doc_id}:{index}:{identity}".encode()).hexdigest()
             renamed[node.node_id] = str(uuid.UUID(digest[:32]))
 
         if not renamed:
             return nodes
 
-        for node in nodes:
+        nodes_to_update: list[BaseNode] = []
+        seen: set[int] = set()
+        stack: list[BaseNode] = list(nodes)
+        while stack:
+            current = stack.pop()
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            nodes_to_update.append(current)
+            embedded = getattr(current, "obj", None)
+            if isinstance(embedded, BaseNode):
+                stack.append(embedded)
+
+        for node in nodes_to_update:
             if node.node_id in renamed:
                 node.id_ = renamed[node.node_id]
             for relation in node.relationships.values():
