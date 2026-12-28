@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 
 from llama_index.core.base.response.schema import (
@@ -25,6 +27,35 @@ def multimodal_nodes(png_1px_b64: bytes) -> list[NodeWithScore]:
 
 
 class TestGeneration:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_async", [False, True])
+    @pytest.mark.parametrize("multimodal", [False, True])
+    async def test_generation_skips_unused_node_content(
+        self, use_async: bool, multimodal: bool
+    ) -> None:
+        llm = MockLLMWithChatMemoryOfLastCall(is_chat_model=True)
+        synthesizer = Generation(llm=llm, multimodal=multimodal)
+        node = ImageNode(
+            image_url="https://example.com/image.png", metadata={"source": "example"}
+        )
+        nodes = [NodeWithScore(node=node, score=0.8)]
+        extra = [NodeWithScore(node=TextNode(text="additional source"))]
+
+        with (
+            patch.object(ImageNode, "resolve_image") as resolve_image,
+            patch.object(ImageNode, "get_content") as get_content,
+        ):
+            if use_async:
+                response = await synthesizer.asynthesize("test", nodes, extra)
+            else:
+                response = synthesizer.synthesize("test", nodes, extra)
+
+        resolve_image.assert_not_called()
+        get_content.assert_not_called()
+        assert str(response) == "user: test\nassistant: "
+        assert response.source_nodes == nodes + extra
+        assert response.metadata[node.node_id] == node.metadata
+
     def test_init__multimodal_with_non_chat_model_raises_error(self) -> None:
         llm = MockLLMWithChatMemoryOfLastCall()
         with pytest.raises(

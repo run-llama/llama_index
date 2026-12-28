@@ -18,7 +18,6 @@ from llama_index.core.prompts.default_prompts import DEFAULT_SIMPLE_INPUT_PROMPT
 from llama_index.core.prompts.mixin import PromptDictType
 from llama_index.core.response_synthesizers.base import BaseSynthesizer
 from llama_index.core.schema import (
-    MetadataMode,
     NodeWithScore,
     QueryBundle,
     QueryType,
@@ -147,6 +146,7 @@ class Generation(BaseSynthesizer):
 
     # NOTE: synthesize and asynthesize bypass the base class empty-node early
     #       return so that Generation always calls the LLM regardless of nodes.
+    #       Keep nodes as sources without loading their content for the prompt.
 
     @dispatcher.span
     def synthesize(
@@ -172,23 +172,13 @@ class Generation(BaseSynthesizer):
             if self._multimodal:
                 response_str = self.get_response_from_messages(
                     query_str=query.query_str,
-                    message_chunks=[
-                        ChatMessage(
-                            blocks=n.node.get_content_blocks(
-                                metadata_mode=MetadataMode.LLM
-                            )
-                        )
-                        for n in nodes
-                    ],
+                    message_chunks=[],
                     **response_kwargs,
                 )
             else:
                 response_str = self.get_response(
                     query_str=query.query_str,
-                    text_chunks=[
-                        n.node.get_content(metadata_mode=MetadataMode.LLM)
-                        for n in nodes
-                    ],
+                    text_chunks=[],
                     **response_kwargs,
                 )
 
@@ -231,23 +221,13 @@ class Generation(BaseSynthesizer):
             if self._multimodal:
                 response_str = await self.aget_response_from_messages(
                     query_str=query.query_str,
-                    message_chunks=[
-                        ChatMessage(
-                            blocks=n.node.get_content_blocks(
-                                metadata_mode=MetadataMode.LLM
-                            )
-                        )
-                        for n in nodes
-                    ],
+                    message_chunks=[],
                     **response_kwargs,
                 )
             else:
                 response_str = await self.aget_response(
                     query_str=query.query_str,
-                    text_chunks=[
-                        n.node.get_content(metadata_mode=MetadataMode.LLM)
-                        for n in nodes
-                    ],
+                    text_chunks=[],
                     **response_kwargs,
                 )
 
