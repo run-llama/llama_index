@@ -1,3 +1,4 @@
+import logging
 from typing import Any, Dict, List, Optional
 
 from mcp.client.session import ClientSession
@@ -6,7 +7,7 @@ from pydantic import BaseModel
 
 from llama_index.core.tools import FunctionTool
 from llama_index.core.workflow import Event, StartEvent, StopEvent, Workflow
-from llama_index.tools.mcp.base import McpToolSpec
+from llama_index.tools.mcp.base import McpToolSpec, patch_sync
 from llama_index.tools.mcp.client import BasicMCPClient
 
 
@@ -31,15 +32,14 @@ def get_tools_from_mcp_url(
         include_resources (optional): Whether to include resources in the tool list.
 
     """
-    client = client or BasicMCPClient(command_or_url)
-    tool_spec = McpToolSpec(
-        client,
+    return patch_sync(aget_tools_from_mcp_url)(
+        command_or_url,
+        client=client,
         allowed_tools=allowed_tools,
         global_partial_params=global_partial_params,
         partial_params_by_tool=partial_params_by_tool,
         include_resources=include_resources,
     )
-    return tool_spec.to_tool_list()
 
 
 async def aget_tools_from_mcp_url(
@@ -63,15 +63,31 @@ async def aget_tools_from_mcp_url(
         include_resources (optional): Whether to include resources in the tool list.
 
     """
-    client = client or BasicMCPClient(command_or_url)
-    tool_spec = McpToolSpec(
-        client,
-        allowed_tools=allowed_tools,
-        global_partial_params=global_partial_params,
-        partial_params_by_tool=partial_params_by_tool,
-        include_resources=include_resources,
-    )
-    return await tool_spec.to_tool_list_async()
+    owned_http_client = None
+    if client is None:
+        client = BasicMCPClient(command_or_url)
+        owned_http_client = client.http_client
+
+    tools: List[FunctionTool] = []
+    try:
+        tool_spec = McpToolSpec(
+            client,
+            allowed_tools=allowed_tools,
+            global_partial_params=global_partial_params,
+            partial_params_by_tool=partial_params_by_tool,
+            include_resources=include_resources,
+        )
+        tools = await tool_spec.to_tool_list_async()
+    finally:
+        # Returned tools capture the client for subsequent calls.
+        if owned_http_client is not None and not tools:
+            try:
+                await owned_http_client.aclose()
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "Failed to close MCP discovery client", exc_info=True
+                )
+    return tools
 
 
 def workflow_as_mcp(
