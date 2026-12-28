@@ -251,3 +251,17 @@ def test_no_links(tmp_path: Path):
     assert doc_a is not None
     # Since no note links to A, its backlinks should be an empty list.
     assert doc_a.metadata.get("backlinks") == []
+
+
+def test_empty_task_does_not_consume_next_line(tmp_path: Path):
+    create_markdown_file(
+        tmp_path, "tasks.md", "- [ ]\nKeep this paragraph.\n- [x] Done"
+    )
+    reader = ObsidianReader(
+        input_dir=str(tmp_path), extract_tasks=True, remove_tasks_from_text=True
+    )
+
+    (doc,) = reader.load_data()
+
+    assert doc.metadata["tasks"] == ["", "Done"]
+    assert "Keep this paragraph." in doc.text
