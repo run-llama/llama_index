@@ -1,8 +1,9 @@
 """OpenAI-Like embeddings."""
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
+from llama_index.core.bridge.pydantic import Field
 from llama_index.core.callbacks.base import CallbackManager
 from llama_index.embeddings.openai import OpenAIEmbedding
 
@@ -34,6 +35,10 @@ class OpenAILikeEmbedding(OpenAIEmbedding):
             Additional kwargs for the embedding API.
         dimensions (int):
             The number of dimensions for the embedding API.
+        query_instruction (Optional[str]):
+            Instruction prepended to query text without changing its newlines.
+        text_instruction (Optional[str]):
+            Instruction prepended to text without changing its newlines.
 
     Example:
         ```bash
@@ -53,6 +58,13 @@ class OpenAILikeEmbedding(OpenAIEmbedding):
 
     """
 
+    query_instruction: Optional[str] = Field(
+        default=None, description="Instruction to prepend to query text."
+    )
+    text_instruction: Optional[str] = Field(
+        default=None, description="Instruction to prepend to text."
+    )
+
     def __init__(
         self,
         model_name: str,
@@ -70,6 +82,8 @@ class OpenAILikeEmbedding(OpenAIEmbedding):
         http_client: Optional[httpx.Client] = None,
         async_http_client: Optional[httpx.AsyncClient] = None,
         num_workers: Optional[int] = None,
+        query_instruction: Optional[str] = None,
+        text_instruction: Optional[str] = None,
         **kwargs: Any,
     ) -> None:
         # ensure model is not passed in kwargs, will cause error in parent class
@@ -82,6 +96,8 @@ class OpenAILikeEmbedding(OpenAIEmbedding):
             model_name=model_name,
             embed_batch_size=embed_batch_size,
             dimensions=dimensions,
+            query_instruction=query_instruction,
+            text_instruction=text_instruction,
             callback_manager=callback_manager,
             additional_kwargs=additional_kwargs,
             api_key=api_key,
@@ -96,3 +112,129 @@ class OpenAILikeEmbedding(OpenAIEmbedding):
             num_workers=num_workers,
             **kwargs,
         )
+
+    def _get_query_embedding(self, query: str) -> List[float]:
+        """Get a query embedding, preserving newlines in an instruction."""
+        if not self.query_instruction:
+            return super()._get_query_embedding(query)
+
+        client = self._get_client()
+        retry_decorator = self._create_retry_decorator()
+        instructed_query = self.query_instruction + query.replace("\n", " ")
+
+        @retry_decorator
+        def _retryable_get_embedding() -> List[float]:
+            response = client.embeddings.create(
+                input=[instructed_query],
+                model=self._query_engine,
+                **self.additional_kwargs,
+            )
+            return response.data[0].embedding
+
+        return _retryable_get_embedding()
+
+    async def _aget_query_embedding(self, query: str) -> List[float]:
+        """Asynchronously get a query embedding with its instruction."""
+        if not self.query_instruction:
+            return await super()._aget_query_embedding(query)
+
+        aclient = self._get_aclient()
+        retry_decorator = self._create_retry_decorator()
+        instructed_query = self.query_instruction + query.replace("\n", " ")
+
+        @retry_decorator
+        async def _retryable_aget_embedding() -> List[float]:
+            response = await aclient.embeddings.create(
+                input=[instructed_query],
+                model=self._query_engine,
+                **self.additional_kwargs,
+            )
+            return response.data[0].embedding
+
+        return await _retryable_aget_embedding()
+
+    def _get_text_embedding(self, text: str) -> List[float]:
+        """Get a text embedding, preserving newlines in an instruction."""
+        if not self.text_instruction:
+            return super()._get_text_embedding(text)
+
+        client = self._get_client()
+        retry_decorator = self._create_retry_decorator()
+        instructed_text = self.text_instruction + text.replace("\n", " ")
+
+        @retry_decorator
+        def _retryable_get_embedding() -> List[float]:
+            response = client.embeddings.create(
+                input=[instructed_text],
+                model=self._text_engine,
+                **self.additional_kwargs,
+            )
+            return response.data[0].embedding
+
+        return _retryable_get_embedding()
+
+    async def _aget_text_embedding(self, text: str) -> List[float]:
+        """Asynchronously get a text embedding with its instruction."""
+        if not self.text_instruction:
+            return await super()._aget_text_embedding(text)
+
+        aclient = self._get_aclient()
+        retry_decorator = self._create_retry_decorator()
+        instructed_text = self.text_instruction + text.replace("\n", " ")
+
+        @retry_decorator
+        async def _retryable_aget_embedding() -> List[float]:
+            response = await aclient.embeddings.create(
+                input=[instructed_text],
+                model=self._text_engine,
+                **self.additional_kwargs,
+            )
+            return response.data[0].embedding
+
+        return await _retryable_aget_embedding()
+
+    def _get_text_embeddings(self, texts: List[str]) -> List[List[float]]:
+        """Get batch text embeddings with the configured instruction."""
+        if not self.text_instruction:
+            return super()._get_text_embeddings(texts)
+
+        assert len(texts) <= 2048, "The batch size should not be larger than 2048."
+        client = self._get_client()
+        retry_decorator = self._create_retry_decorator()
+        instructed_texts = [
+            self.text_instruction + text.replace("\n", " ") for text in texts
+        ]
+
+        @retry_decorator
+        def _retryable_get_embeddings() -> List[List[float]]:
+            response = client.embeddings.create(
+                input=instructed_texts,
+                model=self._text_engine,
+                **self.additional_kwargs,
+            )
+            return [item.embedding for item in response.data]
+
+        return _retryable_get_embeddings()
+
+    async def _aget_text_embeddings(self, texts: List[str]) -> List[List[float]]:
+        """Asynchronously get batch text embeddings with the instruction."""
+        if not self.text_instruction:
+            return await super()._aget_text_embeddings(texts)
+
+        assert len(texts) <= 2048, "The batch size should not be larger than 2048."
+        aclient = self._get_aclient()
+        retry_decorator = self._create_retry_decorator()
+        instructed_texts = [
+            self.text_instruction + text.replace("\n", " ") for text in texts
+        ]
+
+        @retry_decorator
+        async def _retryable_aget_embeddings() -> List[List[float]]:
+            response = await aclient.embeddings.create(
+                input=instructed_texts,
+                model=self._text_engine,
+                **self.additional_kwargs,
+            )
+            return [item.embedding for item in response.data]
+
+        return await _retryable_aget_embeddings()
