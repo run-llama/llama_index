@@ -121,7 +121,7 @@ class HTMLNodeParser(NodeParser):
                     if elem.strip():
                         texts.append(elem.strip())
                 elif isinstance(elem, Tag):
-                    if elem.name in self.tags:
+                    if elem.name in self.tags or elem.name in ("script", "style"):
                         continue
                     else:
                         texts.append(elem.get_text().strip())

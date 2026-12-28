@@ -206,3 +206,12 @@ def test_no_empty_nodes_for_container_tags() -> None:
         "First paragraph.",
         "Second paragraph.",
     ]
+
+
+def test_skip_script_and_style_in_sections() -> None:
+    pytest.importorskip("bs4")
+    document = Document(
+        text="<section>Intro<script>run()</script><style>p { color: red }</style>End</section>"
+    )
+    nodes = HTMLNodeParser().get_nodes_from_documents([document])
+    assert [node.text for node in nodes] == ["Intro\nEnd"]
