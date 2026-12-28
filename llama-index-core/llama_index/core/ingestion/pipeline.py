@@ -3,6 +3,7 @@ import logging
 import multiprocessing
 import os
 import re
+import uuid
 import warnings
 from concurrent.futures import ProcessPoolExecutor
 from enum import Enum
@@ -22,11 +23,15 @@ from llama_index.core.bridge.pydantic import BaseModel, Field, ConfigDict
 from llama_index.core.ingestion.cache import DEFAULT_CACHE_NAME, IngestionCache
 from llama_index.core.instrumentation import get_dispatcher
 from llama_index.core.node_parser import SentenceSplitter
+from llama_index.core.node_parser.node_utils import default_id_func
 from llama_index.core.readers.base import ReaderConfig
 from llama_index.core.schema import (
     BaseNode,
     Document,
+    ImageNode,
     MetadataMode,
+    Node,
+    TextNode,
     TransformComponent,
 )
 from llama_index.core.settings import Settings
@@ -506,6 +511,100 @@ class IngestionPipeline(BaseModel):
 
         return deduped_nodes_to_run
 
+    def _uses_custom_node_id_func(self) -> bool:
+        """Return True if any transformation assigns node ids with a custom id_func."""
+        for transformation in self.transformations:
+            id_func = getattr(transformation, "id_func", None)
+            if id_func is not None and id_func is not default_id_func:
+                return True
+        return False
+
+    @staticmethod
+    def _chunk_content_identity(node: BaseNode) -> str:
+        """Return chunk content identity without volatile metadata."""
+        if isinstance(node, Node):
+            parts = []
+            for resource in (
+                node.audio_resource,
+                node.image_resource,
+                node.text_resource,
+                node.video_resource,
+            ):
+                if resource is not None:
+                    parts.append(resource.hash)
+            return "-".join(parts)
+        if isinstance(node, TextNode) and not isinstance(node, ImageNode):
+            return node.get_content(metadata_mode=MetadataMode.NONE)
+        return node.hash
+
+    def _stabilize_chunk_ids(
+        self,
+        nodes: Sequence[BaseNode],
+        *,
+        documents_input: bool,
+        effective_strategy: DocstoreStrategy,
+    ) -> Sequence[BaseNode]:
+        """
+        Give chunks made from documents repeatable ids under upsert strategies.
+
+        The default node parser id function returns a random uuid, so retrying a
+        run that stored vectors but failed before the docstore recorded the
+        document hash inserts the same chunks again under new ids. Deriving the
+        id from the source document id, the chunk position and the chunk content
+        (excluding volatile metadata) makes the retry overwrite the vectors
+        left by the failed run instead.
+
+        Pre-chunked ``nodes=`` input and custom ``id_func`` values are left
+        unchanged.
+        """
+        if (
+            not documents_input
+            or self.docstore is None
+            or self.vector_store is None
+            or effective_strategy
+            not in (DocstoreStrategy.UPSERTS, DocstoreStrategy.UPSERTS_AND_DELETE)
+            or self._uses_custom_node_id_func()
+        ):
+            return nodes
+
+        positions: dict[str, int] = {}
+        renamed: dict[str, str] = {}
+        for node in nodes:
+            ref_doc_id = node.ref_doc_id
+            if not ref_doc_id or ref_doc_id == node.node_id:
+                continue
+            index = positions.get(ref_doc_id, 0)
+            positions[ref_doc_id] = index + 1
+            identity = self._chunk_content_identity(node)
+            digest = sha256(f"{ref_doc_id}:{index}:{identity}".encode()).hexdigest()
+            renamed[node.node_id] = str(uuid.UUID(digest[:32]))
+
+        if not renamed:
+            return nodes
+
+        nodes_to_update: list[BaseNode] = []
+        seen: set[int] = set()
+        stack: list[BaseNode] = list(nodes)
+        while stack:
+            current = stack.pop()
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            nodes_to_update.append(current)
+            embedded = getattr(current, "obj", None)
+            if isinstance(embedded, BaseNode):
+                stack.append(embedded)
+
+        for node in nodes_to_update:
+            if node.node_id in renamed:
+                node.id_ = renamed[node.node_id]
+            for relation in node.relationships.values():
+                related = relation if isinstance(relation, list) else [relation]
+                for info in related:
+                    if info.node_id in renamed:
+                        info.node_id = renamed[info.node_id]
+        return nodes
+
     @staticmethod
     def _node_batcher(
         num_batches: int, nodes: Union[Sequence[BaseNode], List[Document]]
@@ -569,6 +668,7 @@ class IngestionPipeline(BaseModel):
             Sequence[BaseNode]: The set of transformed Nodes/Documents
 
         """
+        nodes_input = nodes
         input_nodes = self._prepare_inputs(documents, nodes)
 
         effective_strategy = self.docstore_strategy
@@ -646,6 +746,11 @@ class IngestionPipeline(BaseModel):
             )
 
         nodes = nodes or []
+        nodes = self._stabilize_chunk_ids(
+            nodes,
+            documents_input=nodes_input is None,
+            effective_strategy=effective_strategy,
+        )
 
         if self.vector_store is not None:
             nodes_with_embeddings = [n for n in nodes if n.embedding is not None]
@@ -776,6 +881,7 @@ class IngestionPipeline(BaseModel):
             Sequence[BaseNode]: The set of transformed Nodes/Documents
 
         """
+        nodes_input = nodes
         input_nodes = self._prepare_inputs(documents, nodes)
 
         effective_strategy = self.docstore_strategy
@@ -866,6 +972,11 @@ class IngestionPipeline(BaseModel):
             nodes = nodes
 
         nodes = nodes or []
+        nodes = self._stabilize_chunk_ids(
+            nodes,
+            documents_input=nodes_input is None,
+            effective_strategy=effective_strategy,
+        )
 
         if self.vector_store is not None:
             nodes_with_embeddings = [n for n in nodes if n.embedding is not None]
