@@ -142,6 +142,16 @@ class HuggingFaceLLM(CustomLLM):
             "Unused if `tokenizer` is passed in directly."
         ),
     )
+    revision: Optional[str] = Field(
+        default=None,
+        description=(
+            "The Hub revision (e.g. a commit hash) to pin the model and tokenizer "
+            "to. Pin an immutable commit hash to avoid silently loading different "
+            "weights or tokenizer files when the upstream repo changes. "
+            "A `revision` passed via `model_kwargs` / `tokenizer_kwargs` is "
+            "overridden by this field when it is set."
+        ),
+    )
     device_map: str = Field(
         default="auto", description="The device_map to use. Defaults to 'auto'."
     )
@@ -191,6 +201,7 @@ class HuggingFaceLLM(CustomLLM):
         query_wrapper_prompt: Union[str, PromptTemplate] = "{query_str}",
         tokenizer_name: str = DEFAULT_HUGGINGFACE_MODEL,
         model_name: str = DEFAULT_HUGGINGFACE_MODEL,
+        revision: Optional[str] = None,
         model: Optional[Any] = None,
         tokenizer: Optional[Any] = None,
         device_map: Optional[str] = "auto",
@@ -209,6 +220,11 @@ class HuggingFaceLLM(CustomLLM):
     ) -> None:
         """Initialize params."""
         model_kwargs = model_kwargs or {}
+        if revision is not None:
+            # forward the revision through kwargs instead of passing it
+            # explicitly, so a revision already set in `model_kwargs` cannot
+            # produce a duplicate keyword argument
+            model_kwargs["revision"] = revision
         model = model or AutoModelForCausalLM.from_pretrained(
             model_name, device_map=device_map, **model_kwargs
         )
@@ -229,6 +245,8 @@ class HuggingFaceLLM(CustomLLM):
         tokenizer_kwargs = tokenizer_kwargs or {}
         if "max_length" not in tokenizer_kwargs:
             tokenizer_kwargs["max_length"] = context_window
+        if revision is not None:
+            tokenizer_kwargs["revision"] = revision
 
         tokenizer = tokenizer or AutoTokenizer.from_pretrained(
             tokenizer_name, **tokenizer_kwargs
@@ -268,6 +286,7 @@ class HuggingFaceLLM(CustomLLM):
             query_wrapper_prompt=query_wrapper_prompt,
             tokenizer_name=tokenizer_name,
             model_name=model_name,
+            revision=revision,
             device_map=device_map,
             stopping_ids=stopping_ids or [],
             tokenizer_kwargs=tokenizer_kwargs or {},
