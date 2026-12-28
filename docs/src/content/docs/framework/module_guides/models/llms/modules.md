@@ -14,6 +14,7 @@ We support integrations with OpenAI, Anthropic, Google, Hugging Face, and more.
 - [Bedrock](/python/examples/llm/bedrock)
 - [Clarifai](/python/examples/llm/clarifai)
 - [Cleanlab](/python/examples/llm/cleanlab)
+- [CLōD](/python/examples/llm/clod)
 - [Cohere](/python/examples/llm/cohere)
 - [CometAPI](/python/examples/llm/cometapi)
 - [Dashscope](/python/examples/llm/dashscope)
