@@ -111,13 +111,43 @@ class NERPIINodePostprocessor(BaseNodePostprocessor):
 
     def mask_pii(self, ner: Callable, text: str) -> Tuple[str, Dict]:
         """Mask PII in text."""
-        new_text = text
         response = ner(text)
         mapping = {}
+        spans = []
         for entry in response:
+            start = entry.get("start")
+            end = entry.get("end")
+            if (
+                isinstance(start, int)
+                and not isinstance(start, bool)
+                and isinstance(end, int)
+                and not isinstance(end, bool)
+                and 0 <= start < end <= len(text)
+            ):
+                spans.append(entry)
+
+        # Keep non-overlapping spans (earlier start, longer span wins on ties).
+        non_overlapping = []
+        last_end = 0
+        for entry in sorted(
+            spans, key=lambda e: (e["start"], -(e["end"] - e["start"]))
+        ):
+            if entry["start"] < last_end:
+                continue
+            non_overlapping.append(entry)
+            last_end = entry["end"]
+
+        for entry in non_overlapping:
             entity_group_tag = f"[{entry['entity_group']}_{entry['start']}]"
-            new_text = new_text.replace(entry["word"], entity_group_tag).strip()
-            mapping[entity_group_tag] = entry["word"]
+            mapping[entity_group_tag] = text[entry["start"] : entry["end"]]
+
+        # Replace from the end so earlier character offsets remain valid.
+        new_text = text
+        for entry in reversed(non_overlapping):
+            entity_group_tag = f"[{entry['entity_group']}_{entry['start']}]"
+            new_text = (
+                new_text[: entry["start"]] + entity_group_tag + new_text[entry["end"] :]
+            )
         return new_text, mapping
 
     def _postprocess_nodes(
