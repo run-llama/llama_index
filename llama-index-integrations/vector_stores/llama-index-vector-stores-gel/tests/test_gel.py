@@ -1,3 +1,4 @@
+import os
 import subprocess
 import pytest
 import pytest_asyncio
@@ -12,10 +13,19 @@ from llama_index.core.vector_stores.types import (
 
 from llama_index.vector_stores.gel import GelVectorStore, get_filter_clause
 
-try:
-    subprocess.run(["gel", "project", "init", "--non-interactive"], check=True)
-except subprocess.CalledProcessError as e:
-    print(e)
+# These tests talk to a real Gel instance, so they only run when a database has
+# been provisioned and its DSN exported. `gel project init` is a write operation,
+# so it must not run in generic CI either.
+GEL_TEST_DSN = os.getenv("GEL_TEST_DSN")
+GEL_SKIP_REASON = (
+    "Gel integration tests require GEL_TEST_DSN to point at a provisioned Gel DB"
+)
+
+if GEL_TEST_DSN:
+    try:
+        subprocess.run(["gel", "project", "init", "--non-interactive"], check=True)
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(e)
 
 
 NODES = [
@@ -84,6 +94,8 @@ NODES = [
 
 @pytest.fixture()
 def vectorstore() -> GelVectorStore:
+    if not GEL_TEST_DSN:
+        pytest.skip(GEL_SKIP_REASON)
     vectorstore = GelVectorStore()
     vectorstore.clear()
     return vectorstore
@@ -91,6 +103,8 @@ def vectorstore() -> GelVectorStore:
 
 @pytest_asyncio.fixture()
 async def vectorstore_async() -> GelVectorStore:
+    if not GEL_TEST_DSN:
+        pytest.skip(GEL_SKIP_REASON)
     vectorstore = GelVectorStore()
     await vectorstore.aclear()
     return vectorstore
