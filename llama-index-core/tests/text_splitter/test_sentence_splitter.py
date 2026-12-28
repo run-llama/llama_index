@@ -212,3 +212,54 @@ def test_stripped_chunks_stay_within_chunk_size() -> None:
     assert chunks
     for chunk in chunks:
         assert len(splitter._tokenizer(chunk)) <= 64
+
+
+def test_small_chunk_size_with_overlap_terminates() -> None:
+    """
+    Re-queued splits must not loop behind the same overlap forever.
+
+    With a small chunk_size and non-zero overlap, the overlap plus the
+    re-queued split could overflow the stripped measure while fitting the
+    summed lengths, so close_chunk popped the split back out indefinitely
+    and split_text never returned.
+    """
+    splitter = SentenceSplitter(chunk_size=8, chunk_overlap=4)
+    chunks = splitter.split_text("🙂🌍 " * 4)
+    assert chunks
+    for chunk in chunks:
+        assert len(splitter._tokenizer(chunk)) <= 8
+
+
+def test_non_additive_split_token_counts_stay_within_chunk_size() -> None:
+    """
+    Split token counts do not add up to the token count of their join.
+
+    Here the second chunk's splits sum to 63 tokens but join to 65, and
+    stripping does not change it, so budgeting by the sum alone emits a
+    chunk over chunk_size=64.
+    """
+    text = (
+        "\U0001f600\U0001f600é,bb;é,;ééa\tc\na!c-\U0001f600\téa\U0001f600a"
+        "\U0001f600.éé;?c,cc\t,ab?é\U0001f600?abac,;.\n"
+        "a?c, ,c\nc\U0001f600b.?\n\t\U0001f600c!é;éb,,!;c!aé\t?!\n"
+        "c-;a a\n,;  .- .??,ééé,é-\t--a\n!;c-!;éé!"
+    )
+    splitter = SentenceSplitter(chunk_size=64, chunk_overlap=0)
+    chunks = splitter.split_text(text)
+    assert chunks
+    for chunk in chunks:
+        assert len(splitter._tokenizer(chunk)) <= 64
+
+
+def test_single_split_stripped_overflow_is_split_further() -> None:
+    """
+    A single split can fit unstripped yet overflow once stripped.
+
+    This text is 8 tokens unstripped and 9 stripped, so budgeting by the
+    unstripped count alone emits it whole over chunk_size=8.
+    """
+    splitter = SentenceSplitter(chunk_size=8, chunk_overlap=0)
+    chunks = splitter.split_text(" 🙂😀b\t\tba.")
+    assert chunks
+    for chunk in chunks:
+        assert len(splitter._tokenizer(chunk)) <= 8

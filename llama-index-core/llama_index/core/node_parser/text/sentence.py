@@ -206,7 +206,7 @@ class SentenceSplitter(MetadataAwareTextSplitter):
         4. split by default separator (" ")
 
         """
-        token_size = self._token_size(text)
+        token_size = self._effective_token_size(text)
         if token_size <= chunk_size:
             return [_Split(text, is_sentence=True, token_size=token_size)]
 
@@ -214,7 +214,7 @@ class SentenceSplitter(MetadataAwareTextSplitter):
 
         text_splits = []
         for text_split_by_fns in text_splits_by_fns:
-            token_size = self._token_size(text_split_by_fns)
+            token_size = self._effective_token_size(text_split_by_fns)
             if token_size <= chunk_size:
                 text_splits.append(
                     _Split(
@@ -287,6 +287,26 @@ class SentenceSplitter(MetadataAwareTextSplitter):
                     cur_chunk.insert(0, (overlap_text, overlap_length))
                     last_index -= 1
 
+            # The overlap is budgeted from summed split lengths, but the
+            # emitted chunk is re-measured stripped above. If the overlap
+            # plus the next split already overflows that measure, the next
+            # close would pop that split back out and re-queue it behind
+            # the same overlap forever. Drop overlap from the front until
+            # the next split fits alongside it, so it is emitted for good.
+            if split_idx < len(splits):
+                next_split = splits[split_idx]
+                while cur_chunk and (
+                    cur_chunk_len + next_split.token_size > chunk_size
+                    or self._token_size(
+                        (
+                            "".join(text for text, _ in cur_chunk) + next_split.text
+                        ).strip()
+                    )
+                    > chunk_size
+                ):
+                    _, length = cur_chunk.pop(0)
+                    cur_chunk_len -= length
+
         split_idx = 0
         while split_idx < len(splits):
             cur_split = splits[split_idx]
@@ -354,6 +374,13 @@ class SentenceSplitter(MetadataAwareTextSplitter):
 
     def _token_size(self, text: str) -> int:
         return len(self._tokenizer(text))
+
+    def _effective_token_size(self, text: str) -> int:
+        # Chunks are stripped before they are emitted, and stripping can
+        # change how the tokenizer merges, so a split that fits unstripped
+        # can still overflow once stripped. Budget by the larger measure
+        # so even a single-split chunk stays within chunk_size.
+        return max(self._token_size(text), self._token_size(text.strip()))
 
     def _get_splits_by_fns(self, text: str) -> Tuple[List[str], bool]:
         for split_fn in self._split_fns:
