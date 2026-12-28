@@ -213,6 +213,46 @@ def test_prev_next_postprocessor_metadata_filters() -> None:
     assert [n.node.node_id for n in processed_nodes] == ["2", "1", "4"]
 
 
+def test_prev_next_postprocessor_metadata_filters_keep_document_order() -> None:
+    """Dropping a filtered neighbor must not break the document order of the rest."""
+    nodes = [
+        TextNode(text="First.", id_="1", metadata={"tenant": "A"}),
+        TextNode(text="Second.", id_="2", metadata={"tenant": "A"}),
+        TextNode(text="Third.", id_="3", metadata={"tenant": "B"}),
+        TextNode(text="Fourth.", id_="4", metadata={"tenant": "A"}),
+    ]
+    nodes_with_scores = [NodeWithScore(node=node) for node in nodes]
+    for i, node in enumerate(nodes):
+        if i > 0:
+            node.relationships.update(
+                {
+                    NodeRelationship.PREVIOUS: RelatedNodeInfo(
+                        node_id=nodes[i - 1].node_id
+                    )
+                },
+            )
+        if i < len(nodes) - 1:
+            node.relationships.update(
+                {NodeRelationship.NEXT: RelatedNodeInfo(node_id=nodes[i + 1].node_id)},
+            )
+
+    docstore = SimpleDocumentStore()
+    docstore.add_documents(nodes)
+
+    filters = MetadataFilters(
+        filters=[MetadataFilter(key="tenant", value="A", operator=FilterOperator.EQ)]
+    )
+
+    # seed 4, previous-mode, num_nodes=3: node 3 is filtered out, but the
+    # remaining nodes still come out in document order (1, 2, 4), not in
+    # the order the sort happens to leave them in
+    node_postprocessor = PrevNextNodePostprocessor(
+        docstore=docstore, num_nodes=3, mode="previous", filters=filters
+    )
+    processed_nodes = node_postprocessor.postprocess_nodes([nodes_with_scores[3]])
+    assert [n.node.node_id for n in processed_nodes] == ["1", "2", "4"]
+
+
 def test_fixed_recency_postprocessor() -> None:
     """Test fixed recency processor."""
     # try in metadata

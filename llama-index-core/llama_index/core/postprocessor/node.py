@@ -209,24 +209,6 @@ class PrevNextNodePostprocessor(BaseNodePostprocessor):
             else:
                 raise ValueError(f"Invalid mode: {self.mode}")
 
-        # seed nodes already passed the retriever's filters in the vector
-        # store query; only the neighbors fetched from the docstore need
-        # the filters re-checked, otherwise filtered-out content is
-        # re-introduced through expansion
-        if self.filters is not None:
-            seed_ids = {node.node.node_id for node in nodes}
-            metadata_by_id: Mapping[str, dict] = {
-                node_id: nws.node.metadata for node_id, nws in all_nodes.items()
-            }
-            filter_fn = build_metadata_filter_fn(
-                lambda node_id: metadata_by_id.get(node_id, {}), self.filters
-            )
-            all_nodes = {
-                node_id: nws
-                for node_id, nws in all_nodes.items()
-                if node_id in seed_ids or filter_fn(node_id)
-            }
-
         all_nodes_values: List[NodeWithScore] = list(all_nodes.values())
         sorted_nodes: List[NodeWithScore] = []
         for node in all_nodes_values:
@@ -249,6 +231,26 @@ class PrevNextNodePostprocessor(BaseNodePostprocessor):
 
             if not node_inserted:
                 sorted_nodes.append(node)
+
+        # seed nodes already passed the retriever's filters in the vector
+        # store query; only the neighbors fetched from the docstore need
+        # the filters re-checked, otherwise filtered-out content is
+        # re-introduced through expansion. Filtering happens after the
+        # sort because the sort relies on the prev/next links of every
+        # expanded node, including neighbors the filters drop.
+        if self.filters is not None:
+            seed_ids = {node.node.node_id for node in nodes}
+            metadata_by_id: Mapping[str, dict] = {
+                node_id: nws.node.metadata for node_id, nws in all_nodes.items()
+            }
+            filter_fn = build_metadata_filter_fn(
+                lambda node_id: metadata_by_id.get(node_id, {}), self.filters
+            )
+            sorted_nodes = [
+                nws
+                for nws in sorted_nodes
+                if nws.node.node_id in seed_ids or filter_fn(nws.node.node_id)
+            ]
 
         return sorted_nodes
 
