@@ -1,6 +1,6 @@
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 from llama_index.core.base.embeddings.base import BaseEmbedding
@@ -140,4 +140,56 @@ def test_omitted_instructions_preserve_existing_sync_and_async_behavior(monkeypa
         ["Async question continued"],
         ["Async document continued"],
         ["Async batch continued"],
+    ]
+
+
+def test_public_sync_methods_forward_instructions_and_preserve_batch_order(
+    monkeypatch,
+):
+    embed_model = OpenAILikeEmbedding(
+        model_name="mock-model",
+        api_key="fake-key",
+        api_base="http://localhost:1234/v1",
+        additional_kwargs={"user": "embedding-test"},
+        query_instruction="query: ",
+        text_instruction="document: ",
+    )
+    embeddings_by_input = {
+        "query: question": [0.1],
+        "document: document": [0.2],
+        "document: first": [0.3],
+        "document: second": [0.4],
+    }
+
+    def create(*, input, model, user):
+        assert model == "mock-model"
+        assert user == "embedding-test"
+        return SimpleNamespace(
+            data=[
+                SimpleNamespace(embedding=embeddings_by_input[item]) for item in input
+            ]
+        )
+
+    create_mock = Mock(side_effect=create)
+    client = _make_mock_client(create_mock)
+    monkeypatch.setattr(embed_model, "_get_client", lambda: client)
+
+    assert embed_model.get_query_embedding("question") == [0.1]
+    assert embed_model.get_text_embedding("document") == [0.2]
+    assert embed_model.get_text_embedding_batch(["first", "second"]) == [
+        [0.3],
+        [0.4],
+    ]
+    assert create_mock.call_args_list == [
+        call(input=["query: question"], model="mock-model", user="embedding-test"),
+        call(
+            input=["document: document"],
+            model="mock-model",
+            user="embedding-test",
+        ),
+        call(
+            input=["document: first", "document: second"],
+            model="mock-model",
+            user="embedding-test",
+        ),
     ]
