@@ -4,7 +4,7 @@ from typing import List, Optional, Sequence, cast
 
 from llama_index.core.async_utils import run_async_tasks
 from llama_index.core.base.base_query_engine import BaseQueryEngine
-from llama_index.core.base.response.schema import RESPONSE_TYPE
+from llama_index.core.base.response.schema import RESPONSE_TYPE, AsyncStreamingResponse
 from llama_index.core.bridge.pydantic import BaseModel, Field
 from llama_index.core.callbacks.base import CallbackManager
 from llama_index.core.callbacks.schema import CBEventType, EventPayload
@@ -230,6 +230,8 @@ class SubQuestionQueryEngine(BaseQueryEngine):
                     print_text(f"[{sub_q.tool_name}] Q: {question}\n", color=color)
 
                 response = await query_engine.aquery(question)
+                if isinstance(response, AsyncStreamingResponse):
+                    response = await response.get_response()
                 response_text = str(response)
 
                 if self._verbose:
