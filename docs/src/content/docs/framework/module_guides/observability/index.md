@@ -751,6 +751,62 @@ print(f"Response: {response}")
 
 ![tracing](https://cdn.getmaxim.ai/public/images/llamaindex.gif)
 
+### LogBrew
+
+[LogBrew](https://logbrew.co/) is an observability platform for error tracking, logs, traces, and metrics. The [`llama-index-observability-logbrew`](https://pypi.org/project/llama-index-observability-logbrew/) package uses the LlamaIndex instrumentation module to trace agent runs, workflows, query engines, retrievals, model calls, and tool calls, and it records raised exceptions as LogBrew issues linked to the same trace. It never sends prompts, model output, documents, or tool arguments.
+
+#### Usage Pattern
+
+Install the integration package:
+
+```bash
+pip install llama-index-observability-logbrew
+```
+
+Create a LogBrew project and set its server ingest key in `LOGBREW_SERVER_API_KEY`. Call `instrument_llama_index` once before your first query or agent run:
+
+```python
+import asyncio
+
+from llama_index.core.agent.workflow import FunctionAgent
+from llama_index.llms.anthropic import Anthropic
+from logbrew_sdk import HttpTransport, LogBrewClient
+
+from llama_index.observability.logbrew import instrument_llama_index
+
+client = LogBrewClient.create(transport=HttpTransport())
+instrument_llama_index(client)
+
+
+def lookup_order(order_id: str) -> str:
+    """Look up an order."""
+    return f"order {order_id} shipped"
+
+
+agent = FunctionAgent(
+    tools=[lookup_order],
+    llm=Anthropic(model="claude-sonnet-4-5"),
+    name="support",
+    description="Answers order questions.",
+)
+
+
+async def main() -> None:
+    print(await agent.run(user_msg="Where is order 42?"))
+
+
+asyncio.run(main())
+client.shutdown()
+```
+
+Read the resulting traces and issues in the LogBrew dashboard, with the LogBrew CLI, or from any AI agent through the hosted MCP server at `https://logbrew.co/mcp`.
+
+#### Guides
+
+- [llama-index-observability-logbrew README](https://github.com/LogBrewCo/sdk/tree/main/python/llama_index_observability_logbrew)
+- [LogBrew OpenTelemetry guide](https://docs.logbrew.co/guides/opentelemetry)
+- [LogBrew MCP guide](https://docs.logbrew.co/guides/mcp)
+
 ## Other Partner `One-Click` Integrations (Legacy Modules)
 
 These partner integrations use our legacy `CallbackManager` or third-party calls.
