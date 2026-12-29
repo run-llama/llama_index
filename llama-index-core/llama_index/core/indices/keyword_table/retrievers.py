@@ -47,6 +47,8 @@ class BaseKeywordTableRetriever(BaseRetriever):
             (see :ref:`Prompt-Templates`).
         max_keywords_per_query (int): Maximum number of keywords to extract from query.
         num_chunks_per_query (int): Maximum number of text chunks to query.
+        include_keyword_scores (bool): Return the number of matching query keywords
+            as each node's score. Defaults to False, leaving scores unset.
 
     """
 
@@ -60,6 +62,7 @@ class BaseKeywordTableRetriever(BaseRetriever):
         callback_manager: Optional[CallbackManager] = None,
         object_map: Optional[dict] = None,
         verbose: bool = False,
+        include_keyword_scores: bool = False,
         **kwargs: Any,
     ) -> None:
         """Initialize params."""
@@ -69,6 +72,7 @@ class BaseKeywordTableRetriever(BaseRetriever):
 
         self.max_keywords_per_query = max_keywords_per_query
         self.num_chunks_per_query = num_chunks_per_query
+        self.include_keyword_scores = include_keyword_scores
         self.keyword_extract_template = (
             keyword_extract_template or DEFAULT_KEYWORD_EXTRACT_TEMPLATE
         )
@@ -113,7 +117,15 @@ class BaseKeywordTableRetriever(BaseRetriever):
                     f"> Querying with idx: {chunk_idx}: "
                     f"{truncate_text(node.get_content(), 50)}"
                 )
-        return [NodeWithScore(node=node) for node in sorted_nodes]
+        return [
+            NodeWithScore(
+                node=node,
+                score=chunk_indices_count[node.node_id]
+                if self.include_keyword_scores
+                else None,
+            )
+            for node in sorted_nodes
+        ]
 
 
 class KeywordTableGPTRetriever(BaseKeywordTableRetriever):
@@ -137,6 +149,7 @@ class KeywordTableGPTRetriever(BaseKeywordTableRetriever):
         callback_manager: Optional[CallbackManager] = None,
         object_map: Optional[dict] = None,
         verbose: bool = False,
+        include_keyword_scores: bool = False,
         **kwargs: Any,
     ) -> None:
         """Initialize params."""
@@ -148,6 +161,7 @@ class KeywordTableGPTRetriever(BaseKeywordTableRetriever):
             query_keyword_extract_template=query_keyword_extract_template,
             max_keywords_per_query=max_keywords_per_query,
             num_chunks_per_query=num_chunks_per_query,
+            include_keyword_scores=include_keyword_scores,
             callback_manager=callback_manager or Settings.callback_manager,
             object_map=object_map,
             verbose=verbose,

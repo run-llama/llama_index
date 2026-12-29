@@ -4,7 +4,7 @@ from unittest.mock import patch
 from llama_index.core.indices.keyword_table.simple_base import (
     SimpleKeywordTableIndex,
 )
-from llama_index.core.schema import Document, QueryBundle
+from llama_index.core.schema import Document, QueryBundle, TextNode
 from tests.mock_utils.mock_utils import mock_extract_keywords
 
 
@@ -31,3 +31,18 @@ def test_retrieve(
     nodes = retriever.retrieve(QueryBundle("Hello"))
     assert len(nodes) == 1
     assert nodes[0].node.get_content() == "Hello world."
+
+
+def test_keyword_match_scores() -> None:
+    table = SimpleKeywordTableIndex(
+        nodes=[TextNode(text="red apple"), TextNode(text="green apple")]
+    )
+    retriever = table.as_retriever(retriever_mode="simple", include_keyword_scores=True)
+    results = retriever.retrieve("red apple")
+    assert [(result.node.get_content(), result.score) for result in results] == [
+        ("red apple", 2.0),
+        ("green apple", 1.0),
+    ]
+
+    default = table.as_retriever(retriever_mode="simple")
+    assert all(result.score is None for result in default.retrieve("red apple"))
