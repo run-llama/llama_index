@@ -93,6 +93,30 @@ memory = Memory.from_defaults(
 )
 ```
 
+#### Keeping a Stable Prefix for Prefix-Caching Engines
+
+Once full, the default `ChatMemoryBuffer` drops only as many old messages as needed on each turn, which shifts the start of the chat history every turn. For inference engines with prefix caching (such as vLLM), that invalidates cached tokens for the conversation history after the system prompt and tools.
+
+To evict history in larger blocks instead, pass a `Memory` instance with an explicit `token_flush_size`:
+
+```python
+from llama_index.core.agent.workflow import FunctionAgent
+from llama_index.core.memory import Memory
+
+# Example: reserve 6144 tokens for chat history and flush in 1536-token blocks
+memory = Memory.from_defaults(
+    session_id="my_session",
+    token_limit=6144,
+    chat_history_token_ratio=1.0,
+    token_flush_size=1536,
+)
+
+agent = FunctionAgent(llm=llm, tools=tools)
+response = await agent.run("Hello!", memory=memory)
+```
+
+After each flush, the start of the remaining history stays unchanged across several subsequent turns so prefix caching can reuse it. The tradeoff is temporarily retaining less prior history immediately after a flush until the buffer fills again. Note also that `Memory` uses its own token-counting logic and should be reattached when restoring serialized workflow contexts.
+
 ### Long-Term Memory
 
 Long-term memory is represented as `Memory Block` objects. These objects receive the messages that are flushed from short-term memory, and optionally process them to extract information. Then when memory is retrieved, the short-term and long-term memories are merged together.
