@@ -245,6 +245,8 @@ class SlideContentExtractor:
 
     def _extract_text_hierarchical(self, shape) -> Dict[str, Any]:
         """Extract text preserving structure and formatting context."""
+        from pptx.oxml.text import CT_RegularTextRun
+
         if not shape.has_text_frame:
             return None
 
@@ -268,9 +270,16 @@ class SlideContentExtractor:
             # Add indentation based on level
             indent = "  " * paragraph.level  # 2 spaces per level
 
-            for run in paragraph.runs:
-                run_text = run.text
+            # paragraph.runs omits soft breaks and fields. Walk the same children
+            # as paragraph.text, consuming a formatted run only for each a:r.
+            runs = iter(paragraph.runs)
+            for child in paragraph._p.content_children:
+                run_text = child.text.replace("\v", "\n")
                 para_info["text"] += run_text
+                if not isinstance(child, CT_RegularTextRun):
+                    enhanced_para_text += run_text
+                    continue
+                run = next(runs)
 
                 # Preserve formatting metadata for enhanced context
                 run_info = {

@@ -40,6 +40,38 @@ def test_load_data_pptx(pptx_file):
     assert len(first_slide.metadata["notes"]) > 0  # Check notes content exists
 
 
+def test_soft_line_breaks_between_formatted_runs(tmp_path):
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+    slide.shapes.title.text = "Shipping address"
+    box = slide.shapes.add_textbox(Inches(1), Inches(2), Inches(6), Inches(2))
+    paragraph = box.text_frame.paragraphs[0]
+    street = paragraph.add_run()
+    street.text = "12 Main Street"
+    street.font.bold = True
+    paragraph.add_line_break()
+    paragraph.add_line_break()
+    city = paragraph.add_run()
+    city.text = "London"
+    city.font.italic = True
+    path = tmp_path / "address.pptx"
+    presentation.save(str(path))
+
+    (document,) = PptxReader().load_data(path)
+
+    assert "**12 Main Street**\n\n*London*" in document.text
+    section = document.metadata["text_sections"][-1]
+    assert section["content"] == "12 Main Street\n\nLondon\n"
+    assert section["structure"][0]["text"] == "12 Main Street\n\nLondon"
+    assert [run["text"] for run in section["structure"][0]["runs"]] == [
+        "12 Main Street",
+        "London",
+    ]
+
+
 def test_table_extraction(pptx_file):
     """Test table data extraction."""
     reader = PptxReader()
