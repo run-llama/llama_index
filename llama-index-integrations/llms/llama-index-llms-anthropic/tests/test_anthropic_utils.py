@@ -15,8 +15,10 @@ from llama_index.core.base.llms.types import (
     ToolCallBlock,
 )
 from llama_index.llms.anthropic.utils import (
+    ANTHROPIC_MODELS,
     ANTHROPIC_PROMPT_CACHING_SUPPORTED_MODELS,
     STRUCTURED_OUTPUT_SUPPORT,
+    VERTEX_CLAUDE_MODELS,
     anthropic_modelname_to_contextsize,
     blocks_to_anthropic_beta_blocks,
     blocks_to_anthropic_blocks,
@@ -141,6 +143,41 @@ class TestAnthropicPromptCachingSupport:
         )
         assert not is_anthropic_prompt_caching_supported_model(
             "CLAUDE-SONNET-4-5-20250929"
+        )
+
+    def test_all_anthropic_and_vertex_models_supported(self):
+        """Every registered Anthropic and Vertex AI Claude model supports prompt caching."""
+        for model in ANTHROPIC_MODELS:
+            assert is_anthropic_prompt_caching_supported_model(model), (
+                f"Expected Anthropic model '{model}' to support prompt caching"
+            )
+        for model in VERTEX_CLAUDE_MODELS:
+            assert is_anthropic_prompt_caching_supported_model(model), (
+                f"Expected Vertex model '{model}' to support prompt caching"
+            )
+
+    def test_bedrock_and_vertex_id_normalization(self):
+        """Bedrock prefixes/version suffixes and Vertex @date IDs normalize cleanly."""
+        assert is_anthropic_prompt_caching_supported_model("claude-sonnet-4-5@20250929")
+        assert is_anthropic_prompt_caching_supported_model("claude-opus-4-6")
+        assert is_anthropic_prompt_caching_supported_model("claude-fable-5")
+        assert is_anthropic_prompt_caching_supported_model(
+            "anthropic.claude-sonnet-4-5-20250929-v1:0"
+        )
+        assert is_anthropic_prompt_caching_supported_model(
+            "us.anthropic.claude-opus-4-6-v1:0"
+        )
+        assert is_anthropic_prompt_caching_supported_model(
+            "apac.anthropic.claude-sonnet-4-20250514-v1:0"
+        )
+        assert is_anthropic_prompt_caching_supported_model(
+            "jp.anthropic.claude-sonnet-4-5-20250929-v1:0"
+        )
+        assert is_anthropic_prompt_caching_supported_model(
+            "au.anthropic.claude-opus-4-6-v1:0"
+        )
+        assert not is_anthropic_prompt_caching_supported_model(
+            "anthropic.claude-3-sonnet-20240229-v1:0"
         )
 
 

@@ -2,6 +2,7 @@
 Utility functions for the Anthropic SDK LLM integration.
 """
 
+import re
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union, cast
 
 from llama_index.core.base.llms.types import (
@@ -615,12 +616,18 @@ def force_single_tool_call(response: ChatResponse) -> None:
 # Anthropic models that support prompt caching
 # Based on: https://docs.claude.com/en/docs/build-with-claude/prompt-caching
 ANTHROPIC_PROMPT_CACHING_SUPPORTED_MODELS: Tuple[str, ...] = (
+    # Claude Fable 5
+    "claude-fable-5",
     # Claude Opus 5.5
     "claude-opus-5-5",
     # Claude Opus 5.6
     "claude-opus-5-6",
     # Claude Opus 5
     "claude-opus-5",
+    # Claude 4.8 / 4.7 / 4.6 Opus
+    "claude-opus-4-8",
+    "claude-opus-4-7",
+    "claude-opus-4-6",
     # Claude 4.5 Opus
     "claude-opus-4-5-20251101",
     "claude-opus-4-5",
@@ -637,6 +644,8 @@ ANTHROPIC_PROMPT_CACHING_SUPPORTED_MODELS: Tuple[str, ...] = (
     "claude-sonnet-5-5",
     # Claude Sonnet 5
     "claude-sonnet-5",
+    # Claude 4.6 Sonnet
+    "claude-sonnet-4-6",
     # Claude 4.5 Sonnet
     "claude-sonnet-4-5-20250929",
     "claude-sonnet-4-5",
@@ -715,9 +724,24 @@ def update_tool_calls(blocks: list[ContentBlock], tool_call: ToolCallBlock) -> N
         return
 
 
+_BEDROCK_PREFIX_RE = re.compile(r"^(?:[a-z]+\.)?anthropic\.")
+_BEDROCK_VERSION_RE = re.compile(r"-v\d+:\d+$")
+_VERTEX_DATE_RE = re.compile(r"@(\d{8})$")
+
+
+def _normalize_anthropic_model_id(model: str) -> str:
+    """Normalize Vertex (@YYYYMMDD) and Bedrock (prefix / -vN:M) model IDs."""
+    normalized = _BEDROCK_PREFIX_RE.sub("", model)
+    normalized = _BEDROCK_VERSION_RE.sub("", normalized)
+    return _VERTEX_DATE_RE.sub(r"-\1", normalized)
+
+
 def is_anthropic_prompt_caching_supported_model(model: str) -> bool:
     """
     Check if the given Anthropic model supports prompt caching.
+
+    Supports direct Anthropic IDs, Vertex AI dated IDs (``@YYYYMMDD``), and
+    Bedrock / inference-profile IDs (``anthropic.<model>-v1:0``).
 
     Args:
         model: The Anthropic model identifier (e.g., 'claude-sonnet-4-20250514')
@@ -728,7 +752,10 @@ def is_anthropic_prompt_caching_supported_model(model: str) -> bool:
     See: https://docs.claude.com/en/docs/build-with-claude/prompt-caching
 
     """
-    return model in ANTHROPIC_PROMPT_CACHING_SUPPORTED_MODELS
+    return (
+        _normalize_anthropic_model_id(model)
+        in ANTHROPIC_PROMPT_CACHING_SUPPORTED_MODELS
+    )
 
 
 def is_anthropic_structured_output_supported(model: str) -> bool:
