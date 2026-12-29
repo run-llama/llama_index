@@ -355,8 +355,6 @@ class ChromaVectorStore(BasePydanticVectorStore):
         if node_ids is not None and len(node_ids) == 0:
             return
 
-        node_ids = node_ids or []
-
         if filters:
             where = _to_chroma_filter(filters)
             self._collection.delete(ids=node_ids, where=where)
