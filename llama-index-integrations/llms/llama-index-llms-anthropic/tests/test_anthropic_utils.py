@@ -167,6 +167,15 @@ class TestAnthropicPromptCachingSupport:
         assert is_anthropic_prompt_caching_supported_model(
             "us.anthropic.claude-opus-4-6-v1:0"
         )
+        assert is_anthropic_prompt_caching_supported_model(
+            "apac.anthropic.claude-sonnet-4-20250514-v1:0"
+        )
+        assert is_anthropic_prompt_caching_supported_model(
+            "jp.anthropic.claude-sonnet-4-5-20250929-v1:0"
+        )
+        assert is_anthropic_prompt_caching_supported_model(
+            "au.anthropic.claude-opus-4-6-v1:0"
+        )
         assert not is_anthropic_prompt_caching_supported_model(
             "anthropic.claude-3-sonnet-20240229-v1:0"
         )

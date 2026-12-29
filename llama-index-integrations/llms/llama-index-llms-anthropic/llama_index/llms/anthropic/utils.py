@@ -724,7 +724,7 @@ def update_tool_calls(blocks: list[ContentBlock], tool_call: ToolCallBlock) -> N
         return
 
 
-_BEDROCK_PREFIX_RE = re.compile(r"^(?:(?:us|eu|ap|global)\.)?anthropic\.")
+_BEDROCK_PREFIX_RE = re.compile(r"^(?:[a-z]+\.)?anthropic\.")
 _BEDROCK_VERSION_RE = re.compile(r"-v\d+:\d+$")
 _VERTEX_DATE_RE = re.compile(r"@(\d{8})$")
 
