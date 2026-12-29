@@ -45,9 +45,15 @@ def value_sanitize(d: Any) -> Any:
         return new_dict
     elif isinstance(d, list):
         if len(d) < LIST_LIMIT:
-            return [
-                value_sanitize(item) for item in d if value_sanitize(item) is not None
-            ]
+            # Sanitize each item once. Calling value_sanitize twice per item
+            # (once for the filter, once for the value) makes nested lists
+            # cost exponential time in their depth.
+            sanitized_items = []
+            for item in d:
+                sanitized_item = value_sanitize(item)
+                if sanitized_item is not None:
+                    sanitized_items.append(sanitized_item)
+            return sanitized_items
         else:
             return None
     else:
