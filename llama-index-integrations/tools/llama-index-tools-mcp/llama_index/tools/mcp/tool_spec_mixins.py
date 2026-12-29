@@ -43,11 +43,12 @@ class TypeResolutionMixin:
 
         ref_schema = defs[ref_name]
 
-        if "anyOf" in ref_schema:
-            return self._resolve_union_type(ref_schema, defs)
+        if "enum" in ref_schema or "anyOf" in ref_schema:
+            return self._resolve_field_type(ref_schema, defs)
         if self._is_simple_array(ref_schema):
             return self._create_list_type(ref_schema, defs)
-        if self._is_simple_object(ref_schema):
+        # additionalProperties only describes keys outside the declared fields.
+        if self._is_simple_object(ref_schema) and not ref_schema.get("properties"):
             return self._create_dict_type(ref_schema, defs)
         return self.properties_cache.get(ref_name) or self._create_model(
             ref_schema,

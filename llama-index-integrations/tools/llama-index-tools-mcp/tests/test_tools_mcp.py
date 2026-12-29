@@ -1,7 +1,9 @@
 import os
+from enum import Enum
 from typing import Literal, get_args
 
 import pytest
+from pydantic import BaseModel, ValidationError
 
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 from llama_index.tools.mcp import (
@@ -134,6 +136,53 @@ def test_schema_structure_exact_match(client: BasicMCPClient):
 
     assert json_schema["type"] == "object"
     assert set(json_schema["required"]) == {"name", "method", "lst"}
+
+
+def test_referenced_enum_arguments_remain_scalars(client: BasicMCPClient):
+    class Color(str, Enum):
+        RED = "red"
+        BLUE = "blue"
+
+    class Brush(BaseModel):
+        color: Color
+
+    class Arguments(BaseModel):
+        color: Color
+        brush: Brush
+        palette: list[Color]
+        previous: Color | None
+
+    model = McpToolSpec(client).create_model_from_json_schema(
+        Arguments.model_json_schema()
+    )
+    args = {
+        "color": "red",
+        "brush": {"color": "blue"},
+        "palette": ["blue", "red"],
+        "previous": "red",
+    }
+    assert model.model_validate(args).model_dump() == args
+    assert model.model_validate({**args, "previous": None}).previous is None
+    assert model.model_json_schema()["properties"]["color"]["enum"] == ["red", "blue"]
+    with pytest.raises(ValidationError):
+        model.model_validate({**args, "color": "green"})
+    with pytest.raises(ValidationError):
+        model.model_validate({**args, "palette": ["red", "green"]})
+
+
+def test_referenced_object_keeps_declared_fields(client: BasicMCPClient):
+    class Box(BaseModel):
+        name: str
+
+    class Arguments(BaseModel):
+        box: Box
+
+    schema = Arguments.model_json_schema()
+    schema["$defs"]["Box"]["additionalProperties"] = {"type": "integer"}
+    model = McpToolSpec(client).create_model_from_json_schema(schema)
+    assert model.model_validate({"box": {"name": "brush"}}).box.name == "brush"
+    with pytest.raises(ValidationError):
+        model.model_validate({"box": {}})
 
 
 def test_resolve_union_option_with_enum(client: BasicMCPClient):

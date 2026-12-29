@@ -215,17 +215,8 @@ class McpToolSpec(
             A Pydantic model class.
 
         """
-        defs = schema.get("$defs", {})
-
-        # Process all type definitions
-        for cls_name, cls_schema in defs.items():
-            self.properties_cache[cls_name] = self._create_model(
-                cls_schema,
-                cls_name,
-                defs,
-            )
-
-        return self._create_model(schema, model_name)
+        # Resolve definitions on demand so referenced enums stay scalar fields.
+        return self._create_model(schema, model_name, schema.get("$defs", {}))
 
     def _create_model(
         self,
