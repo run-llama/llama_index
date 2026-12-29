@@ -315,6 +315,13 @@ class StreamingAgentChatResponse:
 
             if not yielded_once:
                 yield self.response
+        except GeneratorExit:
+            # The consumer left early. close() may run in an unrelated
+            # thread (e.g. garbage collection after a client disconnect),
+            # so do not join here: the writer thread stores the history
+            # on its own when the stream ends.
+            self.write_response_to_history_thread = None
+            raise
         finally:
             if self.write_response_to_history_thread is not None:
                 self.write_response_to_history_thread.join()
