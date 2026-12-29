@@ -142,3 +142,62 @@ def test_allowed_tools_and_include_resources_propagated(
     kwargs = mock_mcp_spec.call_args.kwargs
     assert kwargs["allowed_tools"] == ["a", "b"]
     assert kwargs["include_resources"] is True
+
+
+@patch("shutil.which", return_value="/usr/local/bin/sn-mcp")
+@patch("llama_index.tools.signnow.base.BasicMCPClient")
+def test_legacy_token_forwarded_as_access_token(
+    mock_client: MagicMock, mock_which: MagicMock
+) -> None:
+    SignNowMCPToolSpec.from_env(
+        env_overrides={"SIGNNOW_TOKEN": "tok"}, require_in_path=True
+    )
+    called_env = mock_client.call_args.kwargs["env"]
+    # signnow-mcp-server reads SIGNNOW_ACCESS_TOKEN, not SIGNNOW_TOKEN
+    assert called_env.get("SIGNNOW_ACCESS_TOKEN") == "tok"
+
+
+@patch("shutil.which", return_value="/usr/local/bin/sn-mcp")
+@patch("llama_index.tools.signnow.base.BasicMCPClient")
+def test_explicit_access_token_wins_over_legacy(
+    mock_client: MagicMock, mock_which: MagicMock
+) -> None:
+    SignNowMCPToolSpec.from_env(
+        env_overrides={"SIGNNOW_TOKEN": "old", "SIGNNOW_ACCESS_TOKEN": "new"},
+        require_in_path=True,
+    )
+    called_env = mock_client.call_args.kwargs["env"]
+    assert called_env.get("SIGNNOW_ACCESS_TOKEN") == "new"
+
+
+@patch("shutil.which", return_value="/usr/local/bin/sn-mcp")
+@patch("llama_index.tools.signnow.base.BasicMCPClient")
+def test_api_key_not_overridden_by_legacy(
+    mock_client: MagicMock, mock_which: MagicMock
+) -> None:
+    SignNowMCPToolSpec.from_env(
+        env_overrides={"SIGNNOW_TOKEN": "old", "SIGNNOW_API_KEY": "key"},
+        require_in_path=True,
+    )
+    called_env = mock_client.call_args.kwargs["env"]
+    assert called_env.get("SIGNNOW_API_KEY") == "key"
+    assert "SIGNNOW_ACCESS_TOKEN" not in called_env
+
+
+@patch("shutil.which", return_value="/usr/local/bin/sn-mcp")
+@patch("llama_index.tools.signnow.base.BasicMCPClient")
+def test_auth_client_credentials(mock_client: MagicMock, mock_which: MagicMock) -> None:
+    SignNowMCPToolSpec.from_env(
+        env_overrides={"SIGNNOW_CLIENT_ID": "id", "SIGNNOW_CLIENT_SECRET": "secret"},
+        require_in_path=True,
+    )
+    called_env = mock_client.call_args.kwargs["env"]
+    assert called_env.get("SIGNNOW_CLIENT_ID") == "id"
+    assert called_env.get("SIGNNOW_CLIENT_SECRET") == "secret"
+
+
+def test_partial_client_credentials_rejected() -> None:
+    with pytest.raises(ValueError):
+        SignNowMCPToolSpec.from_env(
+            env_overrides={"SIGNNOW_CLIENT_ID": "id"}, require_in_path=False
+        )

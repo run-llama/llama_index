@@ -53,6 +53,7 @@ from llama_index.core.prompts import PromptTemplate
 from llama_index.core.program.utils import FlexibleModel, create_flexible_model
 from llama_index.core.types import PydanticProgramMode
 from llama_index.llms.google_genai.utils import (
+    _error_if_finished_early,
     chat_from_gemini_response,
     chat_message_to_gemini,
     convert_schema_to_function_declaration,
@@ -442,25 +443,26 @@ class GoogleGenAI(FunctionCallingLLM):
                             continue
 
                         top_candidate = candidates[0]
-                        if response_content := top_candidate.content:
-                            if parts := response_content.parts:
-                                # Only use non-thought text parts for the delta
-                                content_delta = "".join(
-                                    part.text
-                                    for part in parts
-                                    if part.text and not part.thought
-                                )
+                        if (response_content := top_candidate.content) and (
+                            parts := response_content.parts
+                        ):
+                            # Only use non-thought text parts for the delta
+                            content_delta = "".join(
+                                part.text
+                                for part in parts
+                                if part.text and not part.thought
+                            )
 
-                                llama_resp = chat_from_gemini_response(
-                                    r,
-                                    existing_content=content,
-                                    thought_signatures=thought_signatures,
-                                )
-                                llama_resp.delta = (
-                                    llama_resp.delta or content_delta or ""
-                                )
+                            llama_resp = chat_from_gemini_response(
+                                r,
+                                existing_content=content,
+                                thought_signatures=thought_signatures,
+                            )
+                            llama_resp.delta = llama_resp.delta or content_delta or ""
 
-                                yield llama_resp
+                            yield llama_resp
+                        else:
+                            _error_if_finished_early(top_candidate)
             finally:
                 if self.file_mode in ("fileapi", "hybrid"):
                     delete_uploaded_files(file_api_names, self._client)
@@ -498,25 +500,26 @@ class GoogleGenAI(FunctionCallingLLM):
                             continue
 
                         top_candidate = candidates[0]
-                        if response_content := top_candidate.content:
-                            if parts := response_content.parts:
-                                # Only use non-thought text parts for the delta
-                                content_delta = "".join(
-                                    part.text
-                                    for part in parts
-                                    if part.text and not part.thought
-                                )
+                        if (response_content := top_candidate.content) and (
+                            parts := response_content.parts
+                        ):
+                            # Only use non-thought text parts for the delta
+                            content_delta = "".join(
+                                part.text
+                                for part in parts
+                                if part.text and not part.thought
+                            )
 
-                                llama_resp = chat_from_gemini_response(
-                                    r,
-                                    existing_content=content,
-                                    thought_signatures=thought_signatures,
-                                )
-                                llama_resp.delta = (
-                                    llama_resp.delta or content_delta or ""
-                                )
+                            llama_resp = chat_from_gemini_response(
+                                r,
+                                existing_content=content,
+                                thought_signatures=thought_signatures,
+                            )
+                            llama_resp.delta = llama_resp.delta or content_delta or ""
 
-                                yield llama_resp
+                            yield llama_resp
+                        else:
+                            _error_if_finished_early(top_candidate)
             finally:
                 if self.file_mode in ("fileapi", "hybrid"):
                     await adelete_uploaded_files(file_api_names, self._client)
