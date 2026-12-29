@@ -1,5 +1,7 @@
 import gc
 import asyncio
+import threading
+import time
 from llama_index.core.memory import ChatMemoryBuffer
 from llama_index.core.base.llms.types import (
     ChatResponse,
@@ -194,3 +196,42 @@ def test_simple_chat_engine_astream_exception_handling():
         pytest.fail(
             "Exception was not correctly handled - ended up in asyncio cleanup performed during garbage collection"
         )
+
+
+def test_streaming_response_gen_close_does_not_join_history_thread():
+    """Closing an unfinished response_gen must not block on the writer.
+
+    Regression test for #25216: the finally block joined
+    write_response_to_history_thread, so whichever thread closed the
+    generator (possibly garbage collection in an unrelated thread)
+    waited for the rest of the streamed answer.
+    """
+    release = threading.Event()
+    writer = threading.Thread(target=release.wait)
+    writer.start()
+
+    def chat_stream() -> Iterator[ChatResponse]:
+        yield ChatResponse(
+            message=ChatMessage(role=MessageRole.ASSISTANT, content="hi"),
+            delta="hi",
+        )
+        yield ChatResponse(
+            message=ChatMessage(role=MessageRole.ASSISTANT, content="hi there"),
+            delta=" there",
+        )
+
+    response = StreamingAgentChatResponse(chat_stream=chat_stream())
+    response.is_writing_to_memory = False
+    response.write_response_to_history_thread = writer
+
+    gen = response.response_gen
+    assert next(gen) == "hi"
+
+    start = time.monotonic()
+    gen.close()
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 1
+    assert writer.is_alive()
+    release.set()
+    writer.join(timeout=5)
