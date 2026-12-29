@@ -1979,20 +1979,20 @@ wheels = [
 
 [[package]]
 name = "llama-index-llms-llama-cpp"
-version = "0.5.1"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "llama-cpp-python" },
     { name = "llama-index-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b4/66/0f60c34b6004852bb65dcb300f1bb0805f7a88e51099b424d878223c02cc/llama_index_llms_llama_cpp-0.5.1.tar.gz", hash = "sha256:f8d952622da20f1817775f0b40db0575397e5ba83e1103a769a211f105c41ce4", size = 8179, upload-time = "2025-09-08T20:49:44.682Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/e3/c6ba7d9d5cabe13fddce4800563bdd42619132a116a07a204a0a6a11b4c7/llama_index_llms_llama_cpp-0.8.0.tar.gz", hash = "sha256:8625a5e641e107f618a363c2502249bce3f836ee9bac032cebec7d7997b67150", size = 8261, upload-time = "2026-11-14T02:17:03.146Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c9/89/86e350ccde0f383a543c02bbf75b708a2acd616468a1002ee2e1b9d51911/llama_index_llms_llama_cpp-0.5.1-py3-none-any.whl", hash = "sha256:2721423a41eee6fa706bb3f85acb6f5feadc948265dcc724d105a00198bbf5e4", size = 8360, upload-time = "2025-09-08T20:49:43.964Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/99/14d1204db260568acaf129317a9a41008493cc130ebdf026279a90e7146f/llama_index_llms_llama_cpp-0.8.0-py3-none-any.whl", hash = "sha256:d9ed334843e9d0c4d867a349718b5705ae8495b0caede8c65edf0736cb8942b8", size = 8460, upload-time = "2026-11-14T02:17:02.259Z" },
 ]
 
 [[package]]
 name = "llama-index-llms-sagemaker-endpoint"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 dependencies = [
     { name = "llama-index-core" },
@@ -2024,7 +2024,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "llama-index-core", specifier = ">=0.13.0,<0.15" },
-    { name = "llama-index-llms-llama-cpp", specifier = ">=0.5.0,<0.6" },
+    { name = "llama-index-llms-llama-cpp", specifier = ">=0.5.0,<0.9" },
 ]
 
 [package.metadata.requires-dev]
