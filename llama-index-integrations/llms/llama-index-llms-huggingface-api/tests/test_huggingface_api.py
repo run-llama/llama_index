@@ -1,3 +1,4 @@
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -136,6 +137,47 @@ class TestHuggingFaceInferenceAPI:
         assert response.text == generated_text
 
     @pytest.mark.asyncio
+    async def test_achat_after_stream_with_cached_http_client(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Hub 1.x introduced the cached HTTPX client that exposed #23550.
+        pytest.importorskip("huggingface_hub", minversion="1.0")
+        import httpx
+        from huggingface_hub.inference._generated import _async_client
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            payload = {"id": "chat", "created": 0, "model": STUB_MODEL_NAME}
+            if json.loads(request.content).get("stream"):
+                delta = {"role": "assistant", "content": "first"}
+                payload["choices"] = [
+                    {"index": 0, "delta": delta, "finish_reason": None}
+                ]
+                return httpx.Response(
+                    200, text=f"data: {json.dumps(payload)}\n\ndata: [DONE]\n\n"
+                )
+            message = {"role": "assistant", "content": "second"}
+            payload["choices"] = [
+                {"index": 0, "message": message, "finish_reason": "stop"}
+            ]
+            return httpx.Response(200, json=payload)
+
+        monkeypatch.setattr(
+            _async_client,
+            "get_async_session",
+            lambda: httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+        )
+        llm = HuggingFaceInferenceAPI(
+            model_name="https://example.org/v1", token="test", provider="hf-inference"
+        )
+        messages = [ChatMessage(content="Hello")]
+        try:
+            stream = await llm.astream_chat(messages)
+            assert [part.delta async for part in stream] == ["first"]
+            assert (await llm.achat(messages)).message.content == "second"
+        finally:
+            await llm._async_client.close()
+
+    @pytest.mark.asyncio
     async def test_astream_chat_recreates_closed_client_and_supports_achat(
         self, hf_inference_api: HuggingFaceInferenceAPI
     ) -> None:
@@ -178,6 +220,7 @@ class TestHuggingFaceInferenceAPI:
     async def test_astream_complete_recreates_closed_client(
         self, hf_inference_api: HuggingFaceInferenceAPI
     ) -> None:
+        hf_inference_api.task = "text-generation"
         first_client = MagicMock()
         first_client.close = AsyncMock()
 
