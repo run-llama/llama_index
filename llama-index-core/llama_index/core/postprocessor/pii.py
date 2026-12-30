@@ -126,15 +126,29 @@ class NERPIINodePostprocessor(BaseNodePostprocessor):
             ):
                 spans.append(entry)
 
-        # Keep non-overlapping spans (earlier start, longer span wins on ties).
+        # Resolve overlaps deterministically (earlier start, longer span, then entity_group).
         non_overlapping = []
         last_end = 0
         for entry in sorted(
-            spans, key=lambda e: (e["start"], -(e["end"] - e["start"]))
+            spans,
+            key=lambda e: (
+                e["start"],
+                -(e["end"] - e["start"]),
+                str(e["entity_group"]),
+            ),
         ):
             if entry["start"] < last_end:
+                if entry["end"] <= last_end:
+                    continue
+                if entry["entity_group"] == non_overlapping[-1]["entity_group"]:
+                    non_overlapping[-1]["end"] = entry["end"]
+                else:
+                    clipped = dict(entry)
+                    clipped["start"] = last_end
+                    non_overlapping.append(clipped)
+                last_end = entry["end"]
                 continue
-            non_overlapping.append(entry)
+            non_overlapping.append(dict(entry))
             last_end = entry["end"]
 
         for entry in non_overlapping:

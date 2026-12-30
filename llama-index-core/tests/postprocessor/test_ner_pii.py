@@ -85,3 +85,53 @@ def test_mask_pii_ignores_out_of_bounds_or_invalid_offsets() -> None:
 
     assert masked == "Hello [PER_6]"
     assert mapping == {"[PER_6]": "Bob"}
+
+
+def test_mask_pii_merges_same_entity_partial_overlap() -> None:
+    processor = NERPIINodePostprocessor()
+    text = "Call Alice Smith now"
+    entities = [
+        {"entity_group": "PER", "word": "Alice", "start": 5, "end": 10},
+        {"entity_group": "PER", "word": "e Smith", "start": 9, "end": 16},
+    ]
+
+    masked, mapping = processor.mask_pii(_make_ner(entities), text)
+
+    assert masked == "Call [PER_5] now"
+    assert mapping == {"[PER_5]": "Alice Smith"}
+    # Input entry dicts should not be mutated.
+    assert entities[0]["end"] == 10
+
+
+def test_mask_pii_clips_different_entity_partial_overlap() -> None:
+    processor = NERPIINodePostprocessor()
+    text = "Call Alice Smith now"
+    entities = [
+        {"entity_group": "PER", "word": "Alice", "start": 5, "end": 10},
+        {"entity_group": "ORG", "word": "e Smith", "start": 9, "end": 16},
+    ]
+
+    masked, mapping = processor.mask_pii(_make_ner(entities), text)
+
+    assert masked == "Call [PER_5][ORG_10] now"
+    assert mapping == {"[PER_5]": "Alice", "[ORG_10]": " Smith"}
+    assert entities[1]["start"] == 9
+
+
+def test_mask_pii_breaks_identical_span_ties_deterministically() -> None:
+    processor = NERPIINodePostprocessor()
+    text = "Reach Alex"
+    first = [
+        {"entity_group": "PER", "word": "Alex", "start": 6, "end": 10},
+        {"entity_group": "EMAIL", "word": "Alex", "start": 6, "end": 10},
+    ]
+    second = list(reversed(first))
+
+    assert processor.mask_pii(_make_ner(first), text) == (
+        "Reach [EMAIL_6]",
+        {"[EMAIL_6]": "Alex"},
+    )
+    assert processor.mask_pii(_make_ner(second), text) == (
+        "Reach [EMAIL_6]",
+        {"[EMAIL_6]": "Alex"},
+    )
