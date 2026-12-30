@@ -31,8 +31,9 @@ class ArxivToolSpec(BaseToolSpec):
         if sort_by == "recent":
             sort = arxiv.SortCriterion.SubmittedDate
         search = arxiv.Search(query, max_results=self.max_results, sort_by=sort)
+        client = arxiv.Client()
         results = []
-        for result in search.results():
+        for result in client.results(search):
             results.append(
                 Document(text=f"{result.pdf_url}: {result.title}\n{result.summary}")
             )
