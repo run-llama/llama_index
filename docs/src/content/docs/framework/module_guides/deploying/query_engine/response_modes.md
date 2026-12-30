@@ -41,7 +41,23 @@ Right now, we support the following options:
   If there are more than one answer, these themselves are considered as chunks and sent recursively
   to the `tree_summarize` process (concatenated/splitted-to-fit/queried).
 
-  Good for summarization purposes.
+  To summarize a collection that exceeds the LLM's context window, use a
+  `SummaryIndex` with its default retriever. It returns all nodes, while a
+  top-k retriever only passes the selected nodes to the summarizer.
+
+  Given a list of `Document` objects and a configured LLM:
+
+  ```python
+  from llama_index.core import SummaryIndex
+
+  index = SummaryIndex.from_documents(documents)
+  query_engine = index.as_query_engine(response_mode="tree_summarize")
+  response = query_engine.query("Summarize the main findings across all documents.")
+  print(response)
+  ```
+
+  Recursive summaries can omit details, so check important claims against the
+  source documents.
 
 - `simple_summarize`: Truncates all text chunks to fit into a single LLM prompt. Good for quick
   summarization purposes, but may lose detail due to truncation.
