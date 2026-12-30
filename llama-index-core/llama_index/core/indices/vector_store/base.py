@@ -173,6 +173,16 @@ class VectorStoreIndex(BaseIndex[IndexDict]):
             results.append(result)
         return results
 
+    def _prepare_nodes_for_update(self, nodes: Sequence[BaseNode]) -> List[BaseNode]:
+        """Embed nodes before the old nodes are deleted."""
+        return self._get_node_with_embedding(nodes, self._show_progress)
+
+    async def _aprepare_nodes_for_update(
+        self, nodes: Sequence[BaseNode]
+    ) -> List[BaseNode]:
+        """Asynchronously embed nodes before the old nodes are deleted."""
+        return await self._aget_node_with_embedding(nodes, self._show_progress)
+
     async def _async_add_nodes_to_index(
         self,
         index_struct: IndexDict,
