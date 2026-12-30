@@ -34,7 +34,7 @@ readme = "README.md"
 license = "MIT"
 maintainers = [{name = "mmaatouk"}]
 dependencies = [
-    "python-arango>=7.9.1,<8",
+    "python-arango>=7.9.1,<9",
     "llama-index-core>=0.13.0,<0.15",
 ]
 
