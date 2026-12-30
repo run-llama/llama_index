@@ -18,6 +18,7 @@ from llama_index.core.utils import (
     get_color_mapping,
     get_retry_on_exceptions_with_backoff_decorator,
     get_tokenizer,
+    get_transformer_tokenizer_fn,
     iter_batch,
     print_text,
     retry_on_exceptions_with_backoff,
@@ -35,6 +36,29 @@ def test_tokenizer() -> None:
     text = "hello world foo bar"
     tokenizer = get_tokenizer()
     assert len(tokenizer(text)) == 4
+
+
+def test_transformer_tokenizer_fn_forwards_revision() -> None:
+    """The revision must reach `AutoTokenizer.from_pretrained` (no download)."""
+    tokenizer = mock.MagicMock()
+    tokenizer.tokenize.return_value = ["hello", "world"]
+
+    with mock.patch(
+        "transformers.AutoTokenizer.from_pretrained", return_value=tokenizer
+    ) as mock_from_pretrained:
+        tokenize_fn = get_transformer_tokenizer_fn("some/model", revision="abc123")
+
+    mock_from_pretrained.assert_called_once_with("some/model", revision="abc123")
+    assert tokenize_fn("hello world") == ["hello", "world"]
+
+
+def test_transformer_tokenizer_fn_defaults_to_no_revision() -> None:
+    with mock.patch(
+        "transformers.AutoTokenizer.from_pretrained", return_value=mock.MagicMock()
+    ) as mock_from_pretrained:
+        get_transformer_tokenizer_fn("some/model")
+
+    mock_from_pretrained.assert_called_once_with("some/model", revision=None)
 
 
 call_count = 0

@@ -416,11 +416,16 @@ def count_tokens(text: str) -> int:
     return len(tokens)
 
 
-def get_transformer_tokenizer_fn(model_name: str) -> Callable[[str], List[str]]:
+def get_transformer_tokenizer_fn(
+    model_name: str, revision: Optional[str] = None
+) -> Callable[[str], List[str]]:
     """
     Args:
         model_name(str): the model name of the tokenizer.
                         For instance, fxmarty/tiny-llama-fast-tokenizer.
+        revision(Optional[str]): the Hub revision of the tokenizer to load.
+                        Pin an immutable commit hash to avoid silently picking
+                        up upstream changes to the tokenizer files.
 
     """
     try:
@@ -429,7 +434,7 @@ def get_transformer_tokenizer_fn(model_name: str) -> Callable[[str], List[str]]:
         raise ValueError(
             "`transformers` package not found, please run `pip install transformers`"
         )
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    tokenizer = AutoTokenizer.from_pretrained(model_name, revision=revision)
     return tokenizer.tokenize
 
 

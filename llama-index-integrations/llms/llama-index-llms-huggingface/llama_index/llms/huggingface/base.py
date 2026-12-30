@@ -142,6 +142,28 @@ class HuggingFaceLLM(CustomLLM):
             "Unused if `tokenizer` is passed in directly."
         ),
     )
+    revision: Optional[str] = Field(
+        default=None,
+        description=(
+            "The Hub revision (e.g. a commit hash) to pin the model to. "
+            "Pin an immutable commit hash to avoid silently loading different "
+            "weights when the upstream repo changes. "
+            "The tokenizer is pinned to `tokenizer_revision`, which defaults to "
+            "this value when the tokenizer comes from the same repo as the model. "
+            "A `revision` passed via `model_kwargs` is overridden by this field "
+            "when it is set."
+        ),
+    )
+    tokenizer_revision: Optional[str] = Field(
+        default=None,
+        description=(
+            "The Hub revision (e.g. a commit hash) to pin the tokenizer to. "
+            "Defaults to `revision` when `tokenizer_name` is the same repo as "
+            "`model_name`. When the tokenizer comes from a different repo a model "
+            "commit hash usually does not exist there, so nothing is pinned "
+            "unless this field or `tokenizer_kwargs['revision']` is set."
+        ),
+    )
     device_map: str = Field(
         default="auto", description="The device_map to use. Defaults to 'auto'."
     )
@@ -191,6 +213,8 @@ class HuggingFaceLLM(CustomLLM):
         query_wrapper_prompt: Union[str, PromptTemplate] = "{query_str}",
         tokenizer_name: str = DEFAULT_HUGGINGFACE_MODEL,
         model_name: str = DEFAULT_HUGGINGFACE_MODEL,
+        revision: Optional[str] = None,
+        tokenizer_revision: Optional[str] = None,
         model: Optional[Any] = None,
         tokenizer: Optional[Any] = None,
         device_map: Optional[str] = "auto",
@@ -208,7 +232,14 @@ class HuggingFaceLLM(CustomLLM):
         output_parser: Optional[BaseOutputParser] = None,
     ) -> None:
         """Initialize params."""
-        model_kwargs = model_kwargs or {}
+        # the kwargs below are extended with the revisions (and `max_length`), so
+        # work on a copy: the caller may reuse the same dict for another instance
+        model_kwargs = dict(model_kwargs or {})
+        if revision is not None:
+            # forward the revision through kwargs instead of passing it
+            # explicitly, so a revision already set in `model_kwargs` cannot
+            # produce a duplicate keyword argument
+            model_kwargs["revision"] = revision
         model = model or AutoModelForCausalLM.from_pretrained(
             model_name, device_map=device_map, **model_kwargs
         )
@@ -226,9 +257,16 @@ class HuggingFaceLLM(CustomLLM):
             )
             context_window = model_context_window
 
-        tokenizer_kwargs = tokenizer_kwargs or {}
+        tokenizer_kwargs = dict(tokenizer_kwargs or {})
         if "max_length" not in tokenizer_kwargs:
             tokenizer_kwargs["max_length"] = context_window
+        # a model commit hash is not guaranteed to exist in the tokenizer repo, so
+        # only fall back to `revision` when both names point at the same repo
+        effective_tokenizer_revision = tokenizer_revision
+        if effective_tokenizer_revision is None and tokenizer_name == model_name:
+            effective_tokenizer_revision = revision
+        if effective_tokenizer_revision is not None:
+            tokenizer_kwargs["revision"] = effective_tokenizer_revision
 
         tokenizer = tokenizer or AutoTokenizer.from_pretrained(
             tokenizer_name, **tokenizer_kwargs
@@ -268,6 +306,8 @@ class HuggingFaceLLM(CustomLLM):
             query_wrapper_prompt=query_wrapper_prompt,
             tokenizer_name=tokenizer_name,
             model_name=model_name,
+            revision=revision,
+            tokenizer_revision=tokenizer_revision,
             device_map=device_map,
             stopping_ids=stopping_ids or [],
             tokenizer_kwargs=tokenizer_kwargs or {},
