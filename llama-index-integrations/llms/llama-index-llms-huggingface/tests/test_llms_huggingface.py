@@ -58,3 +58,49 @@ def test_huggingface_llm_keeps_revision_from_kwargs(mock_from_pretrained):
 
     assert model_loader.call_args.kwargs["revision"] == "model-kwargs-revision"
     assert tokenizer_loader.call_args.kwargs["revision"] == "tokenizer-kwargs-revision"
+
+
+def test_revision_is_not_forced_on_tokenizer_from_another_repo(mock_from_pretrained):
+    """A model commit hash does not have to exist in the tokenizer repo."""
+    model_loader, tokenizer_loader = mock_from_pretrained
+
+    HuggingFaceLLM(
+        model_name="some/model",
+        tokenizer_name="other/tokenizer",
+        revision="model-commit",
+    )
+
+    assert model_loader.call_args.kwargs["revision"] == "model-commit"
+    assert "revision" not in tokenizer_loader.call_args.kwargs
+
+
+def test_tokenizer_revision_pins_the_tokenizer_repo(mock_from_pretrained):
+    model_loader, tokenizer_loader = mock_from_pretrained
+
+    HuggingFaceLLM(
+        model_name="some/model",
+        tokenizer_name="other/tokenizer",
+        revision="model-commit",
+        tokenizer_revision="tokenizer-commit",
+    )
+
+    assert model_loader.call_args.kwargs["revision"] == "model-commit"
+    assert tokenizer_loader.call_args.kwargs["revision"] == "tokenizer-commit"
+
+
+def test_caller_kwargs_are_not_mutated(mock_from_pretrained):
+    model_kwargs = {"trust_remote_code": True}
+    tokenizer_kwargs = {"use_fast": True}
+
+    HuggingFaceLLM(
+        model_name="some/model",
+        tokenizer_name="some/model",
+        revision="abc123",
+        model_kwargs=model_kwargs,
+        tokenizer_kwargs=tokenizer_kwargs,
+    )
+
+    # the injected revisions (and `max_length`) must not leak into the caller's
+    # dicts, which may be reused for another instance
+    assert model_kwargs == {"trust_remote_code": True}
+    assert tokenizer_kwargs == {"use_fast": True}
