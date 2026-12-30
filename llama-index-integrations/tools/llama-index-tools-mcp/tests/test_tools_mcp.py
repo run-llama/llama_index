@@ -1,7 +1,9 @@
 import os
 from typing import Literal, get_args
+from unittest.mock import AsyncMock
 
 import pytest
+from mcp import types
 
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
 from llama_index.tools.mcp import (
@@ -62,6 +64,62 @@ async def test_get_single_tool_async(client: BasicMCPClient):
     tools = await tool_spec.to_tool_list_async()
     assert len(tools) == 1
     assert tools[0].metadata.name == "echo"
+
+
+@pytest.fixture
+def mcp_client() -> AsyncMock:
+    client = AsyncMock(spec=BasicMCPClient)
+    client.list_tools.return_value = types.ListToolsResult(
+        tools=[types.Tool(name="update_user", input_schema={"type": "object"})]
+    )
+    return client
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_error_async(mcp_client: AsyncMock) -> None:
+    result = types.CallToolResult(
+        is_error=True,
+        content=[
+            types.TextContent(type="text", text="Unknown user"),
+            types.ImageContent(type="image", data="YQ==", mime_type="image/png"),
+            types.TextContent(type="text", text="Check the ID"),
+        ],
+    )
+    mcp_client.call_tool.return_value = result
+    spec = McpToolSpec(mcp_client, global_partial_params={"user_id": "missing"})
+    (tool,) = await spec.to_tool_list_async()
+
+    output = await tool.acall(name="Alice")
+
+    assert output.is_error is True
+    assert output.content == "Unknown user\nCheck the ID"
+    assert output.raw_output is result
+    assert output.raw_input == {
+        "args": (),
+        "kwargs": {"user_id": "missing", "name": "Alice"},
+    }
+
+
+def test_mcp_tool_error_without_text(mcp_client: AsyncMock) -> None:
+    mcp_client.call_tool.return_value = types.CallToolResult(is_error=True, content=[])
+    (tool,) = McpToolSpec(mcp_client).to_tool_list()
+
+    output = tool.call(user_id="missing")
+
+    assert output.is_error is True
+    assert output.content == "MCP tool 'update_user' failed."
+
+
+def test_mcp_tool_success(mcp_client: AsyncMock) -> None:
+    result = types.CallToolResult(content=[types.TextContent(type="text", text="OK")])
+    mcp_client.call_tool.return_value = result
+    (tool,) = McpToolSpec(mcp_client).to_tool_list()
+
+    output = tool.call(user_id="123")
+
+    assert output.is_error is False
+    assert output.raw_output is result
+    assert "OK" in output.content
 
 
 def test_get_zero_tools(client: BasicMCPClient):

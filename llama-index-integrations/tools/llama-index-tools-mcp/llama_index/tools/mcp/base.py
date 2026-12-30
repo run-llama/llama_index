@@ -3,17 +3,40 @@ import logging
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from mcp.client.session import ClientSession
-from mcp.types import Resource
+from mcp.types import CallToolResult, Resource, TextContent
 from pydantic import BaseModel, create_model
 
 from llama_index.core.tools.function_tool import FunctionTool
 from llama_index.core.tools.tool_spec.base import BaseToolSpec
-from llama_index.core.tools.types import ToolMetadata
+from llama_index.core.tools.types import ToolMetadata, ToolOutput
 from llama_index.tools.mcp.tool_spec_mixins import (
     TypeResolutionMixin,
     TypeCreationMixin,
     FieldExtractionMixin,
 )
+
+
+class _McpFunctionTool(FunctionTool):
+    """Propagate MCP tool errors while preserving FunctionTool's call arguments."""
+
+    @staticmethod
+    def _handle_error(output: ToolOutput) -> ToolOutput:
+        result = output.raw_output
+        if isinstance(result, CallToolResult) and result.is_error:
+            output.is_error = True
+            text = "\n".join(
+                block.text for block in result.content if isinstance(block, TextContent)
+            )
+            output.content = (
+                text if text.strip() else f"MCP tool '{output.tool_name}' failed."
+            )
+        return output
+
+    def call(self, *args: Any, **kwargs: Any) -> ToolOutput:
+        return self._handle_error(super().call(*args, **kwargs))
+
+    async def acall(self, *args: Any, **kwargs: Any) -> ToolOutput:
+        return self._handle_error(await super().acall(*args, **kwargs))
 
 
 class McpToolSpec(
@@ -165,7 +188,7 @@ class McpToolSpec(
                 description=tool.description,
                 fn_schema=model_schema,
             )
-            function_tool = FunctionTool.from_defaults(
+            function_tool = _McpFunctionTool.from_defaults(
                 async_fn=fn, tool_metadata=metadata, partial_params=tool_partial_params
             )
             function_tool_list.append(function_tool)
