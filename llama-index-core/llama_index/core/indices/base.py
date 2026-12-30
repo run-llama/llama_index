@@ -369,11 +369,23 @@ class BaseIndex(Generic[IS], ABC):
         )
         self.update_ref_doc(document, **update_kwargs)
 
+    def _prepare_nodes_for_update(self, nodes: Sequence[BaseNode]) -> List[BaseNode]:
+        """Do index-specific work that can fail before the old nodes are deleted."""
+        return list(nodes)
+
+    async def _aprepare_nodes_for_update(
+        self, nodes: Sequence[BaseNode]
+    ) -> List[BaseNode]:
+        """Asynchronously prepare nodes before the old nodes are deleted."""
+        return self._prepare_nodes_for_update(nodes)
+
     def update_ref_doc(self, document: Document, **update_kwargs: Any) -> None:
         """
         Update a document and it's corresponding nodes.
 
         This is equivalent to deleting the document and then inserting it again.
+        The new nodes are prepared before the old ones are deleted, so a failure
+        during preparation leaves the existing document in place.
 
         Args:
             document (Union[BaseDocument, BaseIndex]): document to update
@@ -381,19 +393,33 @@ class BaseIndex(Generic[IS], ABC):
             delete_kwargs (Dict): kwargs to pass to delete
 
         """
+        # transformations may change the document in place
+        ref_doc_id = document.id_
+        insert_kwargs = update_kwargs.pop("insert_kwargs", {})
         with self._callback_manager.as_trace("update_ref_doc"):
+            nodes = run_transformations(
+                [document],
+                self._transformations,
+                show_progress=self._show_progress,
+                **insert_kwargs,
+            )
+            nodes = self._prepare_nodes_for_update(nodes)
+
             self.delete_ref_doc(
-                document.id_,
+                ref_doc_id,
                 delete_from_docstore=True,
                 **update_kwargs.pop("delete_kwargs", {}),
             )
-            self.insert(document, **update_kwargs.pop("insert_kwargs", {}))
+            self.insert_nodes(nodes, **insert_kwargs)
+            self.docstore.set_document_hash(document.id_, document.hash)
 
     async def aupdate_ref_doc(self, document: Document, **update_kwargs: Any) -> None:
         """
         Asynchronously update a document and it's corresponding nodes.
 
         This is equivalent to deleting the document and then inserting it again.
+        The new nodes are prepared before the old ones are deleted, so a failure
+        during preparation leaves the existing document in place.
 
         Args:
             document (Union[BaseDocument, BaseIndex]): document to update
@@ -401,13 +427,25 @@ class BaseIndex(Generic[IS], ABC):
             delete_kwargs (Dict): kwargs to pass to delete
 
         """
+        # transformations may change the document in place
+        ref_doc_id = document.id_
+        insert_kwargs = update_kwargs.pop("insert_kwargs", {})
         with self._callback_manager.as_trace("aupdate_ref_doc"):
+            nodes = await arun_transformations(
+                [document],
+                self._transformations,
+                show_progress=self._show_progress,
+                **insert_kwargs,
+            )
+            nodes = await self._aprepare_nodes_for_update(nodes)
+
             await self.adelete_ref_doc(
-                document.id_,
+                ref_doc_id,
                 delete_from_docstore=True,
                 **update_kwargs.pop("delete_kwargs", {}),
             )
-            await self.ainsert(document, **update_kwargs.pop("insert_kwargs", {}))
+            await self.ainsert_nodes(nodes, **insert_kwargs)
+            await self.docstore.aset_document_hash(document.id_, document.hash)
 
     def refresh(
         self, documents: Sequence[Document], **update_kwargs: Any

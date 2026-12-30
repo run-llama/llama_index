@@ -461,6 +461,16 @@ class MultiModalVectorStoreIndex(VectorStoreIndex):
                     [node_without_embedding], allow_update=True
                 )
 
+    def _prepare_nodes_for_update(self, nodes: Sequence[BaseNode]) -> List[BaseNode]:
+        """Return nodes as is, text and image nodes are embedded on insertion."""
+        return list(nodes)
+
+    async def _aprepare_nodes_for_update(
+        self, nodes: Sequence[BaseNode]
+    ) -> List[BaseNode]:
+        """Return nodes as is, text and image nodes are embedded on insertion."""
+        return list(nodes)
+
     def delete_ref_doc(
         self, ref_doc_id: str, delete_from_docstore: bool = False, **delete_kwargs: Any
     ) -> None:
