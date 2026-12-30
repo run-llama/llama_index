@@ -88,6 +88,38 @@ def test_cjk_bigram_preserves_mixed_script_boundaries():
         assert result.score is not None and result.score > 0
 
 
+
+def test_cjk_single_character_queries_match_inside_runs(tmp_path):
+    documents = [
+        Document(text="床前明月光疑是地上霜"),
+        Document(text="春眠不觉晓处处闻啼鸟"),
+        Document(text="The quick brown fox"),
+    ]
+    retriever = BM25Retriever.from_defaults(
+        nodes=documents, similarity_top_k=3, cjk_bigram=True
+    )
+    retriever.persist(str(tmp_path))
+    loaded = BM25Retriever.from_persist_dir(str(tmp_path))
+
+    for instance in (retriever, loaded):
+        result = instance.retrieve("月")[0]
+        assert result.node.get_content() == documents[0].text
+        assert result.score is not None and result.score > 0
+        assert instance.retrieve("quick fox")[0].node.get_content() == documents[2].text
+
+
+def test_cjk_custom_token_pattern_is_preserved():
+    pattern = r"(?u)\b\w\w\w+\b"
+    retriever = BM25Retriever.from_defaults(
+        nodes=[Document(text="Python 数据分析"), Document(text="JavaScript 网页开发")],
+        similarity_top_k=2,
+        token_pattern=pattern,
+        cjk_bigram=True,
+    )
+    assert retriever.token_pattern == pattern
+    assert retriever._effective_token_pattern == pattern
+
+
 def test_large_value_of_top_k():
     documents = [Document.example()]
 
