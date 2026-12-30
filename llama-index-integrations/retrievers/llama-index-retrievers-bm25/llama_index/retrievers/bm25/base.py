@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 
 from typing import Any, Callable, Dict, List, Optional, cast
 
@@ -33,9 +34,30 @@ DEFAULT_PERSIST_ARGS = {
     "similarity_top_k": "similarity_top_k",
     "_verbose": "verbose",
     "corpus_weight_mask": "corpus_weight_mask",
+    "token_pattern": "token_pattern",
+    "cjk_bigram": "cjk_bigram",
 }
 
 DEFAULT_PERSIST_FILENAME = "retriever.json"
+_DEFAULT_TOKEN_PATTERN = r"(?u)\b\w\w+\b"
+_CJK_CHARACTERS = r"\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U0002FA1F"
+_CJK_RUN_PATTERN = re.compile(f"[{_CJK_CHARACTERS}]+")
+_CJK_TOKEN_PATTERN = _DEFAULT_TOKEN_PATTERN + f"|[{_CJK_CHARACTERS}]"
+
+
+def _add_cjk_bigrams(text: str, include_unigrams: bool = False) -> str:
+    """Separate CJK runs into bigrams without merging adjacent Latin text."""
+
+    def bigrams(match: re.Match[str]) -> str:
+        run = match.group(0)
+        if len(run) < 2:
+            return f" {run} "
+        pairs = " ".join(run[index : index + 2] for index in range(len(run) - 1))
+        if include_unigrams:
+            pairs += " " + " ".join(run)
+        return f" {pairs} "
+
+    return _CJK_RUN_PATTERN.sub(bigrams, text)
 
 
 class BM25Retriever(BaseRetriever):
@@ -61,6 +83,11 @@ class BM25Retriever(BaseRetriever):
             A map of object IDs to nodes. Defaults to None.
         token_pattern (str, optional):
             The token pattern to use. Defaults to (?u)\\b\\w\\w+\\b.
+        cjk_bigram (bool, optional):
+            Whether to split CJK character runs into overlapping bigrams.
+              With the default token pattern, CJK unigrams are also indexed
+              for single-character queries. Custom patterns are used as supplied.
+            Defaults to False.
         skip_stemming (bool, optional):
             Whether to skip stemming. Defaults to False.
         verbose (bool, optional):
@@ -80,13 +107,21 @@ class BM25Retriever(BaseRetriever):
         object_map: Optional[dict] = None,
         verbose: bool = False,
         skip_stemming: bool = False,
-        token_pattern: str = r"(?u)\b\w\w+\b",
+        token_pattern: str = _DEFAULT_TOKEN_PATTERN,
         filters: Optional[MetadataFilters] = None,
         corpus_weight_mask: Optional[List[int]] = None,
+        cjk_bigram: bool = False,
     ) -> None:
         self.stemmer = stemmer or Stemmer.Stemmer("english")
         self.similarity_top_k = similarity_top_k
         self.token_pattern = token_pattern
+        # Keep custom token patterns unchanged. With the default pattern, index
+        # CJK unigrams alongside bigrams so single-character queries can match.
+        self._cjk_unigrams = cjk_bigram and token_pattern == _DEFAULT_TOKEN_PATTERN
+        self._effective_token_pattern = (
+            _CJK_TOKEN_PATTERN if self._cjk_unigrams else token_pattern
+        )
+        self.cjk_bigram = cjk_bigram
         self.skip_stemming = skip_stemming
 
         if existing_bm25 is not None:
@@ -101,11 +136,19 @@ class BM25Retriever(BaseRetriever):
                 for node in nodes
             ]
 
+            corpus_texts = [
+                node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes
+            ]
+            if self.cjk_bigram:
+                corpus_texts = [
+                    _add_cjk_bigrams(text, include_unigrams=self._cjk_unigrams)
+                    for text in corpus_texts
+                ]
             corpus_tokens = bm25s.tokenize(
-                [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes],
+                corpus_texts,
                 stopwords=language,
                 stemmer=self.stemmer if not skip_stemming else None,
-                token_pattern=self.token_pattern,
+                token_pattern=self._effective_token_pattern,
                 show_progress=verbose,
             )
             self.bm25 = bm25s.BM25()
@@ -164,10 +207,11 @@ class BM25Retriever(BaseRetriever):
         similarity_top_k: int = DEFAULT_SIMILARITY_TOP_K,
         verbose: bool = False,
         skip_stemming: bool = False,
-        token_pattern: str = r"(?u)\b\w\w+\b",
+        token_pattern: str = _DEFAULT_TOKEN_PATTERN,
         filters: Optional[MetadataFilters] = None,
         # deprecated
         tokenizer: Optional[Callable[[str], List[str]]] = None,
+        cjk_bigram: bool = False,
     ) -> "BM25Retriever":
         if tokenizer is not None:
             logger.warning(
@@ -197,6 +241,7 @@ class BM25Retriever(BaseRetriever):
             verbose=verbose,
             skip_stemming=skip_stemming,
             token_pattern=token_pattern,
+            cjk_bigram=cjk_bigram,
             filters=filters,
         )
 
@@ -228,10 +273,12 @@ class BM25Retriever(BaseRetriever):
 
     def _retrieve(self, query_bundle: QueryBundle) -> List[NodeWithScore]:
         query = query_bundle.query_str
+        if self.cjk_bigram:
+            query = _add_cjk_bigrams(query)
         tokenized_query = bm25s.tokenize(
             query,
             stemmer=self.stemmer if not self.skip_stemming else None,
-            token_pattern=self.token_pattern,
+            token_pattern=self._effective_token_pattern,
             show_progress=self._verbose,
         )
         indexes, scores = self.bm25.retrieve(
