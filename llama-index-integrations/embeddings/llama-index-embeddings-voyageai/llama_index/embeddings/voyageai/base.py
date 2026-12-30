@@ -4,7 +4,7 @@ import logging
 import os
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Generator, List, Optional, Tuple, Union
+from typing import Any, Generator, List, Literal, Optional, Sequence, Tuple, Union
 
 import voyageai
 from PIL import Image
@@ -21,7 +21,13 @@ from llama_index.core.base.embeddings.base import Embedding
 from llama_index.core.bridge.pydantic import PrivateAttr
 from llama_index.core.callbacks.base import CallbackManager
 from llama_index.core.embeddings import MultiModalEmbedding
+from llama_index.core.instrumentation import get_dispatcher
+from llama_index.core.llms import ImageBlock, TextBlock
 from llama_index.core.schema import ImageType
+
+dispatcher = get_dispatcher(__name__)
+_Document = Sequence[Union[TextBlock, ImageBlock]]
+_InputType = Optional[Literal["query", "document"]]
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +205,69 @@ class VoyageEmbedding(MultiModalEmbedding):
             return image
         else:
             raise ValueError(f"Unsupported image format: {file_extension}")
+
+    @staticmethod
+    def _block_content(block: Union[TextBlock, ImageBlock]) -> Union[str, Image.Image]:
+        if isinstance(block, TextBlock):
+            return block.text
+        if not isinstance(block, ImageBlock):
+            raise TypeError("Expected a TextBlock or ImageBlock")
+        if block.image is None and block.path is None:
+            raise ValueError("Provide image bytes or a local path for each ImageBlock")
+        with Image.open(block.resolve_image()) as image:
+            return image.copy()
+
+    def _multimodal_batches(
+        self, documents: Sequence[_Document], input_type: _InputType
+    ) -> Generator[dict, None, None]:
+        if self.model_name not in MULTIMODAL_MODELS:
+            raise ValueError(f"{self.model_name} is not a multimodal model")
+        if any(not document for document in documents):
+            raise ValueError("Each document must contain at least one block")
+        size = min(self.embed_batch_size, MAX_BATCH_SIZE)
+        for start in range(0, len(documents), size):
+            yield {
+                "inputs": [
+                    [self._block_content(block) for block in document]
+                    for document in documents[start : start + size]
+                ],
+                "model": self.model_name,
+                "input_type": input_type,
+                "truncation": self.truncation if self.truncation is not None else True,
+                "output_dimension": self.output_dimension,
+                "output_dtype": self.output_dtype,
+            }
+
+    def embed(self, blocks: _Document, input_type: _InputType = None) -> Embedding:
+        """Embed an ordered sequence of text and images as one vector."""
+        return self.embed_batch([blocks], input_type)[0]
+
+    async def aembed(
+        self, blocks: _Document, input_type: _InputType = None
+    ) -> Embedding:
+        """Asynchronously embed one sequence of text and images."""
+        return (await self.aembed_batch([blocks], input_type))[0]
+
+    @dispatcher.span
+    def embed_batch(
+        self, documents: Sequence[_Document], input_type: _InputType = None
+    ) -> List[Embedding]:
+        """Return one joint embedding per document, in input order."""
+        embeddings = []
+        for batch in self._multimodal_batches(documents, input_type):
+            embeddings.extend(self._client.multimodal_embed(**batch).embeddings)
+        return embeddings
+
+    @dispatcher.span
+    async def aembed_batch(
+        self, documents: Sequence[_Document], input_type: _InputType = None
+    ) -> List[Embedding]:
+        """Asynchronously return one joint embedding per document, in input order."""
+        embeddings = []
+        for batch in self._multimodal_batches(documents, input_type):
+            result = await self._aclient.multimodal_embed(**batch)
+            embeddings.extend(result.embeddings)
+        return embeddings
 
     def _embed_image(
         self, image_path: ImageType, input_type: Optional[str] = None

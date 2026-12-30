@@ -335,6 +335,28 @@ The integration includes proper error handling for:
 - Network errors and API failures
 - Token limit violations
 
+## Embed text and images together
+
+Use `embed` to produce one vector for an ordered sequence of text and images.
+For example, to keep a chart between its heading and caption:
+
+```python
+from llama_index.core.llms import ImageBlock, TextBlock
+from llama_index.embeddings.voyageai import VoyageEmbedding
+
+model = VoyageEmbedding(model_name="voyage-multimodal-3.5")
+blocks = [
+    TextBlock(text="Quarterly revenue"),
+    ImageBlock(path="revenue.png"),
+    TextBlock(text="Revenue in millions of dollars."),
+]
+vector = model.embed(blocks, input_type="document")
+```
+
+Supply image bytes or a local path. For multiple documents, pass a list of
+block sequences to `embed_batch`. It returns one vector per document in order.
+The asynchronous equivalents are `aembed` and `aembed_batch`.
+
 ## Additional Information
 
 For more information about VoyageAI and its embedding models:
