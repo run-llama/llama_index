@@ -64,3 +64,22 @@ async def test_rankgpt_rerank_async():
     assert len(result) == 2
     assert result[0].node.get_content() == "Test2"
     assert result[1].node.get_content() == "Test"
+
+
+def test_rankgpt_skips_empty_retrieval() -> None:
+    reranker = RankGPTRerank(llm=MockLLM())
+    with patch.object(MockLLM, "chat") as chat:
+        assert reranker.postprocess_nodes([], query_str="Test query") == []
+        chat.assert_not_called()
+    with pytest.raises(ValueError, match="Query bundle must be provided"):
+        reranker.postprocess_nodes([])
+
+
+@pytest.mark.asyncio
+async def test_rankgpt_skips_empty_retrieval_async() -> None:
+    reranker = RankGPTRerank(llm=MockLLM())
+    with patch.object(MockLLM, "achat") as achat:
+        assert await reranker.apostprocess_nodes([], query_str="Test query") == []
+        achat.assert_not_called()
+    with pytest.raises(ValueError, match="Query bundle must be provided"):
+        await reranker.apostprocess_nodes([])
