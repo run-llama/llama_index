@@ -52,7 +52,9 @@ Right now, we support the following options:
 
   index = SummaryIndex.from_documents(documents)
   query_engine = index.as_query_engine(response_mode="tree_summarize")
-  response = query_engine.query("Summarize the main findings across all documents.")
+  response = query_engine.query(
+      "Summarize the main findings across all documents."
+  )
   print(response)
   ```
 
