@@ -26,27 +26,42 @@ Next we'll create a tool that performs a hypothetical dangerous task. There are 
 - `wait_for_event` is used to wait for a HumanResponseEvent.
 - The `waiter_event` is the event that is written to the event stream, to let the caller know that we're waiting for a response.
 - `waiter_id` is a unique identifier for this specific wait call. It helps ensure that we only send one `waiter_event` for each `waiter_id`.
-- The `requirements` argument is used to specify that we want to wait for a HumanResponseEvent with a specific `user_name`.
+- The `requirements` argument is used to specify that we want to wait for a HumanResponseEvent with a specific `user_name` and `request_id`. A repeated answer carries the `request_id` of an earlier request, so it does not match.
+- The `request_id` stays in the context until the answer arrives, because the tool then runs again from the top. The same happens when a saved context is loaded. It is stored under the question, so requests that wait at the same time need different questions.
+- `timeout=None` waits for the answer without a time limit. By default, `wait_for_event` raises `asyncio.TimeoutError` after 2000 seconds. If you set a timeout, remove the stored `request_id` when this error is raised.
 
 ```python
+from uuid import uuid4
+
 from llama_index.core.workflow import Context
 
 
 async def dangerous_task(ctx: Context) -> str:
     """A dangerous task that requires human confirmation."""
 
+    question = "Are you sure you want to proceed? "
+
+    # reuse the request_id while this question waits for an answer
+    key = f"request_id_{question}"
+    request_id = await ctx.store.get(key, default=None) or str(uuid4())
+    await ctx.store.set(key, request_id)
+
     # emit a waiter event (InputRequiredEvent here)
     # and wait until we see a HumanResponseEvent
-    question = "Are you sure you want to proceed? "
     response = await ctx.wait_for_event(
         HumanResponseEvent,
-        waiter_id=question,
+        waiter_id=request_id,
         waiter_event=InputRequiredEvent(
             prefix=question,
             user_name="Laurie",
+            request_id=request_id,
         ),
-        requirements={"user_name": "Laurie"},
+        requirements={"user_name": "Laurie", "request_id": request_id},
+        timeout=None,
     )
+
+    # the next request gets a new request_id
+    await ctx.store.set(key, None)
 
     # act on the input from the event
     if response.response.strip().lower() == "yes":
@@ -79,6 +94,7 @@ async for event in handler.stream_events():
             HumanResponseEvent(
                 response=response,
                 user_name=event.user_name,
+                request_id=event.request_id,
             )
         )
 
