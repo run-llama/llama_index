@@ -325,11 +325,26 @@ class VoyageEmbedding(MultiModalEmbedding):
             )
         ).embeddings[0]
 
+    def _video_batches(
+        self, video_paths: List[Union[str, Path]]
+    ) -> Generator[List[List[Any]], None, None]:
+        if self.model_name not in VIDEO_MODELS:
+            raise ValueError(
+                f"{self.model_name} does not support video embeddings. "
+                f"Supported models: {VIDEO_MODELS}"
+            )
+        size = min(self.embed_batch_size, MAX_BATCH_SIZE)
+        for start in range(0, len(video_paths), size):
+            yield [
+                [self._video_to_content(path)]
+                for path in video_paths[start : start + size]
+            ]
+
     def get_video_embeddings(
         self, video_paths: List[Union[str, Path]], input_type: Optional[str] = None
     ) -> List[List[float]]:
         """
-        Get embeddings for multiple video files.
+        Get video embeddings in input order, respecting embed_batch_size.
 
         Only supported with voyage-multimodal-3.5 model.
 
@@ -341,51 +356,43 @@ class VoyageEmbedding(MultiModalEmbedding):
             List of embeddings, one for each video.
 
         """
-        if self.model_name not in VIDEO_MODELS:
-            raise ValueError(
-                f"{self.model_name} does not support video embeddings. "
-                f"Supported models: {VIDEO_MODELS}"
-            )
-
-        videos = [[self._video_to_content(path)] for path in video_paths]
-        return self._client.multimodal_embed(
-            model=self.model_name,
-            inputs=videos,
-            input_type=input_type,
-            truncation=self.truncation if self.truncation is not None else True,
-        ).embeddings
-
-    async def aget_video_embeddings(
-        self, video_paths: List[Union[str, Path]], input_type: Optional[str] = None
-    ) -> List[List[float]]:
-        """
-        Asynchronously get embeddings for multiple video files.
-
-        Only supported with voyage-multimodal-3.5 model.
-
-        Args:
-            video_paths: List of paths to video files (each max 20MB).
-            input_type: Optional input type for the embeddings.
-
-        Returns:
-            List of embeddings, one for each video.
-
-        """
-        if self.model_name not in VIDEO_MODELS:
-            raise ValueError(
-                f"{self.model_name} does not support video embeddings. "
-                f"Supported models: {VIDEO_MODELS}"
-            )
-
-        videos = [[self._video_to_content(path)] for path in video_paths]
-        return (
-            await self._aclient.multimodal_embed(
+        embeddings: List[List[float]] = []
+        for videos in self._video_batches(video_paths):
+            result = self._client.multimodal_embed(
                 model=self.model_name,
                 inputs=videos,
                 input_type=input_type,
                 truncation=self.truncation if self.truncation is not None else True,
             )
-        ).embeddings
+            embeddings.extend(result.embeddings)
+        return embeddings
+
+    async def aget_video_embeddings(
+        self, video_paths: List[Union[str, Path]], input_type: Optional[str] = None
+    ) -> List[List[float]]:
+        """
+        Asynchronously get video embeddings in order, respecting embed_batch_size.
+
+        Only supported with voyage-multimodal-3.5 model.
+
+        Args:
+            video_paths: List of paths to video files (each max 20MB).
+            input_type: Optional input type for the embeddings.
+
+        Returns:
+            List of embeddings, one for each video.
+
+        """
+        embeddings: List[List[float]] = []
+        for videos in self._video_batches(video_paths):
+            result = await self._aclient.multimodal_embed(
+                model=self.model_name,
+                inputs=videos,
+                input_type=input_type,
+                truncation=self.truncation if self.truncation is not None else True,
+            )
+            embeddings.extend(result.embeddings)
+        return embeddings
 
     def _embed(self, texts: List[str], input_type: str) -> List[List[float]]:
         """Embed texts with dynamic batching based on token limits."""
