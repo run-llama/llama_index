@@ -150,21 +150,29 @@ class TokenBucketRateLimiter(BaseRateLimiter, BaseModel):
 
         Must be called while holding ``_lock`` and after ``_refill()``.
         """
-        wait = 0.0
-        if self.requests_per_minute is not None and self._request_tokens < 1.0:
-            wait = max(
-                wait,
-                (1.0 - self._request_tokens) / self._request_refill_rate,
-            )
-        if (
-            self.tokens_per_minute is not None
-            and num_tokens > 0
-            and self._token_tokens < num_tokens
-        ):
-            wait = max(
-                wait,
-                (num_tokens - self._token_tokens) / self._token_refill_rate,
-            )
+wait = 0.0
+        if self.requests_per_minute is not None:
+            # A bucket smaller than one request (rpm < 1) can never hold a
+            # full request token, so only wait for a full bucket and let
+            # _consume() take the balance negative.
+            required_requests = min(1.0, self._request_max_tokens)
+            if self._request_tokens < required_requests:
+                wait = max(
+                    wait,
+                    (required_requests - self._request_tokens)
+                    / self._request_refill_rate,
+                )
+        if self.tokens_per_minute is not None and num_tokens > 0:
+            # A single request larger than the per-minute cap can never fit
+            # in the bucket. Wait for a full bucket instead of forever, and
+            # let _consume() take the balance negative so later requests
+            # still wait for the overshoot to refill.
+            required_tokens = min(float(num_tokens), self._token_max_tokens)
+            if self._token_tokens < required_tokens:
+                wait = max(
+                    wait,
+                    (required_tokens - self._token_tokens) / self._token_refill_rate,
+                )
         return wait
 
     def _consume(self, num_tokens: int = 0) -> None:
