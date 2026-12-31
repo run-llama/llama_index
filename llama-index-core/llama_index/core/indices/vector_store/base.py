@@ -110,6 +110,14 @@ class VectorStoreIndex(BaseIndex[IndexDict]):
         return self._vector_store
 
     def as_retriever(self, **kwargs: Any) -> BaseRetriever:
+        """
+        Build a retriever using the current index node IDs.
+
+        For stores that filter by these IDs, rebuild the retriever after
+        inserting or refreshing documents. A refresh may replace node IDs
+        even when only metadata changes. Reapply the same query filters
+        and retrieval options when rebuilding.
+        """
         # NOTE: lazy import
         from llama_index.core.indices.vector_store.retrievers import (
             VectorIndexRetriever,

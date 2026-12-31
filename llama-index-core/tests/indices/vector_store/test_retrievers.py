@@ -6,6 +6,7 @@ from llama_index.core.indices.vector_store.retrievers.retriever import (
 from llama_index.core.vector_stores.types import VectorStoreQueryResult
 from llama_index.core.indices.vector_store.base import VectorStoreIndex
 from llama_index.core.vector_stores.simple import SimpleVectorStore
+from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.schema import (
     Document,
     NodeRelationship,
@@ -176,3 +177,24 @@ def test_insert_fetched_nodes_with_nodes_present():
     # Should have replaced old node with the new one
     assert len(new_nodes) == 1
     assert new_nodes[0].text == "Updated text"
+
+
+def test_rebuild_retriever_after_reference_refresh() -> None:
+    """A rebuilt retriever sees the replacement and the unchanged sibling."""
+    original = Document(id_="source", text="original", metadata={"revision": 1})
+    stable = Document(id_="stable", text="stable", metadata={"revision": 1})
+    index = VectorStoreIndex.from_documents(
+        [original, stable], embed_model=MockEmbedding(embed_dim=8)
+    )
+    before = index.as_retriever(similarity_top_k=10)
+    assert {n.node.ref_doc_id for n in before.retrieve("original")} == {
+        "source",
+        "stable",
+    }
+    replacement = Document(id_="source", text="original", metadata={"revision": 2})
+    assert index.refresh_ref_docs([replacement]) == [True]
+    after = index.as_retriever(similarity_top_k=10)
+    assert {
+        (n.node.ref_doc_id, n.node.metadata["revision"])
+        for n in after.retrieve("original")
+    } == {("source", 2), ("stable", 1)}
