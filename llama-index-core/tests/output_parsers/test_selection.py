@@ -87,6 +87,21 @@ def test_parse_nested_answer_with_metadata(
     assert parsed.parsed_output[0].reason == "just because"
 
 
+def test_parse_prefers_first_complete_nested_answer(
+    output_parser: SelectionOutputParser,
+) -> None:
+    output = (
+        '{"primary": {"choice": 2, "reason": "first match"}, '
+        '"alternative": {"choice": 1, "reason": "second match"}}'
+    )
+
+    parsed = output_parser.parse(output=output)
+
+    assert len(parsed.parsed_output) == 1
+    assert parsed.parsed_output[0].choice == 2
+    assert parsed.parsed_output[0].reason == "first match"
+
+
 def test_failed_parse(output_parser: SelectionOutputParser) -> None:
     no_json_in_response = (
         " Based on the given choices, the most relevant choice for the question"
