@@ -1034,6 +1034,42 @@ def test_cached_content_initialization() -> None:
     assert llm._generation_config["cached_content"] == cached_content_value
 
 
+@pytest.mark.parametrize(
+    ("flag", "expected"),
+    [
+        (None, False),
+        ("", False),
+        ("false", False),
+        ("False", False),
+        ("FALSE", False),
+        ("0", False),
+        ("true", True),
+        ("True", True),
+        ("TRUE", True),
+        ("1", True),
+    ],
+)
+def test_vertexai_env_flag(
+    monkeypatch: pytest.MonkeyPatch, flag: Optional[str], expected: bool
+) -> None:
+    """The flag is read as in the google-genai SDK, and vertexai_config overrides it."""
+    monkeypatch.delenv("GOOGLE_GENAI_USE_ENTERPRISE", raising=False)
+    monkeypatch.delenv("GOOGLE_GENAI_USE_VERTEXAI", raising=False)
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test-project")
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
+    if flag is not None:
+        monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", flag)
+
+    # With both limits set, the constructor doesn't call the API.
+    limits = {"max_tokens": 10, "context_window": 1000}
+    llm = GoogleGenAI(api_key="test-key", **limits)
+    assert llm._client.vertexai is expected
+
+    config = {"project": "test-project", "location": "us-central1"}
+    llm = GoogleGenAI(vertexai_config=config, **limits)
+    assert llm._client.vertexai is True
+
+
 def test_temperature_defaults() -> None:
     """Test that GoogleGenAI initialization sets temperature defaults correctly based on model."""
     with patch("google.genai.Client") as mock_client_class:
