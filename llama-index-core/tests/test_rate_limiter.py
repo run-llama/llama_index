@@ -166,6 +166,32 @@ async def test_async_acquire_tpm_limiting() -> None:
         mock_sleep.assert_called_once()
 
 
+def test_acquire_request_larger_than_tpm_completes() -> None:
+    """A single request above the TPM cap must not block forever.
+
+    The bucket can never hold more than tokens_per_minute, so waiting for
+    num_tokens tokens would never finish. The request should proceed once
+    the bucket is full and take the balance negative.
+    """
+    rl = RateLimiter(tokens_per_minute=100)
+    rl.acquire(num_tokens=101)
+    assert rl._token_tokens < 0
+
+
+def test_acquire_rpm_below_one_completes() -> None:
+    """A bucket smaller than one request token must not block forever."""
+    rl = RateLimiter(requests_per_minute=0.5)
+    rl.acquire()
+    assert rl._request_tokens < 0
+
+
+@pytest.mark.asyncio
+async def test_async_acquire_request_larger_than_tpm_completes() -> None:
+    rl = RateLimiter(tokens_per_minute=100)
+    await rl.async_acquire(num_tokens=250)
+    assert rl._token_tokens < 0
+
+
 @pytest.mark.asyncio
 async def test_concurrent_async_rate_limiting() -> None:
     """Multiple concurrent async_acquire calls must all complete."""
