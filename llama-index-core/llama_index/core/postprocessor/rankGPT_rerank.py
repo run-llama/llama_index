@@ -62,6 +62,9 @@ class RankGPTRerank(BaseNodePostprocessor):
         if query_bundle is None:
             raise ValueError("Query bundle must be provided.")
 
+        if not nodes:
+            return []
+
         items = {
             "query": query_bundle.query_str,
             "hits": [{"content": node.get_content()} for node in nodes],
@@ -78,6 +81,9 @@ class RankGPTRerank(BaseNodePostprocessor):
     ) -> List[NodeWithScore]:
         if query_bundle is None:
             raise ValueError("Query bundle must be provided.")
+
+        if not nodes:
+            return []
 
         items = {
             "query": query_bundle.query_str,
