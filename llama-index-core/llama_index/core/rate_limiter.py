@@ -150,7 +150,7 @@ class TokenBucketRateLimiter(BaseRateLimiter, BaseModel):
 
         Must be called while holding ``_lock`` and after ``_refill()``.
         """
-wait = 0.0
+        wait = 0.0
         if self.requests_per_minute is not None:
             # A bucket smaller than one request (rpm < 1) can never hold a
             # full request token, so only wait for a full bucket and let
