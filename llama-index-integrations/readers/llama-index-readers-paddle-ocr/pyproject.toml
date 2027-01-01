@@ -26,7 +26,7 @@ dev = [
 
 [project]
 name = "llama-index-readers-paddle-ocr"
-version = "0.4.0"
+version = "0.4.1"
 description = "llama-index readers paddle_ocr integration"
 authors = [{name = "Michael M L Ye", email = "1156961988@qq.com"}]
 requires-python = ">=3.11,<4.0"
@@ -40,7 +40,7 @@ keywords = [
 ]
 dependencies = [
     "paddleocr>=2.7.0",
-    "pdfplumber==0.11.7",
+    "pdfplumber>=0.11.9,<0.12",
     "PyMuPDF==1.26.4",
     "pillow>=13.0.0,<14",
     "paddlepaddle==3.2.0",

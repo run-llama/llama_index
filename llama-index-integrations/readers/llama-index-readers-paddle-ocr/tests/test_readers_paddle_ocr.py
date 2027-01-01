@@ -3,6 +3,8 @@ from unittest.mock import Mock, patch, ANY
 import io
 from pathlib import Path
 
+import fitz  # PyMuPDF
+
 from llama_index.readers.paddle_ocr import PDFPaddleOCRReader
 from llama_index.core.schema import Document
 from llama_index.core.readers.base import BaseReader
@@ -336,3 +338,24 @@ class TestPDFPaddleOcrReader(unittest.TestCase):
         assert len(result) == 1
         assert "Error occurred while reading PDF" in result[0].text
         assert result[0].metadata["error"] is True
+
+
+def test_extract_page_elements_reads_real_pdf(tmp_path):
+    """Test extract_page_elements with the real pdfplumber and PyMuPDF"""
+    pdf_path = tmp_path / "sample.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page()
+        # Write the lower line first, so the result has to be in page order
+        page.insert_text((72, 200), "Second line of text")
+        page.insert_text((72, 100), "First line of text")
+        doc.save(pdf_path)
+
+    # Skip __init__, which would download the OCR models
+    reader = PDFPaddleOCRReader.__new__(PDFPaddleOCRReader)
+    elements = reader.extract_page_elements(pdf_path, 0)
+
+    assert [element[:2] for element in elements] == [
+        ("text", "First line of text"),
+        ("text", "Second line of text"),
+    ]
+    assert elements[0][2] < elements[1][2]
