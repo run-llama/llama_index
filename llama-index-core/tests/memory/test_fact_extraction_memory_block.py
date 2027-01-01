@@ -57,6 +57,8 @@ def test_condense_prompt_requests_full_deduplicated_snapshot() -> None:
     [
         "<facts><fact>x</fact><fact>y</fact></facts>",
         "<fact>x</fact>\n<fact>y</fact>",
+        "<facts><fact>x</fact><fact>y</fact></facts>\nDone, 2 < 3.",
+        "<fact>x</fact><fact>y</fact>\n2<3",
     ],
 )
 def test_condense_branch_replaces_facts_wholesale(snapshot: str) -> None:
@@ -93,6 +95,8 @@ def test_condense_branch_replaces_facts_wholesale(snapshot: str) -> None:
         "<fact>x</fact><fa",
         "<fact>x</fact><fac",
         "<fact>x</fact><fact",
+        "<fact>x</fact>\n<fac\n",
+        "<fact>x</fact></fac",
         "<fact>x</fact><fact>y",
         "<facts><fact>x</fact><fact>y</facts>",
     ],
