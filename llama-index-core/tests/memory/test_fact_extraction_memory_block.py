@@ -1,5 +1,7 @@
 from typing import Any, List, Sequence
 
+import pytest
+
 from llama_index.core.async_utils import asyncio_run
 from llama_index.core.base.llms.types import ChatMessage, ChatResponse, MessageRole
 from llama_index.core.bridge.pydantic import Field
@@ -50,7 +52,16 @@ def test_condense_prompt_requests_full_deduplicated_snapshot() -> None:
     assert "If no new facts are present" not in rendered
 
 
-def test_condense_branch_replaces_facts_wholesale() -> None:
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        "<facts><fact>x</fact><fact>y</fact></facts>",
+        "<fact>x</fact>\n<fact>y</fact>",
+        "<facts><fact>x</fact><fact>y</fact></facts>\nDone, 2 < 3.",
+        "<fact>x</fact><fact>y</fact>\n2<3",
+    ],
+)
+def test_condense_branch_replaces_facts_wholesale(snapshot: str) -> None:
     """
     Plumbing-level contract the condense prompt is written to satisfy: once the
     fact list exceeds max_facts, the condensed response REPLACES the stored facts
@@ -62,7 +73,7 @@ def test_condense_branch_replaces_facts_wholesale() -> None:
     llm = _ScriptedLLM()
     llm.scripted_responses = [
         "<facts><fact>d</fact></facts>",  # extraction adds one new fact
-        "<facts><fact>x</fact><fact>y</fact></facts>",  # condensed snapshot
+        snapshot,
     ]
     block = FactExtractionMemoryBlock(llm=llm, facts=["a", "b", "c"], max_facts=3)
 
@@ -73,16 +84,33 @@ def test_condense_branch_replaces_facts_wholesale() -> None:
     assert block.facts == ["x", "y"]
 
 
-def test_condense_empty_response_preserves_existing_facts() -> None:
-    """An empty or unparsable condense response must not wipe the stored facts."""
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        "<facts></facts>",
+        "<facts><fact>x</fact><fact>y",
+        "<facts><fact>x</fact>",
+        "<fact>x</fact><",
+        "<fact>x</fact><f",
+        "<fact>x</fact><fa",
+        "<fact>x</fact><fac",
+        "<fact>x</fact><fact",
+        "<fact>x</fact>\n<fac\n",
+        "<fact>x</fact></fac",
+        "<fact>x</fact><fact>y",
+        "<facts><fact>x</fact><fact>y</facts>",
+    ],
+)
+def test_condense_incomplete_response_preserves_existing_facts(snapshot: str) -> None:
+    """An empty or truncated snapshot must not overwrite the pre-condense facts."""
     llm = _ScriptedLLM()
     llm.scripted_responses = [
         "<facts><fact>d</fact></facts>",  # extraction pushes list over max
-        "<facts></facts>",  # empty condense response
+        snapshot,
     ]
     block = FactExtractionMemoryBlock(llm=llm, facts=["a", "b", "c"], max_facts=3)
 
     asyncio_run(block._aput([ChatMessage(role=MessageRole.USER, content="hello")]))
 
-    # The empty condense output is ignored; the pre-condense facts are kept.
+    # Keep both the original facts and the newly extracted fact.
     assert block.facts == ["a", "b", "c", "d"]

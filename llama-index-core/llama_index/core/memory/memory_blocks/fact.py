@@ -157,12 +157,19 @@ class FactExtractionMemoryBlock(BaseMemoryBlock[str]):
                 max_facts=self.max_facts,
             )
             response = await self.llm.achat(messages=[*messages, *prompt_messages])
-            condensed_facts = self._parse_facts_xml(response.message.content or "")
+            snapshot = response.message.content or ""
+            # The complete-tag check misses a final tag fragment like "<fac".
+            # Only match prefixes of fact tags so trailing prose can contain "2 < 3".
+            if re.search(r"</?(?:f|fa|fac|fact|facts)?\s*\Z", snapshot):
+                return
 
-            # The condensed response replaces the fact list wholesale, so only
-            # apply it when it actually contains facts - otherwise an empty or
-            # unparsable response would silently wipe the stored facts.
-            if condensed_facts:
+            condensed_facts = self._parse_facts_xml(snapshot)
+
+            # Extraction can use complete facts from a truncated response. A
+            # replacement needs all fact pairs and any enclosing wrapper closed.
+            tags = re.findall(r"</?facts?>", snapshot)
+            pairs = ["<fact>", "</fact>"] * tags.count("<fact>")
+            if condensed_facts and tags in (pairs, ["<facts>", *pairs, "</facts>"]):
                 self.facts = condensed_facts
 
     def _parse_facts_xml(self, xml_text: str) -> List[str]:
