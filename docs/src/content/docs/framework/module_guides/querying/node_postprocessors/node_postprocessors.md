@@ -90,6 +90,32 @@ postprocessor.postprocess_nodes(nodes)
 
 A full notebook guide can be found [here](/python/examples/node_postprocessor/optimizerdemo)
 
+## TamisPostprocessor
+
+This postprocessor reduces token usage by keeping only the text the query needs, copied word for word. It reads the
+query together with all retrieved nodes and compresses them under one shared budget, with a local 149M-parameter
+encoder (no API key). It is maintained outside this repository, in the
+[`llama-index-postprocessor-tamis`](https://github.com/tamislabs/tamis/tree/main/integrations/llama-index-postprocessor-tamis)
+package.
+
+```bash
+pip install llama-index-postprocessor-tamis
+```
+
+```python
+from llama_index.postprocessor.tamis import TamisPostprocessor
+
+postprocessor = TamisPostprocessor(ratio=10)  # or target_tokens=800
+
+query_engine = index.as_query_engine(
+    similarity_top_k=10,
+    node_postprocessors=[postprocessor],
+)
+```
+
+Each node's text is replaced by what was kept from it (nodes with nothing kept are dropped);
+`node.metadata["tamis_spans"]` holds the kept character ranges of the original text.
+
 ## CohereRerank
 
 Uses the "Cohere ReRank" functionality to re-order nodes, and returns the top N nodes.
