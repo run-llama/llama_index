@@ -1,3 +1,4 @@
+import asyncio
 import json
 import pytest
 
@@ -251,6 +252,28 @@ async def test_get_keys(chat_store: SQLAlchemyChatStore):
     # Verify keys (note: other tests may add more keys)
     expected_keys = {"keys_user1", "keys_user2", "keys_user3"}
     assert expected_keys.issubset(set(keys))
+
+
+@pytest.mark.asyncio
+async def test_concurrent_add_message_does_not_lose_writes():
+    """Concurrent writes to the default in-memory store must all be persisted."""
+    chat_store = SQLAlchemyChatStore(table_name="chat")
+
+    # Initialize the store first so every concurrent write shares the same pool
+    await chat_store.get_keys()
+
+    await asyncio.gather(
+        *(
+            chat_store.add_message(
+                f"concurrent_user_{i}", ChatMessage(role="user", content=f"hi {i}")
+            )
+            for i in range(20)
+        )
+    )
+
+    keys = await chat_store.get_keys()
+    assert len(keys) == 20
+    assert set(keys) == {f"concurrent_user_{i}" for i in range(20)}
 
 
 @pytest.mark.asyncio
