@@ -92,6 +92,24 @@ def test_dashscope_chat(
     assert response.message.content == "hi, there!"
 
 
+@pytest.mark.parametrize("repetition_penalty", [None, 1.3])
+@patch("llama_index.llms.dashscope.base.call_with_messages")
+def test_dashscope_chat_sends_repetition_penalty(
+    mock_call_with_messages, repetition_penalty, dashscope_api_response, prompt
+):
+    mock_call_with_messages.return_value = dashscope_api_response
+    llm = DashScope(api_key="test", repetition_penalty=repetition_penalty)
+    assert llm.repetition_penalty == repetition_penalty
+
+    llm.chat(messages=[ChatMessage.from_str(prompt)])
+
+    parameters = mock_call_with_messages.call_args.kwargs["parameters"]
+    if repetition_penalty is None:
+        assert "repetition_penalty" not in parameters
+    else:
+        assert parameters["repetition_penalty"] == repetition_penalty
+
+
 @pytest.mark.asyncio
 @patch("llama_index.llms.dashscope.base.astream_call_with_messages")
 async def test_dashscope_astream_complete(

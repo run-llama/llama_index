@@ -1970,7 +1970,7 @@ wheels = [
 
 [[package]]
 name = "llama-index-llms-dashscope"
-version = "0.8.0"
+version = "0.8.1"
 source = { editable = "." }
 dependencies = [
     { name = "dashscope" },
