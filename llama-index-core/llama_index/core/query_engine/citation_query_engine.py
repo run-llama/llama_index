@@ -1,5 +1,7 @@
+import mimetypes
 from typing import Any, List, Optional, Sequence, Union
 
+import filetype
 from pydantic import AnyUrl
 
 from llama_index.core.base.base_query_engine import BaseQueryEngine
@@ -358,12 +360,30 @@ class CitationQueryEngine(BaseQueryEngine):
             return url
         return AnyUrl(str(url))
 
+    @staticmethod
+    def _audio_format_to_mimetype(audio_format: Optional[str]) -> Optional[str]:
+        if not audio_format:
+            return None
+        if "/" in audio_format:
+            return audio_format
+        ext = audio_format.lstrip(".").lower()
+        guessed = filetype.get_type(ext=ext)
+        if guessed is not None and guessed.mime:
+            return str(guessed.mime)
+        mime, _ = mimetypes.guess_type(f"file.{ext}")
+        return mime
+
     def _create_multimodal_citation_nodes(
         self, nodes: List[NodeWithScore]
     ) -> List[NodeWithScore]:
         """Split multimodal retrieved nodes into per-source citation nodes."""
         new_nodes: List[NodeWithScore] = []
         for node in nodes:
+            source_audio_mimetype = (
+                node.node.audio_resource.mimetype
+                if isinstance(node.node, Node) and node.node.audio_resource is not None
+                else None
+            )
             blocks = node.node.get_content_blocks(metadata_mode=self._metadata_mode)
             chat_msg = ChatMessage(blocks=blocks)
             split_msgs = chat_msg.split(
@@ -403,7 +423,10 @@ class CitationQueryEngine(BaseQueryEngine):
                             data=blk.audio if isinstance(blk.audio, bytes) else None,
                             url=self._coerce_url(blk.url),
                             path=blk.path,
-                            mimetype=blk.format,
+                            mimetype=(
+                                self._audio_format_to_mimetype(blk.format)
+                                or source_audio_mimetype
+                            ),
                         )
                     elif isinstance(blk, VideoBlock):
                         new_node.video_resource = MediaResource(
