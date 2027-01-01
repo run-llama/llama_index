@@ -25,6 +25,44 @@ mcp_tool_spec = McpToolSpec(client=mcp_client)
 tools = await mcp_tool_spec.to_tool_list_async()
 ```
 
+## Call selected tools over Streamable HTTP
+
+Use `allowed_tools` to select tools by name, then call them directly with
+`acall` to check the workflow before adding an agent. This example searches
+AI Science Tracker and passes the first matching ID to a second tool.
+Both tools return JSON in the first MCP text block.
+
+```python
+import json
+
+from llama_index.tools.mcp import BasicMCPClient, McpToolSpec
+
+
+async def read_claim(endpoint):
+    spec = McpToolSpec(
+        client=BasicMCPClient(endpoint),
+        allowed_tools=["search_ai_safety", "get_ai_safety_claim"],
+    )
+    selected = await spec.to_tool_list_async()
+    tools = {tool.metadata.name: tool for tool in selected}
+    search = await tools["search_ai_safety"].acall(topic="Education", limit=1)
+    page = json.loads(search.raw_output.content[0].text)
+    if not page["results"]:
+        return None
+    claim_id = page["results"][0]["claim_id"]
+    result = await tools["get_ai_safety_claim"].acall(claim_id=claim_id)
+    return json.loads(result.raw_output.content[0].text)
+
+
+claim = await read_claim("https://mcp.aisciencetracker.org/mcp")
+if claim:
+    print(claim["url"], claim["source_locator"], claim["limitation"])
+```
+
+The output identifies the original paper, where to find the evidence and a
+limitation of the finding. The returned record also includes the catalog
+entry in `citation_url` and the snapshot identifier in `snapshot_sha256`.
+
 ## Using with Agents
 
 Once you have a list of tools, you can plug this into any existing agent:
