@@ -183,7 +183,8 @@ async def test_streaming_agent_runs_tool_call_when_id_repeats_in_every_chunk() -
 
 @pytest.mark.asyncio
 async def test_parallel_tool_calls_with_repetition_shaped_ids_stay_distinct() -> None:
-    """Ids ``1`` and ``11`` are different calls even though ``11`` repeats ``1``.
+    """
+    Ids ``1`` and ``11`` are different calls even though ``11`` repeats ``1``.
 
     A repeated-unit comparison alone reduced both to ``1`` and merged two
     parallel tool calls; the id must be a whole repetition of the other to

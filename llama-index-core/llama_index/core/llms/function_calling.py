@@ -55,7 +55,8 @@ def _repeating_unit(value: str) -> str:
 
 
 def _same_repeating_growth(previous_id: str, current_id: str) -> bool:
-    """True when both ids are repetitions of one stable unit, of any length.
+    """
+    True when both ids are repetitions of one stable unit, of any length.
 
     ``call_1`` (1x), ``call_1call_1`` (2x) and ``call_1call_1call_1`` (3x) all
     repeat ``call_1``, so a stored grown id and the chunk's stable id still
