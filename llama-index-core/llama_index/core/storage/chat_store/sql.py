@@ -117,9 +117,19 @@ class SQLAlchemyChatStore(AsyncDBChatStore):
         if self._async_session_factory is not None and self._async_engine is not None:
             return self._async_engine, self._async_session_factory
         elif self.async_database_uri or self._async_engine:
-            self._async_engine = self._async_engine or create_async_engine(
-                self.async_database_uri
-            )
+            if self._async_engine is None:
+                # In-memory SQLite keeps a single shared connection (StaticPool), so
+                # rolling that connection back when a session returns it discards the
+                # uncommitted writes of other sessions using the same connection.
+                pool_reset_on_return: Optional[str] = (
+                    None
+                    if self._is_in_memory_uri(self.async_database_uri)
+                    else "rollback"
+                )
+                self._async_engine = create_async_engine(
+                    self.async_database_uri,
+                    pool_reset_on_return=pool_reset_on_return,
+                )
             if self.async_database_uri is None:
                 self.async_database_uri = self._async_engine.url
 
