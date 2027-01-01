@@ -756,10 +756,10 @@ neo4j_vector = Neo4jVectorStore(
 
 ```python
 from llama_index.core import StorageContext, VectorStoreIndex
-from llama_index_originchaindb import OriginChainDBVectorStore
+from llama_index_originchaindb import OriginChainDBClient, OriginChainDBVectorStore
 
 # pip install llama-index-originchaindb
-# Uses OC_URL and OC_TOKEN from environment when omitted
+client = OriginChainDBClient.from_env()  # Reads OC_URL and OC_TOKEN
 vector_store = OriginChainDBVectorStore(
     client=client,
     collection_name="engineering_manuals",
