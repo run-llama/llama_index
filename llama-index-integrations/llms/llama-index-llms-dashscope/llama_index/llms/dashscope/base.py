@@ -247,6 +247,7 @@ class DashScope(FunctionCallingLLM):
         top_k: Optional[int] = None,
         top_p: Optional[float] = None,
         seed: Optional[int] = 1234,
+        repetition_penalty: Optional[float] = None,
         api_key: Optional[str] = None,
         callback_manager: Optional[CallbackManager] = None,
         is_function_calling_model: Optional[bool] = True,
@@ -263,6 +264,7 @@ class DashScope(FunctionCallingLLM):
             top_k=top_k,
             top_p=top_p,
             seed=seed,
+            repetition_penalty=repetition_penalty,
             api_key=api_key,
             callback_manager=callback_manager,
             is_function_calling_model=is_function_calling_model,
@@ -388,6 +390,8 @@ class DashScope(FunctionCallingLLM):
             params["top_p"] = self.top_p
         if self.seed is not None:
             params["seed"] = self.seed
+        if self.repetition_penalty is not None:
+            params["repetition_penalty"] = self.repetition_penalty
 
         return params
 
