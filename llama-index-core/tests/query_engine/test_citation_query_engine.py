@@ -1,8 +1,13 @@
 import base64
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 
-
-from llama_index.core.base.llms.types import TextBlock, ChatMessage, ImageBlock
+from llama_index.core.base.llms.types import (
+    AudioBlock,
+    ChatMessage,
+    ImageBlock,
+    TextBlock,
+)
 from llama_index.core.llms.mock import MockLLM
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.query_engine.citation_query_engine import (
@@ -244,3 +249,85 @@ def test_query__synthesizer_called_multimodal_citation_nodes():
         ChatMessage(blocks=[TextBlock(text="Source 1:\n" + "abc " * 50 + "\n")]),
         ChatMessage(blocks=[TextBlock(text="Source 2:\n"), ImageBlock(image=_PNG_1x1)]),
     ]
+
+
+def test_create_multimodal_citation_nodes__preserves_audio_mimetype():
+    query_engine = CitationQueryEngine(
+        retriever=MagicMock(),
+        llm=MockLLM(is_chat_model=True),
+        multimodal=True,
+        citation_chunk_size=64,
+        citation_chunk_overlap=0,
+        text_splitter=SentenceSplitter(chunk_size=64, chunk_overlap=0),
+    )
+    src = NodeWithScore(
+        node=Node(
+            text_resource=MediaResource(text="Audio transcript."),
+            audio_resource=MediaResource(
+                data=b"audio-payload",
+                mimetype="audio/mpeg",
+            ),
+        ),
+        score=0.9,
+    )
+
+    nodes = query_engine._create_multimodal_citation_nodes([src])
+
+    assert len(nodes) == 2
+    audio_node = nodes[-1].node
+    assert isinstance(audio_node, Node)
+    assert audio_node.audio_resource is not None
+    assert audio_node.audio_resource.mimetype == "audio/mpeg"
+
+    blocks = audio_node.get_content_blocks(metadata_mode=MetadataMode.LLM)
+    assert isinstance(blocks[1], AudioBlock)
+    assert blocks[1].format == "mp3"
+    messages = CITATION_CHAT_CONTENT_QA_TEMPLATE.format_messages(
+        context_messages=[ChatMessage(blocks=blocks)],
+        query_str="What is in the audio?",
+    )
+    assert len(messages) == 1
+
+
+def test_create_multimodal_citation_nodes__preserves_audio_url_mimetype():
+    query_engine = CitationQueryEngine(
+        retriever=MagicMock(),
+        llm=MockLLM(is_chat_model=True),
+        multimodal=True,
+        citation_chunk_size=64,
+        citation_chunk_overlap=0,
+        text_splitter=SentenceSplitter(chunk_size=64, chunk_overlap=0),
+    )
+    inferred_src = NodeWithScore(
+        node=Node(
+            text_resource=MediaResource(text="MP3 clip."),
+            audio_resource=MediaResource(url="https://example.com/media/clip.mp3"),
+        ),
+        score=0.9,
+    )
+    explicit_src = NodeWithScore(
+        node=Node(
+            text_resource=MediaResource(text="WAV clip."),
+            audio_resource=MediaResource(
+                url="https://example.com/media/12345",
+                mimetype="audio/wav",
+            ),
+        ),
+        score=0.9,
+    )
+
+    with patch(
+        "llama_index.core.base.llms.types.resolve_binary",
+        return_value=BytesIO(b"audio-payload"),
+    ):
+        inferred_nodes = query_engine._create_multimodal_citation_nodes([inferred_src])
+        explicit_nodes = query_engine._create_multimodal_citation_nodes([explicit_src])
+
+    inferred_audio = inferred_nodes[-1].node
+    explicit_audio = explicit_nodes[-1].node
+    assert isinstance(inferred_audio, Node)
+    assert inferred_audio.audio_resource is not None
+    assert inferred_audio.audio_resource.mimetype == "audio/mpeg"
+    assert isinstance(explicit_audio, Node)
+    assert explicit_audio.audio_resource is not None
+    assert explicit_audio.audio_resource.mimetype == "audio/wav"
