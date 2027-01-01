@@ -210,7 +210,9 @@ class AzureAICompletionsModel(FunctionCallingLLM):
         description="The maximum number of tokens to generate.",
         gt=0,
     )
-    seed: str = Field(default=None, description="The random seed to use for sampling.")
+    seed: Optional[int] = Field(
+        default=None, description="The random seed to use for sampling."
+    )
     model_kwargs: Dict[str, Any] = Field(
         default_factory=dict,
         description="Additional kwargs model parameters.",
@@ -353,6 +355,8 @@ class AzureAICompletionsModel(FunctionCallingLLM):
         }
         if self.model_name:
             base_kwargs["model"] = self.model_name
+        if self.seed is not None:
+            base_kwargs["seed"] = self.seed
 
         return {
             **base_kwargs,

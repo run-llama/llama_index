@@ -458,3 +458,33 @@ def test_prepare_chat_with_tools_tool_not_required():
     assert result["tool_choice"] == ChatCompletionsToolChoicePreset.AUTO
     assert len(result["tools"]) == 1
     assert result["tools"][0]["function"]["name"] == "search_tool"
+
+
+@pytest.mark.parametrize("seed", [None, 42])
+def test_chat_completion_sends_seed(seed):
+    with mock.patch(
+        "llama_index.llms.azure_inference.base.ChatCompletionsClient", autospec=True
+    ):
+        llm = AzureAICompletionsModel(
+            endpoint="https://my-endpoint.inference.ai.azure.com",
+            credential="my-api-key",
+            seed=seed,
+        )
+    llm._client.complete.return_value = ChatCompletions(
+        choices=[
+            ChatChoice(message=ChatResponseMessage(content="Hi", role="assistant"))
+        ]
+    )
+    llm._client.get_model_info.return_value = ModelInfo(
+        model_name="my_model_name",
+        model_provider_name="my_provider_name",
+        model_type="chat-completions",
+    )
+
+    llm.chat([ChatMessage(role=MessageRole.USER, content="Hello")])
+
+    kwargs = llm._client.complete.call_args.kwargs
+    if seed is None:
+        assert "seed" not in kwargs
+    else:
+        assert kwargs["seed"] == seed
