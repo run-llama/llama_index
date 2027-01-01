@@ -44,3 +44,13 @@ We support a `TiDBGraphStore` integration, for persisting graphs directly in [Ti
 See the associated guides below:
 
 - [TiDB Graph Store](/python/examples/index_structs/knowledge_graph/tidbkgindexdemo)
+
+## `OriginChainDBPropertyGraphStore`
+
+We support an `OriginChainDBPropertyGraphStore` integration (`pip install llama-index-originchaindb`) for persisting and querying labeled property graphs over OpenCypher in [OriginChainDB](https://originchaindb.com/integrations/llamaindex) alongside HNSW vectors and BM25 hybrid search.
+
+See the associated guides below:
+
+- [OriginChainDB LlamaIndex Integration Guide](https://originchaindb.com/integrations/llamaindex)
+- [OriginChainDB GraphRAG Documentation](https://originchaindb.com/docs/rag/graphrag/)
+- [Source Repository (`originchaindb/llama-index-originchaindb`)](https://github.com/originchaindb/llama-index-originchaindb)

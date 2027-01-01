@@ -42,6 +42,7 @@ as the storage backend for `VectorStoreIndex`.
 - Neo4j (`Neo4jVectorIndex`). [Installation](https://neo4j.com/docs/operations-manual/current/installation/).
 - OceanBase (`OceanBaseVectorStore`). [OceanBase Overview](https://github.com/oceanbase/oceanbase). [Quickstart](/python/examples/vector_stores/oceanbasevectorstore). [Python Client](https://github.com/oceanbase/pyobvector)
 - Opensearch (`OpensearchVectorStore`) [Opensearch as vector database](https://opensearch.org/platform/search/vector-database.html). [QuickStart](https://opensearch.org/docs/latest/search-plugins/knn/index/)
+- OriginChainDB (`OriginChainDBVectorStore`). [Installation/Quickstart](https://originchaindb.com/integrations/llamaindex) · [PyPI](https://pypi.org/project/llama-index-originchaindb/) · [GitHub](https://github.com/originchaindb/llama-index-originchaindb).
 - Pinecone (`PineconeVectorStore`). [Installation/Quickstart](https://docs.pinecone.io/docs/quickstart).
 - Qdrant (`QdrantVectorStore`) [Installation](https://qdrant.tech/documentation/install/) [Python Client](https://qdrant.tech/documentation/install/#python-client)
 - LanceDB (`LanceDBVectorStore`) [Installation/Quickstart](https://lancedb.github.io/lancedb/basic/)
@@ -749,6 +750,22 @@ neo4j_vector = Neo4jVectorStore(
     url="bolt://localhost:7687",
     embed_dim=1536,
 )
+```
+
+**OriginChainDB**
+
+```python
+from llama_index.core import StorageContext, VectorStoreIndex
+from llama_index_originchaindb import OriginChainDBClient, OriginChainDBVectorStore
+
+# pip install llama-index-originchaindb
+client = OriginChainDBClient.from_env()  # Reads OC_URL and OC_TOKEN
+vector_store = OriginChainDBVectorStore(
+    client=client,
+    collection_name="engineering_manuals",
+)
+storage_context = StorageContext.from_defaults(vector_store=vector_store)
+index = VectorStoreIndex.from_documents(documents, storage_context=storage_context)
 ```
 
 **Pinecone**
