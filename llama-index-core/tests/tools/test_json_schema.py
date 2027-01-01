@@ -2,7 +2,8 @@
 
 from typing import Dict, Any, Literal, get_args
 
-from llama_index.core.bridge.pydantic import BaseModel
+import pytest
+from llama_index.core.bridge.pydantic import BaseModel, ValidationError
 from llama_index.core.tools import JsonSchemaToPydantic
 
 # Shaped like a real tool inputSchema: a $ref to a nested model, an array,
@@ -138,11 +139,110 @@ def test_remove_model_fields_preserves_descriptions() -> None:
 def test_defs_name_collision_across_calls() -> None:
     """Two schemas that reuse a $defs name with different shapes must not collide."""
     conv = JsonSchemaToPydantic()
-    a = {"type": "object", "properties": {"item": {"$ref": "#/$defs/Item"}}, "required": ["item"],
-         "$defs": {"Item": {"type": "object", "properties": {"weight_kg": {"type": "number"}}, "required": ["weight_kg"]}}}
-    b = {"type": "object", "properties": {"item": {"$ref": "#/$defs/Item"}}, "required": ["item"],
-         "$defs": {"Item": {"type": "object", "properties": {"color": {"type": "string"}}, "required": ["color"]}}}
+    a = {
+        "type": "object",
+        "properties": {"item": {"$ref": "#/$defs/Item"}},
+        "required": ["item"],
+        "$defs": {
+            "Item": {
+                "type": "object",
+                "properties": {"weight_kg": {"type": "number"}},
+                "required": ["weight_kg"],
+            }
+        },
+    }
+    b = {
+        "type": "object",
+        "properties": {"item": {"$ref": "#/$defs/Item"}},
+        "required": ["item"],
+        "$defs": {
+            "Item": {
+                "type": "object",
+                "properties": {"color": {"type": "string"}},
+                "required": ["color"],
+            }
+        },
+    }
     ma = conv.create_model_from_json_schema(a, "toolA_Schema")
     mb = conv.create_model_from_json_schema(b, "toolB_Schema")
     assert set(ma.model_fields["item"].annotation.model_fields) == {"weight_kg"}
     assert set(mb.model_fields["item"].annotation.model_fields) == {"color"}
+
+
+def test_recursive_model_definition() -> None:
+    """A $defs model that refers to itself must build and validate at every level."""
+    schema = {
+        "type": "object",
+        "properties": {"root": {"$ref": "#/$defs/Tree[str]"}},
+        "required": ["root"],
+        "$defs": {
+            "Tree[str]": {
+                "type": "object",
+                "properties": {
+                    "value": {"type": "string"},
+                    "parent": {"$ref": "#/$defs/Tree[str]"},
+                    "children": {
+                        "type": "array",
+                        "items": {"$ref": "#/$defs/Tree[str]"},
+                    },
+                },
+                "required": ["value"],
+            }
+        },
+    }
+    converter = JsonSchemaToPydantic()
+    model = converter.create_model_from_json_schema(schema, "Tool_Schema")
+    trimmed = converter.remove_model_fields(model, set(), "Tool_Schema")
+
+    for m in (model, trimmed):
+        root = m(root={"value": "a", "children": [{"value": "b"}]}).root
+        assert type(root.children[0]) is type(root)
+        with pytest.raises(ValidationError):
+            m(root={"value": "a", "children": [{"no_value": 1}]})
+        assert m.model_json_schema()["$defs"]
+
+
+def test_mutually_recursive_definitions() -> None:
+    schema = {
+        "type": "object",
+        "properties": {"a": {"$ref": "#/$defs/A"}},
+        "required": ["a"],
+        "$defs": {
+            "A": {"type": "object", "properties": {"b": {"$ref": "#/$defs/B"}}},
+            "B": {"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}},
+        },
+    }
+    model = JsonSchemaToPydantic().create_model_from_json_schema(schema, "M")
+    parsed = model(a={"b": {"a": {"b": None}}})
+    assert type(parsed.a.b.a) is type(parsed.a)
+
+
+def test_recursive_alias_definition() -> None:
+    """A recursive alias, such as a JSON value, falls back to Any where it recurses."""
+    schema = {
+        "type": "object",
+        "properties": {"data": {"$ref": "#/$defs/JsonValue"}},
+        "required": ["data"],
+        "$defs": {
+            "JsonValue": {
+                "anyOf": [
+                    {"type": "string"},
+                    {"type": "array", "items": {"$ref": "#/$defs/JsonValue"}},
+                ]
+            }
+        },
+    }
+    model = JsonSchemaToPydantic().create_model_from_json_schema(schema, "M")
+    assert model(data=["a", ["b"]]).data == ["a", ["b"]]
+
+
+def test_ref_to_alias_definition() -> None:
+    """A $ref to a list, dict or union in $defs resolves to that type, not a model."""
+    schema = {
+        "type": "object",
+        "properties": {"ids": {"$ref": "#/$defs/Ids"}},
+        "required": ["ids"],
+        "$defs": {"Ids": {"type": "array", "items": {"type": "integer"}}},
+    }
+    model = JsonSchemaToPydantic().create_model_from_json_schema(schema, "M")
+    assert model(ids=[1, 2]).ids == [1, 2]

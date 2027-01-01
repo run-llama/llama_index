@@ -7,7 +7,18 @@ Schema dictionary — such as the ``inputSchema`` of an MCP tool definition or a
 other tool-calling schema obtained without a Python callable.
 """
 
-from typing import Any, Dict, List, Literal, Set, Type, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    ForwardRef,
+    List,
+    Literal,
+    Optional,
+    Set,
+    Type,
+    Union,
+)
 
 from llama_index.core.bridge.pydantic import BaseModel, Field, create_model
 
@@ -45,6 +56,10 @@ class JsonSchemaToPydantic:
 
     def __init__(self) -> None:
         self.properties_cache: Dict[str, Type[BaseModel]] = {}
+        # $defs being resolved right now; meeting one again means it is recursive.
+        self._in_progress: Set[str] = set()
+        # Recursive $defs name -> placeholder name used in its forward references.
+        self._forward_refs: Dict[str, str] = {}
 
     # ---- public API ----
 
@@ -67,6 +82,8 @@ class JsonSchemaToPydantic:
         # Each call converts a self-contained schema; start from an empty cache so
         # a $defs type from one schema cannot leak into a later one of the same name.
         self.properties_cache = {}
+        self._in_progress = set()
+        self._forward_refs = {}
         defs = schema.get("$defs", {})
 
         # Process all type definitions
@@ -77,7 +94,15 @@ class JsonSchemaToPydantic:
                 defs,
             )
 
-        return self._create_model(schema, model_name)
+        model = self._create_model(schema, model_name, defs)
+        if self._forward_refs:
+            namespace = {
+                placeholder: self.properties_cache[name]
+                for name, placeholder in self._forward_refs.items()
+            }
+            for cached_model in self.properties_cache.values():
+                cached_model.model_rebuild(_types_namespace=namespace)
+        return model
 
     def remove_model_fields(
         self,
@@ -110,7 +135,9 @@ class JsonSchemaToPydantic:
         if model_name in self.properties_cache:
             return self.properties_cache[model_name]
 
+        self._in_progress.add(model_name)
         fields = self._extract_fields(schema, defs)
+        self._in_progress.discard(model_name)
         model = create_model(model_name, **fields)
         self.properties_cache[model_name] = model
         return model
@@ -184,18 +211,38 @@ class JsonSchemaToPydantic:
             return self.properties_cache.get(ref_name)
 
         ref_schema = defs[ref_name]
+        resolve_alias = self._get_alias_resolver(ref_schema)
 
-        if "anyOf" in ref_schema:
-            return self._resolve_union_type(ref_schema, defs)
-        if self._is_simple_array(ref_schema):
-            return self._create_list_type(ref_schema, defs)
-        if self._is_simple_object(ref_schema):
-            return self._create_dict_type(ref_schema, defs)
+        if ref_name in self._in_progress:
+            if resolve_alias:
+                # A recursive alias has no model to point a forward reference at.
+                return Any
+            # $defs names may not be valid identifiers, so use a placeholder.
+            placeholder = self._forward_refs.setdefault(
+                ref_name, f"RecursiveRef{len(self._forward_refs)}"
+            )
+            return ForwardRef(placeholder)
+
+        if resolve_alias:
+            self._in_progress.add(ref_name)
+            alias_type = resolve_alias(ref_schema, defs)
+            self._in_progress.discard(ref_name)
+            return alias_type
         return self.properties_cache.get(ref_name) or self._create_model(
             ref_schema,
             ref_name,
             defs,
         )
+
+    def _get_alias_resolver(self, schema: dict) -> Optional[Callable[..., Any]]:
+        """Return the resolver for a $defs entry that is a type alias, not a model."""
+        if "anyOf" in schema:
+            return self._resolve_union_type
+        if self._is_simple_array(schema):
+            return self._create_list_type
+        if self._is_simple_object(schema):
+            return self._create_dict_type
+        return None
 
     def _resolve_union_type(self, schema: dict, defs: dict) -> Any:
         """Resolve a Union type (anyOf)."""
