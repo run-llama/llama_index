@@ -158,6 +158,11 @@ class FactExtractionMemoryBlock(BaseMemoryBlock[str]):
             )
             response = await self.llm.achat(messages=[*messages, *prompt_messages])
             snapshot = response.message.content or ""
+            # A partial tag at the end (e.g. "<fac") is invisible to the
+            # complete-tag check below. Keep the facts we already have.
+            if snapshot.rfind("<") > snapshot.rfind(">"):
+                return
+
             condensed_facts = self._parse_facts_xml(snapshot)
 
             # Extraction can use complete facts from a truncated response. A
