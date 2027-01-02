@@ -201,3 +201,101 @@ def test_schema_prefix_case_insensitive(sql_database: SQLDatabase) -> None:
     result = sql_database._add_schema_prefix("select * from users join orders on 1=1")
     assert "from myschema.users" in result
     assert "join myschema.orders" in result
+
+
+# --- Tests for get_single_table_info with table comments ---
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        '{"owner": "billing", "pii": true}',
+        "Tracks {active orders",
+        "Trailing brace}",
+        "See {table_name}, {columns}, {foreign_keys}, and {table_name.__class__}",
+        "Template {{tenant_id}}",
+        "Plain user table comment",
+    ],
+)
+def test_get_single_table_info_preserves_table_comment_literally(
+    sql_database: SQLDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    comment: str,
+) -> None:
+    monkeypatch.setattr(
+        sql_database._inspector,
+        "get_table_comment",
+        lambda table_name, schema=None: {"text": comment},
+    )
+
+    info = sql_database.get_single_table_info("test_table")
+    assert info == (
+        "Table 'test_table' has columns: id (INTEGER), name (VARCHAR), "
+        f"with comment: ({comment}) ."
+    )
+
+
+@pytest.mark.parametrize("comment_payload", [{}, {"text": None}, {"text": ""}])
+def test_get_single_table_info_empty_or_missing_comment(
+    sql_database: SQLDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    comment_payload: dict,
+) -> None:
+    monkeypatch.setattr(
+        sql_database._inspector,
+        "get_table_comment",
+        lambda table_name, schema=None: comment_payload,
+    )
+
+    assert sql_database.get_single_table_info("test_table") == (
+        "Table 'test_table' has columns: id (INTEGER), name (VARCHAR), ."
+    )
+
+
+def test_sql_table_node_mapping_with_json_table_comment(
+    sql_database: SQLDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from llama_index.core.objects.table_node_mapping import (
+        SQLTableNodeMapping,
+        SQLTableSchema,
+    )
+
+    comment = '{"owner": "analytics", "retention_days": 30}'
+    monkeypatch.setattr(
+        sql_database._inspector,
+        "get_table_comment",
+        lambda table_name, schema=None: {"text": comment},
+    )
+
+    mapping = SQLTableNodeMapping(sql_database)
+    node = mapping.to_node(SQLTableSchema(table_name="test_table"))
+    assert f"with comment: ({comment})" in node.text
+
+
+def test_get_single_table_info_comment_with_foreign_keys(
+    sql_database: SQLDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    comment = "Metadata: {foreign_keys} and {table_name}"
+    monkeypatch.setattr(
+        sql_database._inspector,
+        "get_table_comment",
+        lambda table_name, schema=None: {"text": comment},
+    )
+    monkeypatch.setattr(
+        sql_database._inspector,
+        "get_foreign_keys",
+        lambda table_name, schema=None: [
+            {
+                "constrained_columns": ["id"],
+                "referred_table": "parent_table",
+                "referred_columns": ["id"],
+            }
+        ],
+    )
+
+    assert sql_database.get_single_table_info("test_table") == (
+        "Table 'test_table' has columns: id (INTEGER), name (VARCHAR), "
+        f"with comment: ({comment})  and foreign keys: ['id'] -> parent_table.['id']."
+    )
