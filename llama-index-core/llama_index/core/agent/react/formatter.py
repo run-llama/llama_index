@@ -74,9 +74,8 @@ class ReActChatFormatter(BaseAgentChatFormatter):
         format_args = {
             "tool_desc": "\n".join(get_react_tool_descriptions(tools)),
             "tool_names": ", ".join([tool.metadata.get_name() for tool in tools]),
+            "context": self.context,
         }
-        if self.context:
-            format_args["context"] = self.context
 
         fmt_sys_header = self.system_header.format(**format_args)
 
