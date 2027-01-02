@@ -475,6 +475,36 @@ class SimpleVectorStoreTest(unittest.TestCase):
         self.assertEqual(result.ids, [_NODE_ID_WEIGHT_3_RANK_C])
 
 
+@pytest.mark.parametrize(
+    "operator", [FilterOperator.CONTAINS, FilterOperator.ANY, FilterOperator.ALL]
+)
+@pytest.mark.parametrize("other_tags", ["nonrefundable", 101, {"refundable": False}])
+def test_array_filters_skip_non_array_metadata(
+    operator: FilterOperator, other_tags: object
+) -> None:
+    store = SimpleVectorStore()
+    store.add(
+        [
+            TextNode(id_="other", embedding=[1.0, 0.0], metadata={"tags": other_tags}),
+            TextNode(
+                id_="match", embedding=[0.9, 0.1], metadata={"tags": ["refundable"]}
+            ),
+        ]
+    )
+    tag_filter = MetadataFilter(
+        key="tags",
+        operator=operator,
+        value="refundable" if operator == FilterOperator.CONTAINS else ["refundable"],
+    )
+    query = VectorStoreQuery(
+        query_embedding=[1.0, 0.0],
+        filters=MetadataFilters(filters=[tag_filter]),
+        similarity_top_k=1,
+    )
+
+    assert store.query(query).ids == ["match"]
+
+
 def test_from_persist_dir(persist_dir: str) -> None:
     vector_store = SimpleVectorStore.from_persist_dir(persist_dir=persist_dir)
     assert vector_store is not None
