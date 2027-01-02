@@ -159,6 +159,8 @@ class AutoMergingRetriever(BaseRetriever):
                 continue
             if next_node_info.node_id != prev_node_info.node_id:
                 continue
+            if next_node_info.node_id in existing_node_ids:
+                continue
 
             next_node = self._storage_context.docstore.get_document(
                 next_node_info.node_id

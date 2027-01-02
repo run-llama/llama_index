@@ -1,4 +1,5 @@
 from typing import List
+from unittest.mock import patch
 
 from llama_index.core.base.base_retriever import BaseRetriever
 from llama_index.core.node_parser import SentenceSplitter
@@ -70,6 +71,7 @@ def test_fills_missing_neighbour_when_document_has_metadata() -> None:
     results = _retriever(nodes, [a, c]).retrieve("query")
 
     assert [node.node.node_id for node in results] == [a.node_id, b.node_id, c.node_id]
+    assert results[1].score == (0.9 + 0.8) / 2
 
 
 def test_still_fills_missing_neighbour_without_metadata() -> None:
@@ -117,26 +119,31 @@ def test_uses_node_id_when_related_snapshots_disagree_in_metadata() -> None:
 
 def test_fill_in_does_not_reinsert_an_already_present_neighbour() -> None:
     # When the missing neighbour is itself a retrieved hit (retrieval order is by
-    # similarity, not by position), _fill_in_nodes must not append it a second time.
-    nodes = _flat_nodes({})
+    # similarity, not by position), it need not be fetched from the docstore.
+    nodes = _flat_nodes({"file_name": "report.pdf"})
     a, b, c = nodes[3], nodes[4], nodes[5]
-    context = _build_context(nodes)
-    stored = [context.docstore.get_document(n.node_id) for n in (a, c, b)]
+    assert a.next_node is not None and c.prev_node is not None
+    assert a.next_node.node_id == c.prev_node.node_id == b.node_id
+    assert a.next_node != c.prev_node
+    context = _build_context([a, c])
     input_nodes = [
-        NodeWithScore(node=stored[0], score=0.9),
-        NodeWithScore(node=stored[1], score=0.8),
-        NodeWithScore(node=stored[2], score=0.7),
+        NodeWithScore(node=a, score=0.9),
+        NodeWithScore(node=c, score=0.8),
+        NodeWithScore(node=b, score=0.7),
     ]
     retriever = AutoMergingRetriever(
         vector_retriever=StubRetriever(input_nodes), storage_context=context
     )
 
-    filled, changed = retriever._fill_in_nodes(input_nodes)
+    with patch.object(
+        context.docstore, "get_document", wraps=context.docstore.get_document
+    ) as get_document:
+        filled, changed = retriever._fill_in_nodes(input_nodes)
 
-    ids = [node.node.node_id for node in filled]
+    get_document.assert_not_called()
     assert changed is False
-    assert len(ids) == len(set(ids))
-    assert sorted(ids) == sorted([a.node_id, b.node_id, c.node_id])
+    assert [node.node.node_id for node in filled] == [a.node_id, c.node_id, b.node_id]
+    assert [node.score for node in filled] == [0.9, 0.8, 0.7]
 
 
 def test_leaves_non_adjacent_retrieved_nodes_unchanged() -> None:
