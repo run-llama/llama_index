@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Any, List, Optional, Sequence, Union
 
 from pydantic import AnyUrl
@@ -376,14 +377,14 @@ class CitationQueryEngine(BaseQueryEngine):
                 new_node = Node.model_validate(
                     {
                         "embedding": node.node.embedding,
-                        "metadata": dict(node.node.metadata),
+                        "metadata": deepcopy(node.node.metadata),
                         "excluded_embed_metadata_keys": list(
                             node.node.excluded_embed_metadata_keys
                         ),
                         "excluded_llm_metadata_keys": list(
                             node.node.excluded_llm_metadata_keys
                         ),
-                        "relationships": dict(node.node.relationships),
+                        "relationships": deepcopy(node.node.relationships),
                     }
                 )
 
