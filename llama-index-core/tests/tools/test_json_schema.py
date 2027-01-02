@@ -246,3 +246,34 @@ def test_ref_to_alias_definition() -> None:
     }
     model = JsonSchemaToPydantic().create_model_from_json_schema(schema, "M")
     assert model(ids=[1, 2]).ids == [1, 2]
+
+
+def test_ref_to_enum_definition() -> None:
+    """Pydantic puts a shared Enum in $defs; fields must still accept its plain values."""
+    schema = {
+        "type": "object",
+        "properties": {
+            "color": {"$ref": "#/$defs/Color"},
+            "fallback": {"anyOf": [{"$ref": "#/$defs/Color"}, {"type": "null"}]},
+        },
+        "required": ["color"],
+        "$defs": {"Color": {"enum": ["red", "blue"], "type": "string"}},
+    }
+    model = JsonSchemaToPydantic().create_model_from_json_schema(schema, "M")
+    assert model(color="red", fallback="blue").color == "red"
+    with pytest.raises(ValidationError):
+        model(color="green")
+
+
+def test_model_name_matching_a_definition() -> None:
+    """The requested model must not be confused with a $defs entry of the same name."""
+    schema = {
+        "type": "object",
+        "properties": {"start": {"$ref": "#/$defs/Point"}},
+        "required": ["start"],
+        "$defs": {
+            "Point": {"type": "object", "properties": {"x": {"type": "integer"}}}
+        },
+    }
+    model = JsonSchemaToPydantic().create_model_from_json_schema(schema, "Point")
+    assert model(start={"x": 1}).start.x == 1

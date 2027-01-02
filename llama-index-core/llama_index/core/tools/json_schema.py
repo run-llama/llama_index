@@ -37,7 +37,7 @@ class JsonSchemaToPydantic:
     """
     Convert JSON Schemas into Pydantic models.
 
-    Handles ``$defs``/``$ref`` references (cached per instance in
+    Handles ``$defs``/``$ref`` references (cached in
     ``properties_cache``), ``anyOf`` unions, ``enum`` -> ``Literal``,
     typed arrays and dict-like objects, and required/optional fields
     with defaults::
@@ -49,9 +49,8 @@ class JsonSchemaToPydantic:
             tool.inputSchema, model_name=f"{tool.name}_Schema"
         )
 
-    Instances cache the models they build by name, so schemas sharing
-    ``$defs`` resolve to the same nested model classes. Use one instance
-    per family of related schemas (e.g. per tool spec).
+    The cache is reset on every conversion, so one instance can convert
+    unrelated schemas that reuse the same ``$defs`` names.
     """
 
     def __init__(self) -> None:
@@ -88,13 +87,16 @@ class JsonSchemaToPydantic:
 
         # Process all type definitions
         for cls_name, cls_schema in defs.items():
+            if self._get_alias_resolver(cls_schema):
+                continue
             self.properties_cache[cls_name] = self._create_model(
                 cls_schema,
                 cls_name,
                 defs,
             )
 
-        model = self._create_model(schema, model_name, defs)
+        # Built outside the cache: model_name may also be the name of a $defs entry.
+        model = create_model(model_name, **self._extract_fields(schema, defs))
         if self._forward_refs:
             namespace = {
                 placeholder: self.properties_cache[name]
@@ -116,7 +118,7 @@ class JsonSchemaToPydantic:
         Surviving fields keep their full ``FieldInfo`` — rebuilding from only
         (annotation, default) would erase descriptions and other metadata.
         """
-        fields = {
+        fields: Dict[str, Any] = {
             name: (field.annotation, field)
             for name, field in model.model_fields.items()
             if name not in fields_to_remove
@@ -144,12 +146,8 @@ class JsonSchemaToPydantic:
 
     def _extract_fields(self, schema: dict, defs: dict) -> dict:
         """Extract Pydantic fields from schema."""
-        properties = self._get_properties(schema)
+        properties = schema.get("properties", {})
         required_fields = set(schema.get("required", []))
-
-        # For enum schemas, treat them as required by default
-        if "enum" in schema:
-            required_fields = {schema.get("title", "enum_field")}
 
         fields = {}
         for field_name, field_schema in properties.items():
@@ -168,21 +166,13 @@ class JsonSchemaToPydantic:
 
         return fields
 
-    def _get_properties(self, schema: dict) -> dict:
-        """Get properties from schema, handling enum types."""
-        if "enum" in schema:
-            # For enum types, create a property with the schema name as the key
-            # This ensures the enum is treated as a required field
-            return {schema.get("title", "enum_field"): schema}
-        return schema.get("properties", {})
-
     @staticmethod
     def _set_field_default(
         field: str,
         required_fields: set[str],
         ftype: Any,
         field_schema: dict,
-    ) -> tuple[type(Ellipsis) | None, Any]:
+    ) -> tuple[Any, Any]:
         """Set default value and make type optional if needed."""
         if field in required_fields:
             return ..., ftype
@@ -198,7 +188,7 @@ class JsonSchemaToPydantic:
         if "$ref" in field_schema:
             return self._resolve_reference(field_schema, defs)
         if "enum" in field_schema:
-            return Literal[tuple(field_schema["enum"])]
+            return self._create_literal_type(field_schema, defs)
         if "anyOf" in field_schema:
             return self._resolve_union_type(field_schema, defs)
         return self._resolve_basic_type(field_schema, defs)
@@ -236,6 +226,8 @@ class JsonSchemaToPydantic:
 
     def _get_alias_resolver(self, schema: dict) -> Optional[Callable[..., Any]]:
         """Return the resolver for a $defs entry that is a type alias, not a model."""
+        if "enum" in schema:
+            return self._create_literal_type
         if "anyOf" in schema:
             return self._resolve_union_type
         if self._is_simple_array(schema):
@@ -256,7 +248,7 @@ class JsonSchemaToPydantic:
         if "$ref" in option:
             return self._resolve_reference(option, defs)
         if "enum" in option:
-            return Literal[tuple(option["enum"])]
+            return self._create_literal_type(option, defs)
         if option.get("type") == "null":
             return type(None)
         return self._resolve_basic_type(option, defs)
@@ -272,12 +264,16 @@ class JsonSchemaToPydantic:
             return self._create_dict_type(schema, defs)
         return json_type_mapping.get(json_type, str)
 
-    def _create_list_type(self, schema: dict, defs: dict) -> type:
+    def _create_literal_type(self, schema: dict, defs: dict) -> Any:
+        """Create a Literal type from an enum schema."""
+        return Literal[tuple(schema["enum"])]
+
+    def _create_list_type(self, schema: dict, defs: dict) -> Any:
         """Create a List type from schema."""
         item_type = self._resolve_field_type(schema["items"], defs)
-        return List[item_type]
+        return List[item_type]  # type: ignore[valid-type]
 
-    def _create_dict_type(self, schema: dict, defs: dict) -> type:
+    def _create_dict_type(self, schema: dict, defs: dict) -> Any:
         """Create a Dict type from schema."""
         additional_props = schema.get("additionalProperties")
 
@@ -286,7 +282,7 @@ class JsonSchemaToPydantic:
 
         if isinstance(additional_props, dict):
             value_type = self._resolve_field_type(additional_props, defs)
-            return Dict[str, value_type]
+            return Dict[str, value_type]  # type: ignore[valid-type]
 
         return Dict[str, Any]
 
