@@ -133,6 +133,13 @@ def build_metadata_filter_fn(
                 return metadata_value in value
             if operator == FilterOperator.NIN:
                 return metadata_value not in value
+            # Array membership must not match substrings or dictionary keys.
+            if operator in (
+                FilterOperator.CONTAINS,
+                FilterOperator.ANY,
+                FilterOperator.ALL,
+            ) and not isinstance(metadata_value, (list, tuple, set, frozenset)):
+                return False
             if operator == FilterOperator.CONTAINS:
                 return value in metadata_value
             if operator == FilterOperator.TEXT_MATCH:
