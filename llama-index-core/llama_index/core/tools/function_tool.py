@@ -142,7 +142,13 @@ class FunctionTool(AsyncBaseTool):
         # Extract actual default values from FieldInfo defaults so they are
         # applied when the function is called without those arguments.
         self._field_defaults: Dict[str, Any] = {}
+        self._positional_param_names: List[str] = []
         for param in sig.parameters.values():
+            if param.kind in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            ):
+                self._positional_param_names.append(param.name)
             if isinstance(param.default, FieldInfo) and not param.default.is_required():
                 self._field_defaults[param.name] = param.default.get_default(
                     call_default_factory=True
@@ -332,9 +338,22 @@ class FunctionTool(AsyncBaseTool):
         all_kwargs = {**self.partial_params, **kwargs}
         return self.call(*args, **all_kwargs)
 
+    def _resolve_field_defaults(self, args: Tuple[Any, ...]) -> Dict[str, Any]:
+        """Return FieldInfo defaults excluding parameters already passed positionally."""
+        if not self._field_defaults or not args:
+            return self._field_defaults
+        bound_positional = set(self._positional_param_names[: len(args)])
+        return {
+            k: v for k, v in self._field_defaults.items() if k not in bound_positional
+        }
+
     def call(self, *args: Any, **kwargs: Any) -> ToolOutput:
         """Sync Call."""
-        all_kwargs = {**self._field_defaults, **self.partial_params, **kwargs}
+        all_kwargs = {
+            **self._resolve_field_defaults(args),
+            **self.partial_params,
+            **kwargs,
+        }
         if self.requires_context and self.ctx_param_name is not None:
             if self.ctx_param_name not in all_kwargs:
                 raise ValueError("Context is required for this tool")
@@ -373,7 +392,11 @@ class FunctionTool(AsyncBaseTool):
 
     async def acall(self, *args: Any, **kwargs: Any) -> ToolOutput:
         """Async Call."""
-        all_kwargs = {**self._field_defaults, **self.partial_params, **kwargs}
+        all_kwargs = {
+            **self._resolve_field_defaults(args),
+            **self.partial_params,
+            **kwargs,
+        }
         if self.requires_context and self.ctx_param_name is not None:
             if self.ctx_param_name not in all_kwargs:
                 raise ValueError("Context is required for this tool")
