@@ -202,14 +202,26 @@ def test_create_multimodal_citation_nodes__preserves_source_node_metadata():
         node=Node(
             id_="src-1",
             text_resource=MediaResource(text="abc " * 50),
-            metadata={"file": "doc1.txt"},
+            image_resource=MediaResource(data=_PNG_1x1, mimetype="image/png"),
+            metadata={"file": "doc1.txt", "tags": ["original"]},
+            relationships={NodeRelationship.SOURCE: RelatedNodeInfo(node_id="doc-1")},
         ),
         score=0.42,
     )
     nodes = query_engine._create_multimodal_citation_nodes([src])
+    assert len(nodes) == 2
     for nws in nodes:
-        assert nws.node.metadata == {"file": "doc1.txt"}
+        assert nws.node.metadata == {"file": "doc1.txt", "tags": ["original"]}
+        assert nws.node.ref_doc_id == "doc-1"
         assert nws.score == 0.42
+
+    source = nodes[0].node.source_node
+    assert source is not None
+    source.node_id = "other-doc"
+    nodes[0].node.metadata["tags"].append("edited")
+    for unchanged in (nodes[1], src):
+        assert unchanged.node.ref_doc_id == "doc-1"
+        assert unchanged.node.metadata["tags"] == ["original"]
 
 
 def test_query__synthesizer_called_multimodal_citation_nodes():
