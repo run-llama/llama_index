@@ -11,6 +11,7 @@ from tenacity import (
 )
 from typing import Any, Dict, List, Optional, TypedDict, Callable, TypeVar, Awaitable
 
+import httpx
 import requests
 from llama_index.core.base.embeddings.base import (
     DEFAULT_EMBED_BATCH_SIZE,
@@ -41,9 +42,10 @@ def is_retryable_error(exception: BaseException) -> bool:
     """
     if isinstance(exception, APIError):
         return exception.code in [429, 502, 503, 504]
-    if isinstance(exception, requests.exceptions.ConnectionError):  # noqa: SIM103
-        return True
-    return False
+    return isinstance(
+        exception,
+        (requests.exceptions.ConnectionError, httpx.ConnectError, httpx.ConnectTimeout),
+    )
 
 
 def get_retryable_function(

@@ -2,6 +2,7 @@ import os
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import numpy as np
 import requests
 from google.genai.errors import APIError
@@ -163,9 +164,18 @@ async def test_real_async_embedding():
     assert all(isinstance(x, float) for x in query_embedding)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        APIError(429, response_json={"error": {"message": "Rate limit exceeded"}}),
+        httpx.ConnectError("Connection error"),
+        httpx.ConnectTimeout("Connection timeout"),
+    ],
+    ids=["rate_limit", "connect_error", "connect_timeout"],
+)
 @patch("google.genai.Client")
-def test_retry_on_api_error(mock_client_class):
-    """Test that the embedding method retries on API rate limit errors."""
+def test_retry_on_transient_error(mock_client_class, error):
+    """Test that the embedding method retries transient errors."""
     # Setup mock client
     mock_client = mock_client_class.return_value
     mock_models = mock_client.models
@@ -177,11 +187,8 @@ def test_retry_on_api_error(mock_client_class):
     mock_result = MagicMock()
     mock_result.embeddings = [mock_embedding]
 
-    # Make embed_content fail with rate limit error on first call, then succeed
-    mock_embed_content.side_effect = [
-        APIError(429, response_json={"error": {"message": "Rate limit exceeded"}}),
-        mock_result,
-    ]
+    # Fail on the first call, then succeed
+    mock_embed_content.side_effect = [error, mock_result]
 
     # Test embedding with retries configured
     emb = GoogleGenAIEmbedding(
@@ -202,8 +209,12 @@ def test_retry_on_api_error(mock_client_class):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_type",
+    [requests.exceptions.ConnectionError, httpx.ConnectError, httpx.ConnectTimeout],
+)
 @patch("google.genai.Client")
-async def test_async_retry_on_connection_error(mock_client_class):
+async def test_async_retry_on_connection_error(mock_client_class, error_type):
     """Test that the async embedding method retries on connection errors."""
     # Setup mock for async client
     mock_client = mock_client_class.return_value
@@ -218,9 +229,7 @@ async def test_async_retry_on_connection_error(mock_client_class):
     mock_result.embeddings = [mock_embedding]
 
     # Create two different AsyncMock objects
-    fail_mock = AsyncMock(
-        side_effect=requests.exceptions.ConnectionError("Connection error")
-    )
+    fail_mock = AsyncMock(side_effect=error_type("Connection error"))
     success_mock = AsyncMock(return_value=mock_result)
 
     # Configure the mock to return different mocks on consecutive calls
@@ -238,7 +247,7 @@ async def test_async_retry_on_connection_error(mock_client_class):
     async def side_effect(*args, **kwargs):
         # Replace the mock after first call
         mock_aio_models.embed_content = success_mock
-        raise requests.exceptions.ConnectionError("Connection error")
+        raise error_type("Connection error")
 
     fail_mock.side_effect = side_effect
 
