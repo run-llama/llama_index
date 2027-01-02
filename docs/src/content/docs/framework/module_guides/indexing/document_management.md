@@ -29,15 +29,77 @@ for doc_chunk in doc_chunks:
     index.insert(doc_chunk)
 ```
 
+
 ## Deletion
 
-You can "delete" a Document from most index data structures by specifying a document_id. (**NOTE**: the tree index currently does not support deletion). All nodes corresponding to the document will be deleted.
+You can "delete" a Document from most index data structures by specifying a document_id. (**NOTE**: the tree index currently does not support deletion). All nodes corresponding to the document will be removed from the index structure.
 
 ```python
 index.delete_ref_doc("doc_id_0", delete_from_docstore=True)
 ```
 
-`delete_from_docstore` will default to `False` in case you are sharing nodes between indexes using the same docstore. However, these nodes will not be used when querying when this is set to `False` as they will be deleted from the `index_struct` of the index, which keeps track of which nodes can be used for querying.
+`delete_from_docstore` defaults to `False`. This is useful when sharing nodes between indexes that use the same docstore. When set to `False`, the nodes are removed from the current index's `index_struct` and will no longer be used when querying that index. However, the nodes remain in the docstore and can be used by another index.
+
+For example, rebuilding a keyword index from the retained docstore contents can make a document deleted from a vector index available again:
+
+```python
+from tempfile import TemporaryDirectory
+
+from llama_index.core import (
+    Document,
+    Settings,
+    SimpleKeywordTableIndex,
+    StorageContext,
+    VectorStoreIndex,
+    load_index_from_storage,
+)
+from llama_index.core.embeddings import MockEmbedding
+
+Settings.embed_model = MockEmbedding(embed_dim=16)
+
+with TemporaryDirectory() as tmp:
+    # Create a vector index with three documents.
+    index = VectorStoreIndex.from_documents(
+        [
+            Document(
+                text="Retracted HR memo tag HR-ESC-7419.",
+                id_="doc_deleted",
+            ),
+            Document(
+                text="Retained audit control tag AUDIT-CONTROL-8521.",
+                id_="doc_control",
+            ),
+            Document(
+                text="Active PTO policy: 15 days accrued annually.",
+                id_="doc_unrelated",
+            ),
+        ]
+    )
+
+    # Delete the HR memo from the vector index.
+    # The document remains in the docstore by default.
+    index.delete_ref_doc("doc_deleted")
+
+    # Persist and reload the index.
+    index.storage_context.persist(persist_dir=tmp)
+    storage_context = StorageContext.from_defaults(persist_dir=tmp)
+    reloaded_index = load_index_from_storage(
+        storage_context,
+        embed_model=Settings.embed_model,
+    )
+
+    # Rebuild a keyword index from the retained docstore nodes.
+    keyword_index = SimpleKeywordTableIndex(
+        list(reloaded_index.docstore.docs.values())
+    )
+
+    # The deleted HR memo can now be retrieved from this new index.
+    results = keyword_index.as_retriever().retrieve("HR-ESC-7419")
+    print([node.get_content() for node in results])
+```
+
+The keyword index above is newly constructed from the docstore contents. It is not the original vector index, and this example does not imply that the deleted document remains queryable through that vector index.
+
 
 ## Update
 
