@@ -1,6 +1,6 @@
 import json
 
-import httpx
+import openai
 
 from llama_index.core.base.llms.base import BaseLLM
 from llama_index.llms.featherlessai import FeatherlessLLM
@@ -12,6 +12,12 @@ def test_llm_class():
 
 
 def test_completion_uses_featherless_chat_endpoint():
+    # Match the SDK's transport even when both HTTP packages are installed.
+    if hasattr(openai, "DefaultHttpx2Client"):
+        import httpx2 as httpx
+    else:
+        import httpx
+
     def handle_request(request: httpx.Request) -> httpx.Response:
         assert request.url == "https://api.featherless.ai/v1/chat/completions"
         body = json.loads(request.content)
