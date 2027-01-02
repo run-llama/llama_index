@@ -1,7 +1,9 @@
 import asyncio
+import re
 import unicodedata
 from pathlib import Path
 from typing import Callable, Dict, List, Literal, Optional
+from urllib.parse import urlsplit
 
 from llama_index.core.node_parser.interface import TextSplitter
 from llama_index.core.readers.base import BaseReader
@@ -70,10 +72,50 @@ class ReadabilityWebPageReader(BaseReader):
             List[Document]: List of documents.
 
         """
+        return await self._async_load_data(url, self._launch_options)
+
+    async def async_load_local_data(
+        self, url: str, *, executable_path: Path
+    ) -> List[Document]:
+        """
+        Render a trusted loopback HTTP page with a caller-provisioned browser.
+
+        Pass a trusted absolute executable path from local Python code, never
+        from user input or configuration. Use this method only in an isolated
+        environment without external network access. The URL check is not a
+        sandbox and does not restrict redirects or subresources.
+        """
+        if not isinstance(executable_path, Path):
+            raise TypeError("executable_path must be a pathlib.Path")
+        if not executable_path.is_absolute():
+            raise ValueError("executable_path must be absolute")
+        if "proxy" in self._launch_options:
+            raise ValueError("async_load_local_data cannot be used with a proxy")
+
+        invalid_url = "Expected an HTTP URL with a literal loopback address"
+        if "\\" in url or any(ord(char) <= 32 or ord(char) == 127 for char in url):
+            raise ValueError(invalid_url)
+        try:
+            target = urlsplit(url)
+            port = target.port
+        except ValueError as exc:
+            raise ValueError(invalid_url) from exc
+        if (
+            target.scheme != "http"
+            or not re.fullmatch(r"(?:127\.0\.0\.1|\[::1\])(?::[0-9]+)?", target.netloc)
+            or port == 0
+        ):
+            raise ValueError(invalid_url)
+
+        return await self._async_load_data(
+            url, {**self._launch_options, "executable_path": executable_path}
+        )
+
+    async def _async_load_data(self, url: str, launch_options: dict) -> List[Document]:
         from playwright.async_api import async_playwright
 
         async with async_playwright() as async_playwright:
-            browser = await async_playwright.chromium.launch(**self._launch_options)
+            browser = await async_playwright.chromium.launch(**launch_options)
 
             article = await self.scrape_page(
                 browser,
