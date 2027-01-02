@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from copy import copy
 from typing import Callable, Generator, List, Optional, Sequence, Any
 
 from llama_index.core.base.base_query_engine import BaseQueryEngine
@@ -174,7 +175,8 @@ class RouterQueryEngine(BaseQueryEngine):
                         print_text(log_str + "\n", color="pink")
 
                     selected_query_engine = self._query_engines[engine_ind]
-                    responses.append(selected_query_engine.query(query_bundle))
+                    # Engines may cache model-specific embeddings on the bundle.
+                    responses.append(selected_query_engine.query(copy(query_bundle)))
 
                 if len(responses) > 1:
                     final_response = combine_responses(
@@ -218,7 +220,7 @@ class RouterQueryEngine(BaseQueryEngine):
                     if self._verbose:
                         print_text(log_str + "\n", color="pink")
                     selected_query_engine = self._query_engines[engine_ind]
-                    tasks.append(selected_query_engine.aquery(query_bundle))
+                    tasks.append(selected_query_engine.aquery(copy(query_bundle)))
 
                 responses = await asyncio.gather(*tasks)
                 if len(responses) > 1:
@@ -350,11 +352,12 @@ class ToolRetrieverRouterQueryEngine(BaseQueryEngine):
         with self.callback_manager.event(
             CBEventType.QUERY, payload={EventPayload.QUERY_STR: query_bundle.query_str}
         ) as query_event:
-            query_engine_tools = self._retriever.retrieve(query_bundle)
+            # Tool retrieval may use a different embedding model than the tools.
+            query_engine_tools = self._retriever.retrieve(copy(query_bundle))
             responses = []
             for query_engine_tool in query_engine_tools:
                 query_engine = query_engine_tool.query_engine
-                responses.append(query_engine.query(query_bundle))
+                responses.append(query_engine.query(copy(query_bundle)))
 
             if len(responses) > 1:
                 final_response = combine_responses(
@@ -375,11 +378,11 @@ class ToolRetrieverRouterQueryEngine(BaseQueryEngine):
         with self.callback_manager.event(
             CBEventType.QUERY, payload={EventPayload.QUERY_STR: query_bundle.query_str}
         ) as query_event:
-            query_engine_tools = self._retriever.retrieve(query_bundle)
+            query_engine_tools = self._retriever.retrieve(copy(query_bundle))
             tasks = []
             for query_engine_tool in query_engine_tools:
                 query_engine = query_engine_tool.query_engine
-                tasks.append(query_engine.aquery(query_bundle))
+                tasks.append(query_engine.aquery(copy(query_bundle)))
             responses = await asyncio.gather(*tasks)
             if len(responses) > 1:
                 final_response = await acombine_responses(
