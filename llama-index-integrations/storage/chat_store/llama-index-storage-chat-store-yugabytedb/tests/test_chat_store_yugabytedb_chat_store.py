@@ -163,3 +163,35 @@ def test_delete_last_message(yugabytedb_chat_store: YugabyteDBChatStore):
 
     assert len(remaining_messages) == 1
     assert remaining_messages[0].content == "First message"
+
+
+def test_delete_message_respects_schema_name(
+    yugabytedb_chat_store: YugabyteDBChatStore,
+    yugabytedb_container: Dict[str, Union[str, Container]],
+):
+    shared = yugabytedb_chat_store
+    tenant = YugabyteDBChatStore.from_uri(
+        uri=yugabytedb_container["connection_string"],
+        schema_name="tenant_a",
+        use_jsonb=True,
+    )
+    key = "schema_sync_key"
+    try:
+        for store in (shared, tenant):
+            store.delete_messages(key)
+            for content in ("one", "two", "three"):
+                store.add_message(key, ChatMessage(role="user", content=content))
+
+        removed = tenant.delete_last_message(key)
+        assert removed.content == "three"
+        removed = tenant.delete_message(key, 0)
+        assert removed.content == "one"
+        assert [m.content for m in tenant.get_messages(key)] == ["two"]
+        assert [m.content for m in shared.get_messages(key)] == [
+            "one",
+            "two",
+            "three",
+        ]
+    finally:
+        shared.delete_messages(key)
+        tenant.delete_messages(key)
