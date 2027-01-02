@@ -603,3 +603,36 @@ def test_function_tool_output_document_and_text_blocks() -> None:
     assert isinstance(tool_output.blocks[0], DocumentBlock)
     assert isinstance(tool_output.blocks[1], TextBlock)
     assert tool_output.content == "Summary of the document"
+
+
+def test_function_tool_positional_args_with_field_defaults() -> None:
+    """Positional arguments must not collide with FieldInfo defaults in call()."""
+
+    def greet(
+        name: str = Field(default="world"),
+        punctuation: str = Field(default="!"),
+    ) -> str:
+        return f"hello {name}{punctuation}"
+
+    tool = FunctionTool.from_defaults(fn=greet)
+
+    assert tool.call("alice").raw_output == "hello alice!"
+    assert tool.call("alice", "?").raw_output == "hello alice?"
+    assert tool.call().raw_output == "hello world!"
+
+
+@pytest.mark.asyncio
+async def test_function_tool_async_positional_args_with_field_defaults() -> None:
+    """Positional arguments must not collide with FieldInfo defaults in acall()."""
+
+    async def greet_async(
+        name: str = Field(default="world"),
+        punctuation: str = Field(default="!"),
+    ) -> str:
+        return f"hello {name}{punctuation}"
+
+    tool = FunctionTool.from_defaults(async_fn=greet_async)
+
+    assert (await tool.acall("alice")).raw_output == "hello alice!"
+    assert (await tool.acall("alice", "?")).raw_output == "hello alice?"
+    assert (await tool.acall()).raw_output == "hello world!"
