@@ -3,17 +3,25 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from llama_index.core import VectorStoreIndex
+from llama_index.core.base.base_retriever import BaseRetriever
 from llama_index.core.base.base_selector import (
     BaseSelector,
     SelectorResult,
     SingleSelection,
 )
 from llama_index.core.base.response.schema import Response
+from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.llms.mock import MockLLM
+from llama_index.core.objects import ObjectIndex
+from llama_index.core.query_engine.retriever_query_engine import RetrieverQueryEngine
 from llama_index.core.query_engine.router_query_engine import (
     RouterQueryEngine,
     ToolRetrieverRouterQueryEngine,
 )
+from llama_index.core.response_synthesizers import ResponseMode
+from llama_index.core.schema import QueryBundle, TextNode
+from llama_index.core.tools import QueryEngineTool
 from llama_index.core.tools.types import ToolMetadata
 
 
@@ -112,3 +120,51 @@ async def test_tool_retriever_router_aquery_does_not_block_event_loop():
 
     assert tool_a.query_engine.aquery.call_count == 1
     assert tool_b.query_engine.aquery.call_count == 1
+
+
+class _SyncOnlyRetriever(BaseRetriever):
+    """Exercise BaseRetriever's sync fallback during aquery."""
+
+    def __init__(self, index):
+        super().__init__()
+        self.retriever = index.as_retriever()
+
+    def _retrieve(self, query_bundle):
+        return self.retriever.retrieve(query_bundle)
+
+
+def _vector_tool(dim: int) -> QueryEngineTool:
+    index = VectorStoreIndex(
+        [TextNode(text=f"doc-{dim}")], embed_model=MockEmbedding(embed_dim=dim)
+    )
+    engine = RetrieverQueryEngine.from_args(
+        _SyncOnlyRetriever(index), llm=MockLLM(), response_mode=ResponseMode.NO_TEXT
+    )
+    return QueryEngineTool.from_defaults(query_engine=engine, name=f"tool_{dim}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.parametrize("routing", ["selector", "tool_index"])
+async def test_router_isolates_query_embeddings(routing, use_async):
+    tools = [_vector_tool(2), _vector_tool(3)]
+    if routing == "selector":
+        router = RouterQueryEngine(
+            selector=_AlwaysMultiSelector(), query_engine_tools=tools, llm=MockLLM()
+        )
+    else:
+        tool_index = ObjectIndex.from_objects(
+            tools, embed_model=MockEmbedding(embed_dim=4)
+        )
+        router = ToolRetrieverRouterQueryEngine(
+            retriever=tool_index.as_retriever(similarity_top_k=2), llm=MockLLM()
+        )
+    query = QueryBundle("search both indexes")
+
+    response = await router.aquery(query) if use_async else router.query(query)
+
+    assert sorted(node.get_content() for node in response.source_nodes) == [
+        "doc-2",
+        "doc-3",
+    ]
+    assert query.embedding is None
