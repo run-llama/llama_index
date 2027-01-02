@@ -46,7 +46,8 @@ class CSVReader(BaseReader):
         except ImportError:
             raise ImportError("csv module is required to read CSV files.")
         text_list = []
-        with open(file) as fp:
+        # Let csv.reader handle line endings, including those inside quoted fields.
+        with open(file, newline="") as fp:
             csv_reader = csv.reader(fp)
             for row in csv_reader:
                 text_list.append(", ".join(row))
