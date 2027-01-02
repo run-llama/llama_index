@@ -30,6 +30,16 @@ class FUSION_MODES(str, Enum):
     SIMPLE = "simple"  # simple re-ordering of results based on original scores
 
 
+def _best_nodes_by_hash(nodes: List[NodeWithScore]) -> Dict[str, NodeWithScore]:
+    """Keep the highest-scoring occurrence of each hash in one result list."""
+    best: Dict[str, NodeWithScore] = {}
+    for node in nodes:
+        key = node.node.hash
+        if key not in best or (node.score or 0.0) > (best[key].score or 0.0):
+            best[key] = node
+    return best
+
+
 class QueryFusionRetriever(BaseRetriever):
     def __init__(
         self,
@@ -125,10 +135,10 @@ class QueryFusionRetriever(BaseRetriever):
 
         # compute reciprocal rank scores
         for nodes_with_scores in results.values():
-            for rank, node_with_score in enumerate(
-                sorted(nodes_with_scores, key=lambda x: x.score or 0.0, reverse=True)
+            unique = _best_nodes_by_hash(nodes_with_scores)
+            for rank, (hash, node_with_score) in enumerate(
+                sorted(unique.items(), key=lambda x: x[1].score or 0.0, reverse=True)
             ):
-                hash = node_with_score.node.hash
                 hash_to_node[hash] = node_with_score
                 if hash not in fused_scores:
                     fused_scores[hash] = 0.0
@@ -153,15 +163,19 @@ class QueryFusionRetriever(BaseRetriever):
         dist_based: Optional[bool] = False,
     ) -> List[NodeWithScore]:
         """Apply relative score fusion."""
+        unique_results = {
+            key: _best_nodes_by_hash(nodes) for key, nodes in results.items()
+        }
         # MinMax scale scores of each result set (highest value becomes 1, lowest becomes 0)
         # then scale by the weight of the retriever
         min_max_scores = {}
-        for query_tuple, nodes_with_scores in results.items():
+        for query_tuple, nodes_with_scores in unique_results.items():
             if not nodes_with_scores:
                 min_max_scores[query_tuple] = (0.0, 0.0)
                 continue
             scores = [
-                node_with_score.score or 0.0 for node_with_score in nodes_with_scores
+                node_with_score.score or 0.0
+                for node_with_score in nodes_with_scores.values()
             ]
             if dist_based:
                 # Set min and max based on mean and std dev
@@ -176,8 +190,8 @@ class QueryFusionRetriever(BaseRetriever):
                 max_score = max(scores)
             min_max_scores[query_tuple] = (min_score, max_score)
 
-        for query_tuple, nodes_with_scores in results.items():
-            for node_with_score in nodes_with_scores:
+        for query_tuple, nodes_with_scores in unique_results.items():
+            for node_with_score in nodes_with_scores.values():
                 min_score, max_score = min_max_scores[query_tuple]
                 # Scale the score to be between 0 and 1
                 if max_score == min_score:
@@ -199,9 +213,8 @@ class QueryFusionRetriever(BaseRetriever):
         all_nodes: Dict[str, NodeWithScore] = {}
 
         # Sum scores for each node
-        for nodes_with_scores in results.values():
-            for node_with_score in nodes_with_scores:
-                hash = node_with_score.node.hash
+        for nodes_with_scores in unique_results.values():
+            for hash, node_with_score in nodes_with_scores.items():
                 if hash in all_nodes:
                     cur_score = all_nodes[hash].score or 0.0
                     all_nodes[hash].score = cur_score + (node_with_score.score or 0.0)
