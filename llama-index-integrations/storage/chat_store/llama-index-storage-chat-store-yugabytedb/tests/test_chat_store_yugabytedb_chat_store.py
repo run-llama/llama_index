@@ -177,10 +177,12 @@ def test_delete_message_respects_schema_name(
     )
     key = "schema_sync_key"
     try:
+        messages = [
+            ChatMessage(role="user", content=content)
+            for content in ("one", "two", "three")
+        ]
         for store in (shared, tenant):
-            store.delete_messages(key)
-            for content in ("one", "two", "three"):
-                store.add_message(key, ChatMessage(role="user", content=content))
+            store.set_messages(key, messages)
 
         removed = tenant.delete_last_message(key)
         assert removed.content == "three"
