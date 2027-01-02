@@ -6,9 +6,11 @@ from sqlalchemy import (
     Column,
     Integer,
     UniqueConstraint,
+    func,
     text,
     delete,
     select,
+    update,
     create_engine,
     inspect,
 )
@@ -335,6 +337,29 @@ class PostgresChatStore(BaseChatStore):
             await session.commit()
         return None
 
+    def _build_delete_message_stmt(self, key: str, idx: int) -> Any:
+        """Build a schema-qualified UPDATE that removes the message at ``idx``."""
+        value = self._table_class.value
+        return (
+            update(self._table_class)
+            .where(self._table_class.key == key)
+            .values(
+                value=func.array_cat(
+                    value[1:idx],
+                    value[idx + 2 : func.array_length(value, 1)],
+                )
+            )
+        )
+
+    def _build_delete_last_message_stmt(self, key: str) -> Any:
+        """Build a schema-qualified UPDATE that removes the last message."""
+        value = self._table_class.value
+        return (
+            update(self._table_class)
+            .where(self._table_class.key == key)
+            .values(value=value[1 : func.array_length(value, 1) - 1])
+        )
+
     def delete_message(self, key: str, idx: int) -> Optional[ChatMessage]:
         """Delete specific message for a key."""
         with self._session() as session:
@@ -349,19 +374,7 @@ class PostgresChatStore(BaseChatStore):
             # Remove the message at the given index
             removed_message = result[idx]
 
-            stmt = text(
-                f"""
-                UPDATE {self._table_class.__tablename__}
-                SET value = array_cat(
-                               {self._table_class.__tablename__}.value[: :idx],
-                               {self._table_class.__tablename__}.value[:idx+2:]
-                           )
-                WHERE key = :key;
-                """
-            )
-
-            params = {"key": key, "idx": idx}
-            session.execute(stmt, params)
+            session.execute(self._build_delete_message_stmt(key, idx))
             session.commit()
 
             return ChatMessage.model_validate(removed_message)
@@ -380,19 +393,7 @@ class PostgresChatStore(BaseChatStore):
             # Remove the message at the given index
             removed_message = result[idx]
 
-            stmt = text(
-                f"""
-                UPDATE {self._table_class.__tablename__}
-                SET value = array_cat(
-                               {self._table_class.__tablename__}.value[: :idx],
-                               {self._table_class.__tablename__}.value[:idx+2:]
-                           )
-                WHERE key = :key;
-                """
-            )
-
-            params = {"key": key, "idx": idx}
-            await session.execute(stmt, params)
+            await session.execute(self._build_delete_message_stmt(key, idx))
             await session.commit()
 
             return ChatMessage.model_validate(removed_message)
@@ -411,15 +412,7 @@ class PostgresChatStore(BaseChatStore):
             # Remove the message at the given index
             removed_message = result[-1]
 
-            stmt = text(
-                f"""
-                UPDATE {self._table_class.__tablename__}
-                SET value = value[1:array_length(value, 1) - 1]
-                WHERE key = :key;
-                """
-            )
-            params = {"key": key}
-            session.execute(stmt, params)
+            session.execute(self._build_delete_last_message_stmt(key))
             session.commit()
 
             return ChatMessage.model_validate(removed_message)
@@ -438,15 +431,7 @@ class PostgresChatStore(BaseChatStore):
             # Remove the message at the given index
             removed_message = result[-1]
 
-            stmt = text(
-                f"""
-                        UPDATE {self._table_class.__tablename__}
-                        SET value = value[1:array_length(value, 1) - 1]
-                        WHERE key = :key;
-                        """
-            )
-            params = {"key": key}
-            await session.execute(stmt, params)
+            await session.execute(self._build_delete_last_message_stmt(key))
             await session.commit()
 
             return ChatMessage.model_validate(removed_message)

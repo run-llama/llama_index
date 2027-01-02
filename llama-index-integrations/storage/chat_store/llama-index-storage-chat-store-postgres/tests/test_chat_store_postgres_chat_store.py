@@ -298,6 +298,71 @@ async def test_async_multimodal_messages(postgres_chat_store: PostgresChatStore)
 
 
 @pytest.mark.skipif(no_packages, reason="asyncpg, psycopg and sqlalchemy not installed")
+def test_delete_message_respects_schema_name(
+    postgres_container: Dict[str, Union[str, Container]],
+):
+    shared = PostgresChatStore.from_uri(uri=postgres_container["connection_string"])
+    tenant = PostgresChatStore.from_uri(
+        uri=postgres_container["connection_string"], schema_name="tenant_a"
+    )
+    key = "schema_sync_key"
+    try:
+        for store in (shared, tenant):
+            store.delete_messages(key)
+            for content in ("one", "two", "three"):
+                store.add_message(key, ChatMessage(role="user", content=content))
+
+        removed = tenant.delete_last_message(key)
+        assert removed.content == "three"
+        removed = tenant.delete_message(key, 0)
+        assert removed.content == "one"
+        assert [m.content for m in tenant.get_messages(key)] == ["two"]
+        assert [m.content for m in shared.get_messages(key)] == [
+            "one",
+            "two",
+            "three",
+        ]
+    finally:
+        shared.delete_messages(key)
+        tenant.delete_messages(key)
+
+
+@pytest.mark.skipif(no_packages, reason="asyncpg, psycopg and sqlalchemy not installed")
+@pytest.mark.asyncio
+async def test_async_delete_message_respects_schema_name(
+    postgres_container: Dict[str, Union[str, Container]],
+):
+    shared = PostgresChatStore.from_uri(uri=postgres_container["connection_string"])
+    tenant = PostgresChatStore.from_uri(
+        uri=postgres_container["connection_string"], schema_name="tenant_b"
+    )
+    key = "schema_async_key"
+    try:
+        for store in (shared, tenant):
+            await store.aset_messages(
+                key,
+                [
+                    ChatMessage(role="user", content=content)
+                    for content in ("one", "two", "three")
+                ],
+            )
+
+        removed = await tenant.adelete_last_message(key)
+        assert removed.content == "three"
+        removed = await tenant.adelete_message(key, 0)
+        assert removed.content == "one"
+        assert [m.content for m in await tenant.aget_messages(key)] == ["two"]
+        assert [m.content for m in await shared.aget_messages(key)] == [
+            "one",
+            "two",
+            "three",
+        ]
+    finally:
+        await shared.adelete_messages(key)
+        await tenant.adelete_messages(key)
+
+
+@pytest.mark.skipif(no_packages, reason="asyncpg, psycopg and sqlalchemy not installed")
 def test_table_name_without_prefix(
     postgres_container: Dict[str, Union[str, Container]],
 ):
