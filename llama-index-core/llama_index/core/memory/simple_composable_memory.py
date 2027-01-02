@@ -87,8 +87,8 @@ class SimpleComposableMemory(BaseMemory):
         self, input: Optional[str] = None, **kwargs: Any
     ) -> List[ChatMessage]:
         """Get chat history."""
-        # get from primary
-        messages = self.primary_memory.get(input=input, **kwargs)
+        # get from primary (copy so composing secondary memory never mutates caller/store lists)
+        messages = list(self.primary_memory.get(input=input, **kwargs))
 
         # get from secondary
         # TODO: remove any repeated messages in secondary and primary memory
@@ -108,8 +108,7 @@ class SimpleComposableMemory(BaseMemory):
 
             # add single_secondary_memory_str to chat_history
             if len(messages) > 0 and messages[0].role == MessageRole.SYSTEM:
-                assert messages[0].content is not None
-                system_message = messages[0].content.split(
+                system_message = (messages[0].content or "").split(
                     DEFAULT_INTRO_HISTORY_MESSAGE
                 )[0]
                 messages[0] = ChatMessage(
