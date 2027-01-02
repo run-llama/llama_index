@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import functools
 import os
+import re
 from importlib.metadata import PackageNotFoundError, version
 import typing
 from typing import (
@@ -52,6 +53,7 @@ from llama_index.core.prompts import PromptTemplate
 from llama_index.core.program.utils import FlexibleModel, create_flexible_model
 from llama_index.core.types import PydanticProgramMode
 from llama_index.llms.google_genai.utils import (
+    _error_if_finished_early,
     chat_from_gemini_response,
     chat_message_to_gemini,
     convert_schema_to_function_declaration,
@@ -69,6 +71,21 @@ import google.genai.types as types
 dispatcher = instrument.get_dispatcher(__name__)
 
 DEFAULT_MODEL = "gemini-3.7-flash"
+
+
+def _is_gemini_3_or_newer(model: str) -> bool:
+    """Check if the model is Gemini 3 or newer."""
+    model_name = model.split("/")[-1].lower()
+    if not model_name:
+        return False
+    # Pre-Gemini 3 models: gemini-1.x, gemini-2.x, gemini-pro, gemini-flash, gemini-exp
+    return not bool(
+        re.match(
+            r"^gemini-(?:[12](?:\.\d+)?|exp|(?:pro|flash)(?!-(?:lite-)?latest$))(?:-|$)",
+            model_name,
+        )
+    )
+
 
 if TYPE_CHECKING:
     from llama_index.core.tools.types import BaseTool
@@ -191,7 +208,7 @@ class GoogleGenAI(FunctionCallingLLM):
     ):
         if temperature is None:
             # Gemini 3-series models may error if temperature is set.
-            if "gemini-3" not in model:
+            if not _is_gemini_3_or_newer(model):
                 temperature = DEFAULT_TEMPERATURE
 
         # API keys are optional. The API can be authorised via OAuth (detected
@@ -426,25 +443,26 @@ class GoogleGenAI(FunctionCallingLLM):
                             continue
 
                         top_candidate = candidates[0]
-                        if response_content := top_candidate.content:
-                            if parts := response_content.parts:
-                                # Only use non-thought text parts for the delta
-                                content_delta = "".join(
-                                    part.text
-                                    for part in parts
-                                    if part.text and not part.thought
-                                )
+                        if (response_content := top_candidate.content) and (
+                            parts := response_content.parts
+                        ):
+                            # Only use non-thought text parts for the delta
+                            content_delta = "".join(
+                                part.text
+                                for part in parts
+                                if part.text and not part.thought
+                            )
 
-                                llama_resp = chat_from_gemini_response(
-                                    r,
-                                    existing_content=content,
-                                    thought_signatures=thought_signatures,
-                                )
-                                llama_resp.delta = (
-                                    llama_resp.delta or content_delta or ""
-                                )
+                            llama_resp = chat_from_gemini_response(
+                                r,
+                                existing_content=content,
+                                thought_signatures=thought_signatures,
+                            )
+                            llama_resp.delta = llama_resp.delta or content_delta or ""
 
-                                yield llama_resp
+                            yield llama_resp
+                        else:
+                            _error_if_finished_early(top_candidate)
             finally:
                 if self.file_mode in ("fileapi", "hybrid"):
                     delete_uploaded_files(file_api_names, self._client)
@@ -482,25 +500,26 @@ class GoogleGenAI(FunctionCallingLLM):
                             continue
 
                         top_candidate = candidates[0]
-                        if response_content := top_candidate.content:
-                            if parts := response_content.parts:
-                                # Only use non-thought text parts for the delta
-                                content_delta = "".join(
-                                    part.text
-                                    for part in parts
-                                    if part.text and not part.thought
-                                )
+                        if (response_content := top_candidate.content) and (
+                            parts := response_content.parts
+                        ):
+                            # Only use non-thought text parts for the delta
+                            content_delta = "".join(
+                                part.text
+                                for part in parts
+                                if part.text and not part.thought
+                            )
 
-                                llama_resp = chat_from_gemini_response(
-                                    r,
-                                    existing_content=content,
-                                    thought_signatures=thought_signatures,
-                                )
-                                llama_resp.delta = (
-                                    llama_resp.delta or content_delta or ""
-                                )
+                            llama_resp = chat_from_gemini_response(
+                                r,
+                                existing_content=content,
+                                thought_signatures=thought_signatures,
+                            )
+                            llama_resp.delta = llama_resp.delta or content_delta or ""
 
-                                yield llama_resp
+                            yield llama_resp
+                        else:
+                            _error_if_finished_early(top_candidate)
             finally:
                 if self.file_mode in ("fileapi", "hybrid"):
                     await adelete_uploaded_files(file_api_names, self._client)
@@ -606,7 +625,10 @@ class GoogleGenAI(FunctionCallingLLM):
         for tool_call in tool_calls:
             tool_selections.append(
                 ToolSelection(
-                    tool_id=tool_call.tool_name,
+                    # Use the per-call id when the provider supplies one (Gemini)
+                    # so parallel calls to the same tool can be correlated. Vertex
+                    # AI has no id, so tool_call_id falls back to the tool name.
+                    tool_id=tool_call.tool_call_id or tool_call.tool_name,
                     tool_name=tool_call.tool_name,
                     tool_kwargs=cast(Dict[str, Any], tool_call.tool_kwargs),
                 )

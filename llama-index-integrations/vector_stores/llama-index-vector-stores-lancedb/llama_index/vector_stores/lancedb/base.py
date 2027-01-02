@@ -44,6 +44,17 @@ class TableNotFoundError(Exception):
     """Raised when the specified table does not exist."""
 
 
+def _sql_string_literal(value: str) -> str:
+    """Quote a value as a SQL string literal (single quotes, escaped)."""
+    escaped = str(value).replace("'", "''")
+    return f"'{escaped}'"
+
+
+def _sql_in_list(values: List[str]) -> str:
+    """Render values as a parenthesized list of SQL string literals."""
+    return "(" + ",".join(_sql_string_literal(v) for v in values) + ")"
+
+
 def _to_lance_filter(
     standard_filters: MetadataFilters,
     metadata_keys: Optional[list],
@@ -419,7 +430,7 @@ class LanceDBVectorStore(BasePydanticVectorStore):
             ref_doc_id (str): The doc_id of the document to delete.
 
         """
-        self.table.delete(f'{self.doc_id_key} = "' + ref_doc_id + '"')
+        self.table.delete(f"{self.doc_id_key} = {_sql_string_literal(ref_doc_id)}")
 
     def delete_nodes(self, node_ids: List[str], **delete_kwargs: Any) -> None:
         """
@@ -429,7 +440,7 @@ class LanceDBVectorStore(BasePydanticVectorStore):
             node_ids (List[str]): The list of node_ids to delete.
 
         """
-        self.table.delete('id in ("' + '","'.join(node_ids) + '")')
+        self.table.delete(f"id in {_sql_in_list(node_ids)}")
 
     def get_nodes(
         self,
@@ -455,7 +466,7 @@ class LanceDBVectorStore(BasePydanticVectorStore):
             where = kwargs.pop("where", None)
 
         if node_ids is not None:
-            where = f'id in ("' + '","'.join(node_ids) + '")'
+            where = f"id in {_sql_in_list(node_ids)}"
 
         results = self.table.search().where(where).to_pandas()
 
